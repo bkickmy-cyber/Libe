@@ -1,0 +1,3336 @@
+import json
+import os
+import re
+import socket
+import time
+import urllib.parse
+import warnings
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import requests
+import streamlit as st
+import yfinance as yf
+
+warnings.filterwarnings("ignore")
+
+# ==============================================================================
+# PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
+# ==============================================================================
+st.set_page_config(
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v4.4",
+    page_icon="🕵️",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+st.markdown("""
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;600;700&display=swap');
+
+    .stApp {
+        background-color: #05080F;
+        color: #E2E8F0;
+        font-family: 'Inter', sans-serif;
+    }
+    .block-container { padding-top: 0.8rem; padding-bottom: 2.5rem; max-width: 1380px; }
+
+    .spy-topbar {
+        background: linear-gradient(90deg, #0A0F1C 0%, #111827 50%, #0A0F1C 100%);
+        border-top: 2px solid #FF9900;
+        border-bottom: 1px solid #1E293B;
+        border-left: 1px solid #1E293B;
+        border-right: 1px solid #1E293B;
+        padding: 10px 16px;
+        margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .spy-title { color: #FF9900; font-weight: 700; font-size: 1.05rem; letter-spacing: 1px; }
+    .spy-badge {
+        background-color: #052E16; color: #00FF9C; border: 1px solid #00FF9C;
+        padding: 2px 8px; border-radius: 3px; font-size: 0.74rem; font-weight: 700;
+    }
+    .spy-badge-amber {
+        background-color: #2A1A04; color: #FF9900; border: 1px solid #FF9900;
+        padding: 2px 8px; border-radius: 3px; font-size: 0.74rem; font-weight: 700;
+    }
+    .spy-badge-purple {
+        background-color: #1E1033; color: #C084FC; border: 1px solid #A855F7;
+        padding: 2px 8px; border-radius: 3px; font-size: 0.74rem; font-weight: 700;
+    }
+
+    .sec-hdr {
+        font-family: 'JetBrains Mono', monospace;
+        color: #FF9900;
+        font-size: 0.94rem;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        border-bottom: 1px solid #1F2937;
+        padding-bottom: 4px;
+        margin-top: 14px;
+        margin-bottom: 10px;
+    }
+
+    .verdict-buynow {
+        background: linear-gradient(135deg, #032B1E 0%, #073B28 100%);
+        border: 2px solid #00FF9C; border-left: 6px solid #00FF9C;
+        border-radius: 6px; padding: 14px 18px; color: #ECFDF5; margin-bottom: 10px;
+        box-shadow: 0 0 22px rgba(0, 255, 156, 0.20);
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .verdict-buy {
+        background-color: #092418; border: 1.5px solid #22C55E; border-left: 6px solid #22C55E;
+        border-radius: 6px; padding: 13px 18px; color: #DCFCE7; margin-bottom: 10px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .verdict-hold {
+        background-color: #1F1707; border: 1.5px solid #FF9900; border-left: 6px solid #FF9900;
+        border-radius: 6px; padding: 13px 18px; color: #FEF3C7; margin-bottom: 10px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .verdict-avoid {
+        background-color: #2B0A10; border: 1.5px solid #FF3355; border-left: 6px solid #FF3355;
+        border-radius: 6px; padding: 13px 18px; color: #FFE4E6; margin-bottom: 10px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+
+    .intel-box {
+        background-color: #0B111E; border: 1px solid #1E293B; border-left: 3px solid #00D4FF;
+        border-radius: 6px; padding: 13px 15px; margin-bottom: 10px;
+    }
+    .kpi-decode-box {
+        background-color: #091224; border: 1px solid #1E3A5F; border-left: 4px solid #00D4FF;
+        border-radius: 6px; padding: 12px 15px; margin-top: 6px; margin-bottom: 12px;
+        font-size: 0.87rem; line-height: 1.55;
+    }
+    
+    .short-plan-box {
+        background: linear-gradient(135deg, #2D0610 0%, #17050B 100%);
+        border: 2px solid #FF3355; border-left: 6px solid #FF0044;
+        border-radius: 6px; padding: 13px 16px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.87rem; color: #FFE4E6;
+    }
+    
+    .comp-card-strong {
+        background-color: #071F18; border: 1px solid #00FF9C; border-top: 3px solid #00FF9C;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+    .comp-card-mid {
+        background-color: #16140A; border: 1px solid #FF9900; border-top: 3px solid #FF9900;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+    .comp-card-weak {
+        background-color: #230910; border: 1px solid #FF3355; border-top: 3px solid #FF3355;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+    .cust-card {
+        background-color: #0B1324; border: 1px solid #1E3A5F; border-left: 4px solid #38BDF8;
+        border-radius: 6px; padding: 10px 13px; margin-bottom: 8px;
+    }
+    .cust-card-gov {
+        background-color: #141229; border: 1px solid #A855F7; border-left: 4px solid #C084FC;
+        border-radius: 6px; padding: 10px 13px; margin-bottom: 8px;
+    }
+
+    .debt-intel-box {
+        background-color: #161024; border: 1px solid #F59E0B; border-left: 5px solid #F59E0B;
+        border-radius: 6px; padding: 12px 15px; margin-bottom: 12px; color: #FEF3C7; font-size: 0.86rem;
+    }
+
+    .execution-box {
+        background-color: #0A1422; border: 1px solid #FF9900; border-left: 5px solid #FF9900;
+        border-radius: 6px; padding: 13px 16px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.88rem;
+    }
+    .redflag-impact-box {
+        background-color: #1F0B12; border: 1px solid #FF3355; border-left: 5px solid #FF3355;
+        border-radius: 6px; padding: 11px 15px; margin-bottom: 12px; color: #FFE4E6; font-size: 0.88rem;
+    }
+    
+    .journal-box {
+        background-color: #091222; border: 1.5px solid #38BDF8; border-left: 5px solid #38BDF8;
+        border-radius: 6px; padding: 13px 16px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.86rem;
+    }
+    .expectancy-box {
+        background: linear-gradient(135deg, #06281E 0%, #0A1628 100%);
+        border: 2px solid #00FF9C; border-left: 6px solid #00FF9C;
+        border-radius: 8px; padding: 14px 18px; margin-top: 10px; margin-bottom: 14px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.88rem;
+    }
+
+    .timemachine-banner {
+        background: linear-gradient(135deg, #1A0B2E 0%, #0E172A 100%);
+        border: 2px solid #A855F7; border-left: 6px solid #C084FC;
+        border-radius: 8px; padding: 14px 18px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .boardroom-box {
+        background-color: #0A0E18; border: 1px solid #334155; border-left: 4px solid #A855F7;
+        border-radius: 6px; padding: 16px 18px; margin-top: 8px; margin-bottom: 14px;
+    }
+    .lesson-box {
+        background-color: #091628; border: 1px solid #1E3A5F; border-left: 4px solid #00D4FF;
+        border-radius: 6px; padding: 10px 14px; margin: 7px 0; color: #DBEAFE; font-size: 0.91rem;
+    }
+    .filing-scan-clean {
+        background-color: #062118; border: 1px solid #10B981; border-radius: 6px;
+        padding: 10px 14px; color: #A7F3D0; margin-bottom: 10px; font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;
+    }
+    .filing-scan-warn {
+        background-color: #2D0C14; border: 1px solid #FF3355; border-radius: 6px;
+        padding: 10px 14px; color: #FECDD3; margin-bottom: 10px; font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;
+    }
+    .hold-context-box {
+        background-color: #0D1B33; border: 1.5px solid #00D4FF;
+        border-radius: 6px; padding: 13px 15px; margin-bottom: 10px; color: #E0F2FE;
+    }
+    .alert-trigger-buy {
+        background-color: #042F20; border: 2px solid #00FF9C;
+        border-radius: 6px; padding: 12px 15px; margin-bottom: 10px; color: #D1FAE5;
+    }
+    .alert-trigger-avoid {
+        background-color: #360813; border: 2px solid #FF3355;
+        border-radius: 6px; padding: 12px 15px; margin-bottom: 10px; color: #FFE4E6;
+    }
+
+    .exec-card-elite {
+        background-color: #071D26; border: 1px solid #00D4FF; border-top: 3px solid #00FF9C;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+    .exec-card-mid {
+        background-color: #19150A; border: 1px solid #785513; border-top: 3px solid #FF9900;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+    .exec-card-danger {
+        background-color: #240A10; border: 1px solid #7F1D1D; border-top: 3px solid #FF3355;
+        border-radius: 6px; padding: 11px 13px; margin-bottom: 8px;
+    }
+
+    .insider-alert-red {
+        background-color: #2B0B12; border: 1px solid #FF3355; border-left: 4px solid #FF3355;
+        border-radius: 6px; padding: 11px 14px; color: #FECACA; margin-bottom: 10px;
+    }
+    .insider-alert-green {
+        background-color: #062519; border: 1px solid #00FF9C; border-left: 4px solid #00FF9C;
+        border-radius: 6px; padding: 11px 14px; color: #BBF7D0; margin-bottom: 10px;
+    }
+    .insider-alert-neutral {
+        background-color: #0E1626; border: 1px solid #334155; border-left: 4px solid #64748B;
+        border-radius: 6px; padding: 11px 14px; color: #CBD5E1; margin-bottom: 10px;
+    }
+
+    .flag-green { color: #00FF9C; font-weight: 600; }
+    .flag-red   { color: #FF5577; font-weight: 600; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    div[data-testid="stMetric"] {
+        background-color: #0B111E;
+        border: 1px solid #1E293B;
+        border-radius: 6px;
+        padding: 9px 11px;
+    }
+    div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-family: 'JetBrains Mono', monospace; font-size: 0.76rem !important; }
+    div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'JetBrains Mono', monospace; font-size: 1.20rem !important; }
+
+    @media (max-width: 768px) {
+        .block-container { padding-left: 0.5rem; padding-right: 0.5rem; }
+        .spy-title { font-size: 0.88rem; }
+    }
+</style>
+""", unsafe_allow_html=True)
+
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/4.4 (contact: research@libefund.local)"}
+WATCHLIST_FILE = "whisperer_watchlist.json"
+DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
+
+PENNY_UNIVERSE = [
+    "EGHT", "GCTS", "CGTX", "QSI", "PSEC", "CAN", "INO", "BITF",
+    "BBAI", "OPEN", "PLUG", "SNDL", "RIG", "DNA", "BLNK", "GSAT",
+    "CLOV", "KULR", "MVST", "SES", "OUST", "WKHS", "NNOX", "ARBE"
+]
+MID_LARGE_UNIVERSE = [
+    "SOFI", "RKLB", "ASTS", "INTC", "PYPL", "UBER", "NU", "HOOD",
+    "PATH", "MARA", "CLSK", "RIVN", "SNAP", "F", "BABA", "KBH",
+    "TOL", "LEN", "DHI", "AFRM", "UPST", "ON", "MRVL", "MU",
+    "ARM", "SMCI", "AMD", "HIMS", "CELH", "DKNG", "RBLX", "U",
+    "IONQ", "RGTI", "QBTS", "OKLO", "SMR", "CCJ", "HAL", "SLB"
+]
+FULL_UNIVERSE = list(dict.fromkeys(PENNY_UNIVERSE + MID_LARGE_UNIVERSE))
+
+BACKTEST_SHOWCASE_POOL = [
+    "RKLB", "ASTS", "SOFI", "PLTR", "RGTI", "IONQ", "HIMS", "HOOD",
+    "NU", "EGHT", "MARA", "CLSK", "KBH", "PYPL", "INTC", "BBAI", "PLUG", "OKLO"
+]
+
+POSITIVE_NEWS_KW = [
+    "contract", "award", "fda", "approval", "approved", "clearance", "beat",
+    "raises guidance", "raised guidance", "upgrade", "partnership", "deal",
+    "acquisition", "buyout", "merger", "refinanc", "credit facility",
+    "buyback", "repurchase", "record revenue", "breakthrough", "milestone",
+    "order", "backlog", "expansion", "positive results", "phase 3", "pdufa"
+]
+TOXIC_NEWS_KW = [
+    "offering", "public offering", "direct offering", "registered direct",
+    "at-the-market", "atm ", "dilution", "warrant", "reverse split",
+    "delisting", "sec investigation", "subpoena", "lawsuit", "class action",
+    "bankruptcy", "chapter 11", "going concern", "misses", "missed",
+    "cuts guidance", "lowers guidance", "downgrade", "cfo resigns", "ceo resigns",
+    "restatement", "clinical hold", "failed trial", "halts trial", "convertible note"
+]
+
+FILING_RED_PATTERNS = [
+    ("Going Concern (Κίνδυνος επιβίωσης)", r"going\s+concern|substantial\s+doubt"),
+    ("Offering / ATM / Νέες Μετοχές", r"at-the-market|public\s+offering|registered\s+direct|equity\s+distribution\s+agreement|shelf\s+registration"),
+    ("Convertible Debt / Warrants (Παγίδα dilution)", r"convertible\s+senior\s+notes|convertible\s+notes|pre-funded\s+warrants|warrant\s+exercise"),
+    ("Reverse Split / Delisting", r"reverse\s+stock\s+split|nasdaq\s+deficiency|minimum\s+bid\s+price|delisting"),
+    ("SEC Investigation / Αγωγές / Restatement", r"sec\s+investigation|subpoena|restatement\s+of\s+financial|material\s+weakness|class\s+action"),
+    ("Παραίτηση CFO / CEO / Ελεγκτή", r"resignation\s+of\s+(?:chief|cfo|ceo)|change\s+in\s+certifying\s+accountant"),
+    ("Παραβίαση Όρων Δανείου (Covenant Default)", r"event\s+of\s+default|covenant\s+breach|waiver\s+agreement"),
+]
+FILING_GREEN_PATTERNS = [
+    ("Αγορά Ιδίων Μετοχών (Share Buyback)", r"share\s+repurchase|buyback\s+program"),
+    ("Αύξηση Backlog / RPO (Κρυφές Παραγγελίες)", r"remaining\s+performance\s+obligations|record\s+backlog|order\s+backlog"),
+    ("Νέο Μεγάλο Συμβόλαιο / Έγκριση", r"multi-year\s+agreement|master\s+services\s+agreement|fda\s+approval|strategic\s+partnership"),
+]
+
+
+# ==============================================================================
+# FORMATTING & STORAGE HELPERS
+# ==============================================================================
+def fmt_big_usd(val) -> str:
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return "N/A"
+    av = abs(float(val))
+    sign = "-" if float(val) < 0 else ""
+    if av >= 1e12:
+        return f"{sign}${av/1e12:.2f}T"
+    if av >= 1e9:
+        return f"{sign}${av/1e9:.2f}B"
+    if av >= 1e6:
+        return f"{sign}${av/1e6:.1f}M"
+    if av >= 1e3:
+        return f"{sign}${av/1e3:.0f}K"
+    return f"{sign}${av:,.0f}"
+
+
+def fmt_pct(val) -> str:
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return "N/A"
+    return f"{float(val)*100:.1f}%"
+
+
+def fmt_ratio(val) -> str:
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return "N/A"
+    return f"{float(val):.2f}x"
+
+
+def load_watchlist() -> dict:
+    if "watchlist" not in st.session_state:
+        data = {}
+        if os.path.exists(WATCHLIST_FILE):
+            try:
+                with open(WATCHLIST_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
+        st.session_state["watchlist"] = data
+    return st.session_state["watchlist"]
+
+
+def save_watchlist(wl: dict):
+    st.session_state["watchlist"] = wl
+    try:
+        with open(WATCHLIST_FILE, "w", encoding="utf-8") as f:
+            json.dump(wl, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+TM_JOURNAL_FILE = "timemachine_account.json"
+
+
+def default_tm_state(starting_balance: float = 10000.0, start_date: str = "2024-08-15", ticker: str = "RKLB") -> dict:
+    return {
+        "starting_balance": float(starting_balance),
+        "cash_balance": float(starting_balance),
+        "realized_pnl": 0.0,
+        "active_ticker": ticker.upper(),
+        "entry_date": start_date,
+        "cur_date": start_date,
+        "entry_price": None,
+        "open_positions": [],   # list of dicts: id, ticker, side (LONG/SHORT), shares, entry_price, stop_loss, tp1, tp2, long_tp, opened_date, margin_used
+        "closed_trades": [],    # list of dicts: id, ticker, side, shares, entry_price, exit_price, opened_date, closed_date, pnl_usd, pnl_pct, reason
+        "history_log": [],      # monthly snapshots
+    }
+
+
+def load_tm_account() -> dict:
+    if "tm_acc" not in st.session_state:
+        loaded = None
+        if os.path.exists(TM_JOURNAL_FILE):
+            try:
+                with open(TM_JOURNAL_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+            except Exception:
+                loaded = None
+        if not isinstance(loaded, dict) or "cash_balance" not in loaded:
+            loaded = default_tm_state()
+        st.session_state["tm_acc"] = loaded
+    return st.session_state["tm_acc"]
+
+
+def save_tm_account(acc: dict):
+    st.session_state["tm_acc"] = acc
+    try:
+        with open(TM_JOURNAL_FILE, "w", encoding="utf-8") as f:
+            json.dump(acc, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def compute_pos_unrealized_pnl(pos: dict, cur_px: float) -> tuple:
+    sh = float(pos["shares"])
+    ep = float(pos["entry_price"])
+    if pos["side"] == "LONG":
+        pnl = (cur_px - ep) * sh
+        pct = (cur_px / ep - 1.0) * 100.0 if ep > 0 else 0.0
+    else:
+        pnl = (ep - cur_px) * sh
+        pct = (ep / cur_px - 1.0) * 100.0 if cur_px > 0 else 0.0
+    return pnl, pct
+
+
+def close_tm_position(acc: dict, pos_id: str, exit_px: float, exit_date: str, reason: str) -> dict:
+    kept = []
+    for p in acc.get("open_positions") or []:
+        if p["id"] == pos_id:
+            pnl_usd, pnl_pct = compute_pos_unrealized_pnl(p, exit_px)
+            margin_rel = float(p.get("margin_used") or 0.0)
+            if p["side"] == "LONG":
+                # Return proceeds (shares * exit_px)
+                acc["cash_balance"] = round(acc["cash_balance"] + float(p["shares"]) * exit_px, 2)
+            else:
+                # Return collateral + realized PnL
+                acc["cash_balance"] = round(acc["cash_balance"] + margin_rel + pnl_usd, 2)
+            acc["realized_pnl"] = round(acc.get("realized_pnl", 0.0) + pnl_usd, 2)
+            acc["closed_trades"].append({
+                "id": p["id"],
+                "ticker": p["ticker"],
+                "side": p["side"],
+                "shares": round(float(p["shares"]), 4),
+                "entry_price": round(float(p["entry_price"]), 2),
+                "exit_price": round(float(exit_px), 2),
+                "opened_date": p["opened_date"],
+                "closed_date": exit_date,
+                "pnl_usd": round(pnl_usd, 2),
+                "pnl_pct": round(pnl_pct, 2),
+                "reason": reason,
+            })
+        else:
+            kept.append(p)
+    acc["open_positions"] = kept
+    return acc
+
+
+def advance_tm_30_days(acc: dict, target_date_str: str) -> dict:
+    """Steps forward to target_date_str, auto-triggering Stop-Loss / TP hits on open positions and recording monthly log."""
+    acc["cur_date"] = target_date_str
+    still_open = []
+    for p in acc.get("open_positions") or []:
+        ptk = p["ticker"]
+        m_step = fetch_market_snapshot(ptk, as_of_date=target_date_str)
+        if not m_step.get("ok"):
+            still_open.append(p)
+            continue
+        px_now = float(m_step["price"])
+        sl = p.get("stop_loss")
+        tp1 = p.get("tp1")
+        tp2 = p.get("tp2")
+        ltp = p.get("long_tp")
+
+        triggered_px = None
+        trig_reason = None
+        if p["side"] == "LONG":
+            if sl and px_now <= float(sl):
+                triggered_px, trig_reason = float(sl), f"🛑 Stop-Loss hit (<= ${float(sl):.2f})"
+            elif ltp and px_now >= float(ltp):
+                triggered_px, trig_reason = float(ltp), f"🏆 Long-Term Target hit (>= ${float(ltp):.2f})"
+            elif tp2 and px_now >= float(tp2):
+                triggered_px, trig_reason = float(tp2), f"🎯 Target 2 hit (>= ${float(tp2):.2f})"
+            elif tp1 and px_now >= float(tp1):
+                triggered_px, trig_reason = float(tp1), f"🎯 Target 1 hit (>= ${float(tp1):.2f})"
+        else:  # SHORT
+            if sl and px_now >= float(sl):
+                triggered_px, trig_reason = float(sl), f"🛑 Short Stop-Loss hit (>= ${float(sl):.2f})"
+            elif ltp and px_now <= float(ltp):
+                triggered_px, trig_reason = float(ltp), f"🏆 Long-Term Short Target hit (<= ${float(ltp):.2f})"
+            elif tp2 and px_now <= float(tp2):
+                triggered_px, trig_reason = float(tp2), f"🎯 Short Target 2 hit (<= ${float(tp2):.2f})"
+            elif tp1 and px_now <= float(tp1):
+                triggered_px, trig_reason = float(tp1), f"🎯 Short Target 1 hit (<= ${float(tp1):.2f})"
+
+        if triggered_px is not None:
+            pnl_usd, pnl_pct = compute_pos_unrealized_pnl(p, triggered_px)
+            margin_rel = float(p.get("margin_used") or 0.0)
+            if p["side"] == "LONG":
+                acc["cash_balance"] = round(acc["cash_balance"] + float(p["shares"]) * triggered_px, 2)
+            else:
+                acc["cash_balance"] = round(acc["cash_balance"] + margin_rel + pnl_usd, 2)
+            acc["realized_pnl"] = round(acc.get("realized_pnl", 0.0) + pnl_usd, 2)
+            acc["closed_trades"].append({
+                "id": p["id"],
+                "ticker": p["ticker"],
+                "side": p["side"],
+                "shares": round(float(p["shares"]), 4),
+                "entry_price": round(float(p["entry_price"]), 2),
+                "exit_price": round(float(triggered_px), 2),
+                "opened_date": p["opened_date"],
+                "closed_date": target_date_str,
+                "pnl_usd": round(pnl_usd, 2),
+                "pnl_pct": round(pnl_pct, 2),
+                "reason": trig_reason,
+            })
+        else:
+            still_open.append(p)
+    acc["open_positions"] = still_open
+    return acc
+
+
+def compute_expectancy_stats(closed_trades: list) -> dict:
+    n = len(closed_trades)
+    if n == 0:
+        return {"count": 0}
+    wins = [t["pnl_usd"] for t in closed_trades if t["pnl_usd"] > 0]
+    losses = [abs(t["pnl_usd"]) for t in closed_trades if t["pnl_usd"] < 0]
+    win_rate = len(wins) / n
+    loss_rate = len(losses) / n
+    avg_win = float(np.mean(wins)) if wins else 0.0
+    avg_loss = float(np.mean(losses)) if losses else 0.0
+    expectancy_usd = (win_rate * avg_win) - (loss_rate * avg_loss)
+    payoff_ratio = (avg_win / avg_loss) if avg_loss > 0 else (99.9 if avg_win > 0 else 0.0)
+    profit_factor = (sum(wins) / sum(losses)) if sum(losses) > 0 else (99.9 if sum(wins) > 0 else 0.0)
+    total_pnl = sum(t["pnl_usd"] for t in closed_trades)
+    return {
+        "count": n,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_pct": win_rate * 100.0,
+        "avg_win": avg_win,
+        "avg_loss": avg_loss,
+        "expectancy_usd": expectancy_usd,
+        "payoff_ratio": payoff_ratio,
+        "profit_factor": profit_factor,
+        "total_pnl": total_pnl,
+    }
+
+
+
+def get_local_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def get_saved_gemini_key() -> str:
+    try:
+        return st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        return os.environ.get("GEMINI_API_KEY", "")
+
+
+# ==============================================================================
+# HISTORICAL NEWS FETCHER (ZERO LOOK-AHEAD VIA GOOGLE NEWS RSS DATE WINDOW!)
+# ==============================================================================
+@st.cache_data(ttl=3600)
+def fetch_historical_news_rss(ticker: str, as_of_str: str, lookback_days: int = 45) -> list:
+    """Fetches real historical news headlines published STRICTLY BEFORE or ON as_of_str (zero look-ahead)."""
+    items = []
+    try:
+        end_dt = datetime.strptime(as_of_str, "%Y-%m-%d")
+        start_dt = end_dt - timedelta(days=lookback_days)
+        q = f"{ticker} stock after:{start_dt.strftime('%Y-%m-%d')} before:{(end_dt + timedelta(days=1)).strftime('%Y-%m-%d')}"
+        url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=en-US&gl=US&ceid=US:en"
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        if r.status_code != 200:
+            return items
+        root = ET.fromstring(r.content)
+        for it in root.findall(".//item")[:8]:
+            title = (it.findtext("title") or "").strip()
+            pub = (it.findtext("pubDate") or "")[:16]
+            src_el = it.find("source")
+            provider = src_el.text.strip() if (src_el is not None and src_el.text) else "Google News Archive"
+            link = (it.findtext("link") or "").strip()
+            if title:
+                items.append({"title": title, "provider": provider, "date": pub, "link": link})
+    except Exception:
+        pass
+    return items
+
+
+# ==============================================================================
+# DYNAMIC "BEHIND THE WORDS" KPI DECODER
+# ==============================================================================
+def decode_kpis_behind_words(mkt: dict, ev: dict) -> list:
+    items = []
+    mcap = mkt.get("market_cap")
+    flt = mkt.get("float_shares")
+    cash = ev.get("cash") or 0.0
+    debt = ev.get("debt") or 0.0
+    rw = ev.get("runway_months")
+    rvol = mkt.get("rvol_5d_max", 1.0)
+    up = ev.get("in_uptrend", False)
+
+    if mcap:
+        if mcap < 300e6:
+            mc_note = f"<b>Micro-Cap ({fmt_big_usd(mcap)}):</b> Πολύ μικρή εταιρεία — μπορεί να κάνει +100% σε 2 μέρες με ένα συμβόλαιο, αλλά έχει και τον μεγαλύτερο κίνδυνο offering."
+        elif mcap < 2e9:
+            mc_note = f"<b>Small-Cap ({fmt_big_usd(mcap)}):</b> Γλυκό σημείο για multi-baggers — αρκετά μεγάλη για θεσμικούς, αρκετά μικρή για να 3πλασιαστεί."
+        elif mcap < 10e9:
+            mc_note = f"<b>Mid-Cap ({fmt_big_usd(mcap)}):</b> Σοβαρή εταιρεία με θεσμική κάλυψη — κινείται πιο σταθερά, δύσκολα μηδενίζει σε μια νύχτα."
+        else:
+            mc_note = f"<b>Large-Cap ({fmt_big_usd(mcap)}):</b> Κολοσσός αγοράς — χαμηλότερο ρίσκο dilution, πιο αργές αλλά αξιόπιστες τάσεις."
+        items.append(f"💰 <b>MARKET CAP ({fmt_big_usd(mcap)}):</b> {mc_note}")
+
+    if flt:
+        fm = flt / 1e6
+        if fm < 20:
+            fl_note = f"<b>Low Float ({fm:.1f}M):</b> Λίγες διαθέσιμες μετοχές στο ταμπλό — με απότομο όγκο εκτοξεύεται σαν ελατήριο."
+        elif fm < 100:
+            fl_note = f"<b>Μεσαίο Float ({fm:.1f}M):</b> Ισορροπημένη ρευστότητα — χρειάζεται θεσμικά funds ή ισχυρό νέο για μεγάλο ράλι."
+        else:
+            fl_note = f"<b>Βαρύ Float ({fm:.1f}M):</b> Πολλές μετοχές σε κυκλοφορία — κινείται πιο ομαλά με μεγάλα κεφάλαια."
+        items.append(f"🎈 <b>FLOAT SHARES ({fm:.1f}M):</b> {fl_note}")
+
+    if cash > 0 or debt > 0:
+        if debt == 0 and cash > 0:
+            cd_note = f"<b>Μηδενικό Χρέος ({fmt_big_usd(cash)} Cash / $0 Debt):</b> Φρούριο! Καμία τράπεζα δεν την εκβιάζει."
+        elif cash >= debt:
+            cd_note = f"<b>Καθαρό Ταμείο ({fmt_big_usd(cash)} Cash vs {fmt_big_usd(debt)} Debt):</b> Τα μετρητά καλύπτουν όλο το χρέος."
+        elif debt > cash * 5:
+            cd_note = f"<b>ΑΚΡΑΙΑ ΜΟΧΛΕΥΣΗ ({fmt_big_usd(cash)} Cash vs {fmt_big_usd(debt)} Debt):</b> Το χρέος είναι >5x τα μετρητά! Οι πιστωτές κρατάνε τα κλειδιά αν στραβώσει το cash flow."
+        elif debt > cash * 2:
+            cd_note = f"<b>Βαρύς Δανεισμός ({fmt_big_usd(cash)} Cash vs {fmt_big_usd(debt)} Debt):</b> Το χρέος πιέζει τα κέρδη λόγω τόκων — δες λήξεις δανείων στο 10-K."
+        else:
+            cd_note = f"<b>Διαχειρίσιμο Χρέος ({fmt_big_usd(cash)} Cash vs {fmt_big_usd(debt)} Debt):</b> Φυσιολογική αναλογία."
+        items.append(f"🏦 <b>CASH / DEBT ({fmt_big_usd(cash)} / {fmt_big_usd(debt)}):</b> {cd_note}")
+
+    if rw == 999.0:
+        rw_note = "<b>CF+ 💪 (Θετικές Ταμειακές Ροές):</b> Βγάζει περισσότερα μετρητά απ' όσα ξοδεύει — δεν «καίγεται» να τυπώσει νέες μετοχές."
+    elif rw is not None and rw < 6:
+        rw_note = f"<b>ΚΟΚΚΙΝΟΣ ΣΥΝΑΓΕΡΜΟΣ (~{rw:.1f} μήνες):</b> Το ταμείο αδειάζει σύντομα — σχεδόν βέβαιο offering στο πρώτο ράλι!"
+    elif rw is not None and rw < 12:
+        rw_note = f"<b>Οριακό (~{rw:.1f} μήνες):</b> Κάτω από 1 χρόνο μετρητά — ο CFO ήδη ψάχνει χρηματοδότηση."
+    elif rw is not None:
+        rw_note = f"<b>Ασφαλές (~{rw:.1f} μήνες):</b> Άνεση πάνω από 1 χρόνο χωρίς άμεση ανάγκη εκτύπωσης μετοχών."
+    else:
+        rw_note = "<b>Μη διαθέσιμο στο XBRL:</b> Έλεγξε το Cash Flow statement στο τελευταίο 6-K/10-Q."
+    items.append(f"⏳ <b>CASH RUNWAY:</b> {rw_note}")
+
+    trend_txt = "<b>UPTREND</b> (τιμή ΠΑΝΩ από EMA20 & EMA50)" if up else "<b>BELOW EMA50</b> (τιμή ΚΑΤΩ από τον 50άρη — ακόμα σε πτωτική/διορθωτική φάση!)"
+    rv_note = (
+        f"<b>Έντονο Θεσμικό Αποτύπωμα ({rvol:.2f}x)</b>" if rvol >= 2.5
+        else (f"<b>Αυξημένο Ενδιαφέρον ({rvol:.2f}x)</b> — θέλει >2.0x στο Breakout" if rvol >= 1.5 else f"<b>Ήσυχος Όγκος ({rvol:.2f}x)</b>")
+    )
+    items.append(f"📊 <b>MAX 5D RVOL & ΤΑΣΗ:</b> {rv_note} | Τάση Daily: {trend_txt}.")
+    return items
+
+
+# ==============================================================================
+# SECTOR-SPECIFIC MACRO OVERLAY MAPPER
+# ==============================================================================
+def get_sector_macro_profile(sector: str, industry: str, ism_mfg: float, ism_srv: float) -> dict:
+    blob = f"{sector} {industry}".lower()
+    if any(k in blob for k in ("homebuild", "residential", "construction", "building", "real estate", "reit", "lumber", "engineering")):
+        return {
+            "sector_tag": "🏗️ Κατασκευές / Real Estate",
+            "indicators": [
+                "US Building Permits (Άδειες Οικοδομής — πρόδρομος δείκτης 3-6 μήνες μπροστά)",
+                "Housing Starts & NAHB Housing Market Index",
+                "30-Year Fixed Mortgage Rates (κάθε -0.5% εκτοξεύει τις πωλήσεις σπιτιών)",
+                "Κόστος Ξυλείας (Lumber) & Χαλκού (Copper)",
+            ],
+            "regime_note": f"ISM Mfg {ism_mfg:.1f} / Srv {ism_srv:.1f}: Έλεγξε Building Permits & 30ετή στεγαστικά επιτόκια."
+        }
+    if any(k in blob for k in ("semiconductor", "software", "technology", "hardware", "ai", "cloud", "communication", "internet", "quantum")):
+        return {
+            "sector_tag": "💻 Τεχνολογία / AI / Quantum / Chips",
+            "indicators": [
+                "ISM Manufacturing & Services New Orders (εταιρικές δαπάνες IT)",
+                "Hyperscaler CapEx Guidance (MSFT, GOOGL, META, AMZN)",
+                "Semiconductor Book-to-Bill Ratio (>1.0 = οι παραγγελίες ξεπερνούν τις παραδόσεις)",
+                "10-Year US Treasury Yield (πιέζει τις αποτιμήσεις growth μετοχών)",
+            ],
+            "regime_note": f"ISM Mfg {ism_mfg:.1f} / Srv {ism_srv:.1f}: " + ("Ούριος άνεμος (>50) για enterprise IT/CapEx." if ism_mfg >= 50 and ism_srv >= 50 else "Πίεση στα budgets — απαιτείται αυτόνομη ανάπτυξη >25%.")
+        }
+    if any(k in blob for k in ("biotech", "pharma", "drug", "health", "medical", "therapeut", "diagnostic")):
+        return {
+            "sector_tag": "🧬 Biotech / Υγεία",
+            "indicators": [
+                "Ημερολόγιο FDA / PDUFA Dates & AdComm Meetings",
+                "Κλινικά Δεδομένα Φάσης 2/3 & Cash Runway (>12 μήνες)",
+                "Δείκτης XBI (SPDR S&P Biotech ETF)",
+                "Πορεία Επιτοκίων Fed",
+            ],
+            "regime_note": "Στις biotech το #1 κριτήριο είναι το Cash Runway και οι ημερομηνίες FDA."
+        }
+    if any(k in blob for k in ("oil", "gas", "energy", "drilling", "mining", "metal", "uranium", "solar", "utilities")):
+        return {
+            "sector_tag": "⛽ Ενέργεια / Πρώτες Ύλες",
+            "indicators": [
+                "Baker Hughes Rig Count",
+                "EIA Weekly Petroleum / Natural Gas Inventories",
+                "Τιμή Spot & Forward Curve (WTI, Brent, Uranium, Copper)",
+                "ISM Manufacturing PMI & Κινεζική Βιομηχανική Παραγωγή",
+            ],
+            "regime_note": f"ISM Mfg {ism_mfg:.1f}: Παρακολούθησε αποθέματα EIA & Rig Count."
+        }
+    if any(k in blob for k in ("bank", "financial", "fintech", "credit", "insurance", "capital market")):
+        return {
+            "sector_tag": "🏦 Χρηματοοικονομικά / Fintech",
+            "indicators": [
+                "Καμπύλη Αποδόσεων (2s10s Yield Curve) & Net Interest Margin (NIM)",
+                "Fed Funds / Κεντρική Τράπεζα Επιτόκια",
+                "Consumer Credit Card & Loan Delinquencies",
+                "ISM Services PMI",
+            ],
+            "regime_note": f"ISM Services {ism_srv:.1f}: Πρόσεξε τις προβλέψεις επισφαλών δανείων."
+        }
+    return {
+        "sector_tag": f"🏭 Βιομηχανία / Εμπόριο ({sector or 'General'})",
+        "indicators": [
+            "ISM Manufacturing PMI & New Orders vs Inventories",
+            "ISM Services PMI & US Retail Sales",
+            "Durable Goods Orders & Freight/Shipping Rates",
+            "Κόστος Ενέργειας & Πρώτων Υλών",
+        ],
+        "regime_note": f"ISM Mfg {ism_mfg:.1f} / Srv {ism_srv:.1f}: " + ("Επέκταση (>50) — ευνοεί breakouts." if ism_mfg >= 50 else "Συρρίκνωση (<50) — προσοχή σε αποθέματα.")
+    }
+
+
+# ==============================================================================
+# LIVE MARKET MOVERS FETCHER
+# ==============================================================================
+@st.cache_data(ttl=900)
+def fetch_live_movers() -> list:
+    movers = []
+    endpoints = [
+        "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?formatted=false&scrIds=most_actives&count=30",
+        "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?formatted=false&scrIds=day_gainers&count=25",
+        "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?formatted=false&scrIds=small_cap_gainers&count=25",
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for url in endpoints:
+        try:
+            r = requests.get(url, headers=headers, timeout=8)
+            if r.status_code == 200:
+                quotes = r.json().get("finance", {}).get("result", [{}])[0].get("quotes", [])
+                for q in quotes:
+                    sym = q.get("symbol", "")
+                    px = q.get("regularMarketPrice") or 0
+                    if sym and sym.isalpha() and len(sym) <= 5 and 0.20 <= px <= 125.0:
+                        movers.append(sym.upper())
+        except Exception:
+            continue
+    return list(dict.fromkeys(movers))
+
+
+# ==============================================================================
+# SEC EDGAR ENGINE (SUPPORTS STRICT POINT-IN-TIME as_of_date FOR TIME MACHINE!)
+# ==============================================================================
+@st.cache_data(ttl=86400)
+def load_sec_ticker_map() -> dict:
+    url = "https://www.sec.gov/files/company_tickers.json"
+    r = requests.get(url, headers=SEC_HEADERS, timeout=15)
+    r.raise_for_status()
+    raw = r.json()
+    return {v["ticker"].upper(): str(v["cik_str"]).zfill(10) for v in raw.values()}
+
+
+def _xml_text(parent, path: str, default: str = "") -> str:
+    if parent is None:
+        return default
+    el = parent.find(path)
+    return el.text.strip() if (el is not None and el.text) else default
+
+
+def _parse_single_form4_xml(xml_url: str) -> list:
+    txns = []
+    try:
+        r = requests.get(xml_url, headers=SEC_HEADERS, timeout=10)
+        if r.status_code != 200:
+            return txns
+        root = ET.fromstring(r.content)
+
+        owner_name = _xml_text(root, ".//reportingOwner/reportingOwnerId/rptOwnerName", "Unknown")
+        is_dir = _xml_text(root, ".//reportingOwner/reportingOwnerRelationship/isDirector", "0").lower() in ("1", "true")
+        is_10p = _xml_text(root, ".//reportingOwner/reportingOwnerRelationship/isTenPercentOwner", "0").lower() in ("1", "true")
+        title = _xml_text(root, ".//reportingOwner/reportingOwnerRelationship/officerTitle", "")
+        if not title:
+            roles = []
+            if is_dir:
+                roles.append("Director")
+            if is_10p:
+                roles.append("10% Owner")
+            title = " / ".join(roles) if roles else "Insider"
+
+        aff_10b5 = _xml_text(root, ".//aff10b5One", "0").lower() in ("1", "true")
+        footnotes_txt = " ".join([(fn.text or "") for fn in root.findall(".//footnotes/footnote")]).lower()
+        is_10b5_1 = aff_10b5 or ("10b5-1" in footnotes_txt)
+
+        t_upper = title.upper()
+        is_c_suite = any(k in t_upper for k in ("CEO", "CHIEF EXECUTIVE", "CFO", "CHIEF FINANCIAL", "PRESIDENT", "COO", "CHAIRMAN", "CTO", "DIRECTOR"))
+
+        for nt in root.findall(".//nonDerivativeTable/nonDerivativeTransaction"):
+            t_date = _xml_text(nt, ".//transactionDate/value", "")
+            code = _xml_text(nt, ".//transactionCoding/transactionCode", "").upper()
+            try:
+                shares = float(_xml_text(nt, ".//transactionAmounts/transactionShares/value", "0"))
+            except Exception:
+                shares = 0.0
+            try:
+                price = float(_xml_text(nt, ".//transactionAmounts/transactionPricePerShare/value", "0"))
+            except Exception:
+                price = 0.0
+            try:
+                post_shares = float(_xml_text(nt, ".//postTransactionAmounts/sharesOwnedFollowingTransaction/value", "0"))
+            except Exception:
+                post_shares = 0.0
+
+            val_usd = shares * price
+            if code in ("P", "S", "M", "A", "F", "G") and shares > 0:
+                txns.append({
+                    "Date": t_date,
+                    "Insider": owner_name,
+                    "Role": title,
+                    "C_Suite": is_c_suite,
+                    "Code": code,
+                    "Action": {
+                        "P": "BUY (Open Mkt)", "S": "SELL (Open Mkt)", "M": "Option Exer.",
+                        "A": "Award/Grant", "F": "Tax Withhold", "G": "Gift"
+                    }.get(code, code),
+                    "Shares": shares,
+                    "Price": price,
+                    "Value_USD": val_usd,
+                    "Plan_10b5_1": is_10b5_1,
+                    "Post_Shares": post_shares,
+                })
+    except Exception:
+        pass
+    return txns
+
+
+def classify_insider_txn_persona(tx: dict) -> str:
+    """Assigns a rich personality character badge to EVERY individual Insider in the Form 4 table!"""
+    code = tx["Code"]
+    val = tx["Value_USD"]
+    is_10b5 = tx["Plan_10b5_1"]
+    c_suite = tx["C_Suite"]
+    if code == "P":
+        if val >= 250_000:
+            return "🦈 ΚΑΡΧΑΡΙΑΣ (MEGA BUY)"
+        if c_suite:
+            return "🐂 ΤΑΥΡΟΣ (C-SUITE BUY)"
+        return "🦅 ΠΙΣΤΟΣ (OPEN BUY)"
+    if code == "S":
+        if not is_10b5 and val >= 250_000:
+            return "🐍 ΦΙΔΙ (DUMP ΕΚΤΟΣ 10b5-1)"
+        if not is_10b5 and val >= 50_000:
+            return "🐀 ΠΟΝΤΙΚΟΣ (ΠΗΔΑΕΙ ΑΠ' ΤΟ ΠΛΟΙΟ)"
+        if is_10b5 and val >= 1_000_000:
+            return "🦝 ΚΛΕΦΤΗΣ / CASH-OUT (10b5-1)"
+        if is_10b5:
+            return "🐒 ΜΑΪΜΟΥ (ΡΟΥΤΙΝΑ 10b5-1)"
+        return "🦎 ΧΑΜΕΛΕΟΝΤΑΣ (ΠΩΛΗΣΗ)"
+    if code == "M":
+        return "🦊 ΑΛΕΠΟΥ (OPTION EXER.)"
+    if code == "A":
+        return "🐝 ΕΡΓΑΤΗΣ (BONUS/RSU)"
+    if code == "F":
+        return "🛡️ ΦΟΡΟΣ (TAX WITHHOLD)"
+    return "🦉 INSIDER"
+
+
+@st.cache_data(ttl=3600)
+def fetch_sec_filing_text(doc_url: str, max_chars: int = 16000) -> str:
+    if not doc_url:
+        return ""
+    try:
+        r = requests.get(doc_url, headers=SEC_HEADERS, timeout=18, stream=True)
+        raw_bytes = b""
+        for chunk in r.iter_content(chunk_size=65536):
+            raw_bytes += chunk
+            if len(raw_bytes) > 700_000:
+                break
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        text = re.sub(r"<script.*?>.*?</script>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<style.*?>.*?</style>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"&nbsp;|&#160;|&amp;", " ", text)
+        text = re.sub(r"\s+", " ", text).strip()
+        return text[:max_chars]
+    except Exception:
+        return ""
+
+
+def scan_filing_text_for_suspects(text: str) -> dict:
+    if not text:
+        return {"red_hits": [], "green_hits": [], "snippets": []}
+    red_hits, green_hits, snippets = [], [], []
+    for label, pat in FILING_RED_PATTERNS:
+        m = re.search(pat, text, flags=re.I)
+        if m:
+            red_hits.append(label)
+            start = max(0, m.start() - 90)
+            end = min(len(text), m.end() + 140)
+            snippets.append(f"⚠️ [{label}]: \"...{text[start:end].strip()}...\"")
+    for label, pat in FILING_GREEN_PATTERNS:
+        m = re.search(pat, text, flags=re.I)
+        if m:
+            green_hits.append(label)
+    return {"red_hits": red_hits, "green_hits": green_hits, "snippets": snippets[:4]}
+
+
+def extract_debt_and_8k_intel(text: str) -> dict:
+    """Extracts concrete debt maturity years, loan facilities, interest rates & covenants directly from 10-Q/10-K/8-K text."""
+    if not text:
+        return {"maturities": [], "rates": [], "facilities": [], "years_found": []}
+    # Split into rough sentences
+    sents = re.split(r'(?<=[.!?])\s+', text)
+    mat_hits, rate_hits, fac_hits = [], [], []
+    years_set = set()
+
+    mat_re = re.compile(r'(?:due\s+(?:in\s+)?20[2-3]\d|matur(?:e[sd]?|ing|ity)\s+(?:in\s+|on\s+|date\s+)?(?:[A-Za-z]+\s+\d{1,2},?\s+)?20[2-3]\d|repayable\s+in\s+20[2-3]\d)', re.I)
+    rate_re = re.compile(r'(?:\d+(?:\.\d+)?%\s*(?:senior|convertible|term|notes|interest|per\s+annum)|SOFR\s*\+\s*\d+(?:\.\d+)?%?|weighted[- ]average\s+interest\s+rate\s+of\s+\d+(?:\.\d+)?%)', re.I)
+    fac_re = re.compile(r'(?:credit\s+facility|revolving\s+credit|term\s+loan|senior\s+(?:secured\s+|unsecured\s+)?notes|convertible\s+(?:senior\s+)?notes|covenant)', re.I)
+
+    for s in sents:
+        s_clean = s.strip()
+        if len(s_clean) < 35 or len(s_clean) > 360:
+            continue
+        if mat_re.search(s_clean):
+            for y in re.findall(r'20[2-3]\d', s_clean):
+                years_set.add(y)
+            if len(mat_hits) < 4:
+                mat_hits.append(s_clean)
+        elif rate_re.search(s_clean) and len(rate_hits) < 3:
+            rate_hits.append(s_clean)
+        elif fac_re.search(s_clean) and ("$" in s_clean or "million" in s_clean.lower() or "billion" in s_clean.lower()) and len(fac_hits) < 3:
+            fac_hits.append(s_clean)
+
+    return {
+        "maturities": mat_hits,
+        "rates": rate_hits,
+        "facilities": fac_hits,
+        "years_found": sorted(list(years_set)),
+    }
+
+
+def build_short_plan(mkt: dict, ev: dict) -> dict:
+    """Computes a disciplined Margin Short-Selling plan (Entry, Stop-Loss, TP1, TP2, Squeeze Risk) for collapsing stocks > $7."""
+    px = mkt["price"]
+    atr = mkt.get("atr14") or (px * 0.05)
+    ema20 = mkt.get("ema20") or px
+    ema50 = mkt.get("ema50") or px
+    sup = mkt.get("support_lvl") or (px * 0.92)
+    low_9m = mkt.get("low_9m") or (px * 0.70)
+
+    # Short Score (0-100): higher = more doomed
+    sh_score = 100 - ev["score"]
+    if not ev["in_uptrend"]:
+        sh_score += 12
+    if ev["dilution_risk"] == "HIGH - OFFERING DANGER":
+        sh_score += 12
+    if ev["debt"] > ev["cash"] * 3 and ev["cash"] > 0:
+        sh_score += 8
+    sh_score = int(max(0, min(100, sh_score)))
+
+    # Entry: if already below EMA20 & EMA50, short now or on breakdown below support
+    entry_px = px if (not mkt["above_ema20"] and not mkt["above_ema50"]) else sup
+    # Strict Stop-Loss above EMA20 or 1.5x ATR (never let a short run away!)
+    sl_px = round(max(entry_px * 1.04, min(max(ema20 * 1.02, entry_px + 1.5 * atr), entry_px * 1.18)), 2)
+    risk_per_sh = max(0.05, sl_px - entry_px)
+
+    tp1_px = round(max(0.50, entry_px - 2.0 * risk_per_sh), 2)
+    tp2_px = round(max(0.25, min(low_9m, entry_px - 3.5 * risk_per_sh)), 2)
+    tp1_pct = (entry_px - tp1_px) / entry_px * 100.0
+    tp2_pct = (entry_px - tp2_px) / entry_px * 100.0
+    sl_pct = (sl_px - entry_px) / entry_px * 100.0
+
+    # Short Squeeze Danger Check
+    sp_flt = mkt.get("short_pct_float")
+    if sp_flt is not None and sp_flt >= 0.20:
+        squeeze_warn = f"🚨 ΥΨΗΛΟΣ ΚΙΝΔΥΝΟΣ SHORT SQUEEZE (Short Float: {sp_flt*100:.1f}%) — Μόνο μικρό μέγεθος & αυστηρό SL!"
+    elif sp_flt is not None and sp_flt >= 0.12:
+        squeeze_warn = f"⚠️ Μέτριος κίνδυνος Short Squeeze (Short Float: {sp_flt*100:.1f}%)."
+    else:
+        squeeze_warn = "✅ Χαμηλός κίνδυνος Short Squeeze — καθαρότερη πτωτική κίνηση."
+
+    why_dying = "; ".join(ev["red_flags"][:3]) if ev["red_flags"] else "Αδύναμα θεμελιώδη & πτωτική τάση."
+    return {
+        "short_score": sh_score,
+        "entry": round(entry_px, 2),
+        "sl": sl_px,
+        "sl_pct": sl_pct,
+        "tp1": tp1_px,
+        "tp1_pct": tp1_pct,
+        "tp2": tp2_px,
+        "tp2_pct": tp2_pct,
+        "squeeze_warn": squeeze_warn,
+        "why_dying": why_dying,
+    }
+
+
+
+
+# ==============================================================================
+# COMPANY ARCHETYPE CLASSIFIER, COMPETITOR PEER RADAR & CUSTOMER PROFILER (v4.2)
+# ==============================================================================
+PEER_MAP = {
+    "RKLB": ["ASTS", "LUNR", "LMT"],
+    "ASTS": ["RKLB", "GSAT", "IRDM"],
+    "SOFI": ["HOOD", "NU", "AFRM"],
+    "HOOD": ["SOFI", "SCHW", "COIN"],
+    "NU":   ["XP", "SOFI", "ITUB"],
+    "XP":   ["NU", "ITUB", "HOOD"],
+    "PLTR": ["BBAI", "AI", "SNOW"],
+    "BBAI": ["PLTR", "AI", "PATH"],
+    "RGTI": ["IONQ", "QBTS", "IBM"],
+    "IONQ": ["RGTI", "QBTS", "IBM"],
+    "QBTS": ["IONQ", "RGTI", "IBM"],
+    "IQMX": ["IONQ", "RGTI", "QBTS"],
+    "EGHT": ["RNG", "FIVN", "TWLO"],
+    "NVDA": ["AMD", "INTC", "MRVL"],
+    "AMD":  ["NVDA", "INTC", "MU"],
+    "INTC": ["AMD", "NVDA", "ON"],
+    "SMCI": ["DELL", "HPE", "AMD"],
+    "KBH":  ["DHI", "LEN", "TOL"],
+    "DHI":  ["LEN", "KBH", "TOL"],
+    "LEN":  ["DHI", "KBH", "TOL"],
+    "TOL":  ["DHI", "LEN", "KBH"],
+    "HIMS": ["TDOC", "AMZN", "CVS"],
+    "PYPL": ["XYZ", "AFRM", "SOFI"],
+    "UBER": ["LYFT", "DASH", "GRAB"],
+    "MARA": ["CLSK", "RIOT", "BITF"],
+    "CLSK": ["MARA", "RIOT", "BITF"],
+    "BITF": ["MARA", "CLSK", "RIOT"],
+    "RIVN": ["TSLA", "LCID", "F"],
+    "PLUG": ["FCEL", "BE", "BLDP"],
+    "OKLO": ["SMR", "CCJ", "VST"],
+    "SMR":  ["OKLO", "CCJ", "VST"],
+    "CCJ":  ["UEC", "OKLO", "SMR"],
+    "SNAP": ["META", "PINS", "RDDT"],
+    "PATH": ["PLTR", "NOW", "AI"],
+    "UPST": ["SOFI", "AFRM", "LC"],
+    "AFRM": ["PYPL", "SOFI", "UPST"],
+    "BABA": ["JD", "PDD", "AMZN"],
+    "RIG":  ["SLB", "HAL", "VAL"],
+    "SLB":  ["HAL", "BKR", "RIG"],
+    "HAL":  ["SLB", "BKR", "RIG"],
+}
+
+
+def classify_company_archetype(mkt: dict, ev: dict) -> dict:
+    """Assigns a clear Spy-Terminal Company Archetype icon & label to any company."""
+    mcap = ev.get("mcap_eff") or mkt.get("market_cap") or 0
+    cash = ev.get("cash") or 0.0
+    debt = ev.get("debt") or 0.0
+    rw = ev.get("runway_months")
+    gm = mkt.get("gross_margin_yf")
+    rev_g = mkt.get("rev_growth_yf")
+    sc = ev.get("score", 50)
+    dil = ev.get("dilution_risk", "LOW")
+
+    if dil == "HIGH - OFFERING DANGER":
+        return {"badge": "🩸 ΜΗΧΑΝΗ DILUTION", "desc": "Τυπώνει μετοχές (S-3/ATM) για να επιβιώσει — παγίδα για μετόχους."}
+    if debt > cash * 4.0 and cash > 0 and rw != 999.0:
+        return {"badge": "🧟 ΖΟΜΠΙ (ΥΠΕΡΧΡΕΩΜΕΝΗ)", "desc": "Πνιγμένη στα δάνεια χωρίς θετικό cash flow — κίνδυνος κατάρρευσης."}
+    if mcap >= 20_000_000_000 and (gm or 0) >= 0.45 and rw == 999.0:
+        return {"badge": "👑 ΓΙΓΑΝΤΑΣ / ΜΟΝΟΠΩΛΙΟ", "desc": "Κολοσσός με υψηλά περιθώρια και ισχυρές ταμειακές ροές."}
+    if rev_g is not None and rev_g >= 0.25 and ev.get("in_uptrend"):
+        return {"badge": "🚀 ΠΥΡΑΥΛΟΣ (HYPER-GROWTH)", "desc": "Εκρηκτική ανάπτυξη εσόδων (>25%) πάνω σε ανοδική τάση."}
+    if rw == 999.0 and (cash >= debt or debt == 0) and sc >= 62:
+        return {"badge": "🏰 ΦΡΟΥΡΙΟ (CASH COW)", "desc": "Βγάζει καθαρά μετρητά με ασφαλή ισολογισμό χωρίς φόβο τραπεζών."}
+    if sc >= 70 and ev.get("in_uptrend"):
+        return {"badge": "🦈 ΑΡΠΑΚΤΙΚΟ (RISING SHARK)", "desc": "Δυνατή τεχνική & θεμελιώδης εικόνα — κερδίζει μερίδιο αγοράς."}
+    if mcap > 0 and mcap < 500_000_000 and rw != 999.0:
+        return {"badge": "🎰 ΚΑΖΙΝΟ (SPECULATIVE)", "desc": "Μικρή/υψηλού ρίσκου εταιρεία — μεγάλα +100% ή -60% swings."}
+    if mcap >= 5_000_000_000 and (rev_g is not None and rev_g < 0.05):
+        return {"badge": "🐢 ΒΑΡΥΔΙ / ΩΡΙΜΗ", "desc": "Μεγάλη αλλά αργή/στάσιμη εταιρεία χωρίς εκρηκτική ανάπτυξη."}
+    return {"badge": "⚖️ TURNAROUND / ΜΕΤΡΙΑ", "desc": "Εταιρεία σε φάση αναδιάρθρωσης ή αναζήτησης καταλύτη."}
+
+
+def get_competitors_for_stock(ticker: str, sector: str, industry: str) -> list:
+    tk = ticker.upper().strip()
+    if tk in PEER_MAP:
+        return [c for c in PEER_MAP[tk] if c != tk][:3]
+
+    blob = f"{sector} {industry}".lower()
+    if any(k in blob for k in ("homebuild", "residential", "construction", "building")):
+        pool = ["DHI", "LEN", "KBH", "TOL"]
+    elif any(k in blob for k in ("quantum",)):
+        pool = ["IONQ", "RGTI", "QBTS", "IBM"]
+    elif any(k in blob for k in ("aerospace", "defense", "space")):
+        pool = ["RKLB", "LMT", "RTX", "ASTS"]
+    elif any(k in blob for k in ("semiconductor", "chip")):
+        pool = ["NVDA", "AMD", "INTC", "MRVL"]
+    elif any(k in blob for k in ("bank", "fintech", "credit", "capital market", "financial")):
+        pool = ["SOFI", "HOOD", "NU", "PYPL"]
+    elif any(k in blob for k in ("biotech", "pharma", "drug", "therapeut")):
+        pool = ["VRTX", "MRNA", "AMGN", "GILD"]
+    elif any(k in blob for k in ("oil", "gas", "energy", "drilling")):
+        pool = ["XOM", "SLB", "HAL", "RIG"]
+    elif any(k in blob for k in ("nuclear", "uranium", "utilities")):
+        pool = ["CCJ", "OKLO", "SMR", "VST"]
+    elif any(k in blob for k in ("crypto", "bitcoin", "blockchain")):
+        pool = ["MARA", "CLSK", "RIOT", "COIN"]
+    elif any(k in blob for k in ("auto", "vehicle", "ev")):
+        pool = ["TSLA", "RIVN", "F", "GM"]
+    elif any(k in blob for k in ("software", "cloud", "ai", "technology", "internet")):
+        pool = ["PLTR", "MSFT", "PATH", "SNOW"]
+    elif any(k in blob for k in ("telecom", "communication")):
+        pool = ["T", "VZ", "TMUS", "EGHT"]
+    else:
+        pool = ["SPY", "QQQ", "IWM"]
+    return [c for c in pool if c != tk][:3]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_competitor_cards(ticker: str, sector: str, industry: str, ism_mfg: float, ism_srv: float, as_of_date: str = None) -> list:
+    peers = get_competitors_for_stock(ticker, sector, industry)
+    cards = []
+    for p in peers:
+        try:
+            m = fetch_market_snapshot(p, as_of_date=as_of_date)
+            if not m.get("ok"):
+                continue
+            s = fetch_sec_company_data(p, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+            ev = score_company(m, s, ism_mfg, ism_srv)
+            arch = classify_company_archetype(m, ev)
+            cards.append({
+                "ticker": p,
+                "name": s.get("company_name", p) if s.get("found") else p,
+                "price": m["price"],
+                "day_chg": m["day_chg_pct"],
+                "mcap_s": fmt_big_usd(ev["mcap_eff"]),
+                "score": ev["score"],
+                "grade": ev["action_grade"],
+                "archetype": arch["badge"],
+                "arch_desc": arch["desc"],
+                "in_uptrend": ev["in_uptrend"],
+            })
+        except Exception:
+            continue
+    return cards
+
+
+def identify_customers_profile(mkt: dict, sec: dict) -> dict:
+    """Identifies who pays the company with clear visual icons (🏛️ Gov/Parliament, 🪖 Defense, ☁️ Big Tech, 🏢 B2B, 🛒 B2C, etc.)."""
+    summary = (mkt.get("summary") or "").lower()
+    sector = (mkt.get("sector") or "").lower()
+    industry = (mkt.get("industry") or "").lower()
+    excerpt = ((sec.get("filing_audit") or {}).get("excerpt") or "").lower() if sec.get("found") else ""
+    blob = f"{summary} {sector} {industry} {excerpt[:4000]}"
+
+    rules = [
+        (
+            "🏛️ ΚΡΑΤΟΣ / GOV (ΒΟΥΛΗ & ΔΗΜΟΣΙΟ)",
+            "gov",
+            "Πληρώνεται από κρατικά συμβόλαια, υπουργεία, NASA/DOE ή δημόσιους οργανισμούς — σταθερά λεφτά αλλά εξάρτηση από κρατικούς προϋπολογισμούς.",
+            r"\bgovernment|federal\s+agenc|public\s+sector|u\.s\.\s+government|nasa\b|department\s+of\s+energy|\bdoe\b|darpa|municipal|sovereign|national\s+laborator|state\s+agenc"
+        ),
+        (
+            "🪖 ΑΜΥΝΑ & ΣΤΡΑΤΟΣ (DEFENSE)",
+            "gov",
+            "Συμβόλαια εθνικής ασφάλειας, στρατού & αεροδιαστημικής άμυνας — υψηλό moat & πολυετή backlog.",
+            r"\bdefense\b|department\s+of\s+defense|\bdod\b|military|armed\s+forces|navy|air\s+force|intelligence\s+communit|national\s+security|pentagon"
+        ),
+        (
+            "☁️ BIG TECH / HYPERSCALERS",
+            "std",
+            "Πουλάει υποδομές AI, chips ή cloud σε τεχνολογικούς κολοσσούς (Microsoft, Amazon, Google, Meta) — τεράστιοι όγκοι αλλά σκληρή διαπραγμάτευση τιμών.",
+            r"hyperscaler|data\s+center|cloud\s+provider|ai\s+infrastructure|artificial\s+intelligence\s+infrastructure|supercomput"
+        ),
+        (
+            "🏢 ΜΕΓΑΛΕΣ ΕΠΙΧΕΙΡΗΣΕΙΣ (B2B ENTERPRISE)",
+            "std",
+            "Εταιρικοί πελάτες (B2B / SaaS / βιομηχανία) — επαναλαμβανόμενα έσοδα, εξαρτώνται από τα εταιρικά budgets & ISM PMI.",
+            r"\benterprise|\bbusinesses\b|commercial\s+customer|corporate\s+client|\bb2b\b|small\s+and\s+medium|\bsmb\b|organizations|industrial\s+customer"
+        ),
+        (
+            "🏦 ΤΡΑΠΕΖΕΣ & ΘΕΣΜΙΚΟΙ (FINANCE)",
+            "std",
+            "Τράπεζες, funds, ασφαλιστικές & χρηματοπιστωτικά ιδρύματα — αυστηρά συμβόλαια και υψηλό switching cost.",
+            r"\bbanks\b|financial\s+institution|institutional\s+investor|hedge\s+fund|brokerage|wealth\s+management|insurers|credit\s+union"
+        ),
+        (
+            "🏥 ΝΟΣΟΚΟΜΕΙΑ / ΥΓΕΙΑ (HEALTHCARE)",
+            "std",
+            "Νοσοκομεία, κλινικές, γιατροί, φαρμακευτικές & ασθενείς — ανθεκτική ζήτηση αλλά ρυθμιστικό ρίσκο FDA/ασφαλιστικών.",
+            r"\bhospitals\b|physicians|clinics|healthcare\s+provider|patients|pharmaceutical\s+compan|medical\s+center|biotech"
+        ),
+        (
+            "📡 ΤΗΛΕΠΙΚΟΙΝΩΝΙΕΣ / ΠΑΡΟΧΟΙ (TELCO)",
+            "std",
+            "Μεγάλοι πάροχοι κινητής & δικτύων (AT&T, Verizon, Vodafone κ.ά.) — τεράστια εμβέλεια αν κλείσει συμφωνία.",
+            r"\btelecom|mobile\s+network|wireless\s+carrier|\bat&t\b|\bverizon\b|broadband\s+provider|network\s+operator"
+        ),
+        (
+            "🏗️ ΚΑΤΑΣΚΕΥΑΣΤΙΚΕΣ / REAL ESTATE",
+            "std",
+            "Αγοραστές κατοικιών, εργολάβοι & developers — κινούνται άμεσα με Building Permits & στεγαστικά επιτόκια.",
+            r"homebuyer|homebuilder|contractor|real\s+estate\s+developer|homeowner|residential\s+communit"
+        ),
+        (
+            "🛒 ΚΑΤΑΝΑΛΩΤΕΣ / RETAIL (B2C)",
+            "std",
+            "Καθημερινοί ιδιώτες καταναλωτές — μεγάλο κοινό αλλά ευαίσθητο σε πληθωρισμό, επιτόκια και μόδες.",
+            r"\bconsumers\b|\bindividuals\b|retail\s+customer|households|subscribers|members|shoppers|drivers|riders|end-user"
+        ),
+        (
+            "⚡ ΕΝΕΡΓΕΙΑ / ΚΟΙΝΗ ΩΦΕΛΕΙΑ (UTILITIES)",
+            "std",
+            "Εταιρείες ενέργειας, διυλιστήρια, δίκτυα ηλεκτρισμού & εξόρυξη — κυκλική ζήτηση με βάση εμπορεύματα & CapEx.",
+            r"oil\s+and\s+gas|utilities|electric\s+power|energy\s+compan|mining\s+compan|refiner|drilling"
+        ),
+    ]
+
+    detected = []
+    for label, style_t, desc, pat in rules:
+        if re.search(pat, blob, flags=re.I):
+            detected.append({"label": label, "style": style_t, "desc": desc})
+
+    if not detected:
+        detected.append({
+            "label": "🏢 ΕΜΠΟΡΙΚΟΙ / B2B ΠΕΛΑΤΕΣ",
+            "style": "std",
+            "desc": "Γενική εμπορική πελατεία στον κλάδο " + (mkt.get("industry") or mkt.get("sector") or "της αγοράς") + "."
+        })
+
+    # Check for Customer Concentration risk in SEC filing excerpt
+    conc_warn = None
+    m_conc = re.search(r"([^.]{0,120}(?:single\s+customer|largest\s+customer|two\s+customers|three\s+customers|customer\s+concentration)[^.]{0,140}\.)", excerpt, flags=re.I)
+    if m_conc:
+        conc_warn = m_conc.group(1).strip()
+
+    return {"customers": detected[:5], "concentration_warn": conc_warn}
+
+
+@st.cache_data(ttl=3600)
+def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_latest_filings: bool = False, as_of_date: str = None) -> dict:
+    """Fetches SEC filings & XBRL facts strictly <= as_of_date when in Time Machine mode (ZERO LOOK-AHEAD!)."""
+    ticker = ticker.upper().strip()
+    tmap = load_sec_ticker_map()
+    cik = tmap.get(ticker)
+    if not cik:
+        return {"found": False, "error": f"Δεν βρέθηκε CIK στη SEC για το {ticker} (πιθανώς εκτός SEC/OTC)."}
+
+    sub_url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+    facts_url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+
+    r_sub = requests.get(sub_url, headers=SEC_HEADERS, timeout=15)
+    r_sub.raise_for_status()
+    sub = r_sub.json()
+
+    time.sleep(0.11)
+    facts = {}
+    try:
+        r_f = requests.get(facts_url, headers=SEC_HEADERS, timeout=20)
+        if r_f.status_code == 200:
+            facts = r_f.json()
+    except Exception:
+        pass
+
+    ref_dt = datetime.strptime(as_of_date, "%Y-%m-%d") if as_of_date else datetime.utcnow()
+    ref_str = ref_dt.strftime("%Y-%m-%d")
+    cutoff_180d = (ref_dt - timedelta(days=180)).strftime("%Y-%m-%d")
+    cutoff_365d = (ref_dt - timedelta(days=365)).strftime("%Y-%m-%d")
+
+    recent = sub.get("filings", {}).get("recent", {})
+    forms = recent.get("form", [])
+    dates = recent.get("filingDate", [])
+    acc_nums = recent.get("accessionNumber", [])
+    prim_docs = recent.get("primaryDocument", [])
+    descs = recent.get("primaryDocDescription", [])
+
+    dilution_hits, form4_recent, recent_events = [], [], []
+    latest_annual, latest_interim = None, None
+    is_foreign_fpi = False
+
+    for f, d, acc, doc, desc in zip(forms, dates, acc_nums, prim_docs, descs):
+        if d > ref_str:
+            continue  # STRICT NO LOOK-AHEAD! Ignore any filing after as_of_date!
+        acc_clean = acc.replace("-", "")
+        cik_int = str(int(cik))
+        doc_url = f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{acc_clean}/{doc}"
+
+        if f in ("20-F", "6-K", "F-1", "F-3"):
+            is_foreign_fpi = True
+        if f in ("10-K", "20-F") and latest_annual is None:
+            latest_annual = {"form": f, "date": d, "url": doc_url}
+        if f in ("10-Q", "6-K") and latest_interim is None:
+            latest_interim = {"form": f, "date": d, "url": doc_url}
+        if f in DILUTION_FORMS and d >= cutoff_365d:
+            dilution_hits.append({"form": f, "date": d, "url": doc_url})
+        if f == "4" and d >= cutoff_180d and len(form4_recent) < 12:
+            raw_xml_doc = doc.split("/")[-1]
+            raw_xml_url = f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{acc_clean}/{raw_xml_doc}"
+            form4_recent.append({"form": f, "date": d, "url": doc_url, "xml_url": raw_xml_url})
+        if f in ("8-K", "6-K") and d >= cutoff_180d and len(recent_events) < 8:
+            recent_events.append({"form": f, "date": d, "desc": desc or f, "url": doc_url})
+
+    insider_txns = []
+    if parse_form4_xml and form4_recent:
+        for f4 in form4_recent[:10]:
+            if f4["xml_url"].lower().endswith(".xml"):
+                time.sleep(0.10)
+                for tx in _parse_single_form4_xml(f4["xml_url"]):
+                    if tx["Date"] <= ref_str:
+                        tx["Persona"] = classify_insider_txn_persona(tx)
+                        insider_txns.append(tx)
+
+    insider_summary = {
+        "open_buys_usd": 0.0,
+        "open_sells_usd": 0.0,
+        "c_suite_buys_usd": 0.0,
+        "c_suite_sells_usd": 0.0,
+        "c_suite_non10b5_sells_usd": 0.0,
+        "buy_insiders": set(),
+        "sell_insiders": set(),
+        "status": "NEUTRAL",
+        "headline": "Καμία αξιοσημείωτη αγορά/πώληση ανοιχτής αγοράς (Form 4) στο 6μηνο.",
+        "txns": insider_txns,
+    }
+    for tx in insider_txns:
+        if tx["Code"] == "P":
+            insider_summary["open_buys_usd"] += tx["Value_USD"]
+            insider_summary["buy_insiders"].add(tx["Insider"])
+            if tx["C_Suite"]:
+                insider_summary["c_suite_buys_usd"] += tx["Value_USD"]
+        elif tx["Code"] == "S":
+            insider_summary["open_sells_usd"] += tx["Value_USD"]
+            insider_summary["sell_insiders"].add(tx["Insider"])
+            if tx["C_Suite"]:
+                insider_summary["c_suite_sells_usd"] += tx["Value_USD"]
+                if not tx["Plan_10b5_1"]:
+                    insider_summary["c_suite_non10b5_sells_usd"] += tx["Value_USD"]
+
+    n_buyers = len(insider_summary["buy_insiders"])
+    n_sellers = len(insider_summary["sell_insiders"])
+    if insider_summary["c_suite_non10b5_sells_usd"] >= 150_000 or (insider_summary["open_sells_usd"] > 500_000 and insider_summary["open_buys_usd"] == 0 and n_sellers >= 2):
+        insider_summary["status"] = "SUSPICIOUS_DUMP"
+        insider_summary["headline"] = (
+            f"ΥΠΟΠΤΕΣ ΠΩΛΗΣΕΙΣ C-SUITE/Δ.Σ.! Ανοιχτές πωλήσεις ${insider_summary['open_sells_usd']:,.0f} "
+            f"({n_sellers} στελέχη | εκτός 10b5-1: ${insider_summary['c_suite_non10b5_sells_usd']:,.0f}) vs Αγορές $0."
+        )
+    elif insider_summary["c_suite_buys_usd"] >= 50_000 or (n_buyers >= 2 and insider_summary["open_buys_usd"] >= 50_000):
+        insider_summary["status"] = "BULLISH_CLUSTER"
+        insider_summary["headline"] = (
+            f"ΙΣΧΥΡΗ ΑΓΟΡΑ INSIDERS (Code P)! {n_buyers} στελέχη αγόρασαν με δικά τους μετρητά "
+            f"${insider_summary['open_buys_usd']:,.0f} (C-Suite: ${insider_summary['c_suite_buys_usd']:,.0f})."
+        )
+    elif insider_summary["open_sells_usd"] > 0:
+        insider_summary["status"] = "ROUTINE_SELL"
+        insider_summary["headline"] = f"Πωλήσεις ${insider_summary['open_sells_usd']:,.0f} ({n_sellers} στελέχη — κυρίως 10b5-1 ή μικρά ποσά)."
+    elif insider_summary["open_buys_usd"] > 0:
+        insider_summary["status"] = "MINOR_BUY"
+        insider_summary["headline"] = f"Μικρές αγορές ανοιχτής αγοράς ${insider_summary['open_buys_usd']:,.0f} ({n_buyers} στελέχη)."
+    elif is_foreign_fpi and len(form4_recent) == 0:
+        insider_summary["headline"] = "Ξένος Εκδότης (FPI — 20-F/6-K): Οι ξένες εταιρείες συχνά εξαιρούνται από το Form 4."
+
+    insider_summary["buy_insiders"] = list(insider_summary["buy_insiders"])
+    insider_summary["sell_insiders"] = list(insider_summary["sell_insiders"])
+
+    filing_audit = {"red_hits": [], "green_hits": [], "snippets": [], "excerpt": "", "scanned_doc": ""}
+    if scan_latest_filings:
+        combined_text, scanned_labels = "", []
+        if latest_interim:
+            t1 = fetch_sec_filing_text(latest_interim["url"], max_chars=9000)
+            if t1:
+                combined_text += f"\n--- {latest_interim['form']} ({latest_interim['date']}) ---\n" + t1
+                scanned_labels.append(f"{latest_interim['form']} ({latest_interim['date']})")
+        if latest_annual:
+            t2 = fetch_sec_filing_text(latest_annual["url"], max_chars=9000)
+            if t2:
+                combined_text += f"\n--- {latest_annual['form']} ({latest_annual['date']}) ---\n" + t2
+                scanned_labels.append(f"{latest_annual['form']} ({latest_annual['date']})")
+        if recent_events:
+            ev0 = recent_events[0]
+            if not latest_interim or ev0["url"] != latest_interim["url"]:
+                t3 = fetch_sec_filing_text(ev0["url"], max_chars=5000)
+                if t3:
+                    combined_text += f"\n--- {ev0['form']} ({ev0['date']}) ---\n" + t3
+                    scanned_labels.append(f"{ev0['form']} ({ev0['date']})")
+        res_scan = scan_filing_text_for_suspects(combined_text)
+        debt_intel = extract_debt_and_8k_intel(combined_text)
+        filing_audit = {**res_scan, "debt_intel": debt_intel, "excerpt": combined_text[:14000], "scanned_doc": " + ".join(scanned_labels)}
+
+    us_gaap = facts.get("facts", {}).get("us-gaap", {})
+    dei = facts.get("facts", {}).get("dei", {})
+
+    def latest_series(namespace, tags, unit="USD", annual_only=False):
+        for tag in tags:
+            if tag not in namespace:
+                continue
+            units = namespace[tag].get("units", {})
+            if unit not in units:
+                continue
+            items = [x for x in units[unit] if x.get("val") is not None and (not x.get("filed") or x.get("filed") <= ref_str)]
+            if annual_only:
+                items = [x for x in items if x.get("form") in ("10-K", "20-F")]
+            if not items:
+                continue
+            df_x = pd.DataFrame(items)
+            df_x["end"] = pd.to_datetime(df_x["end"], errors="coerce")
+            df_x = df_x.dropna(subset=["end"]).sort_values(["end", "filed"]).drop_duplicates("end", keep="last")
+            if len(df_x) > 0:
+                return df_x
+        return pd.DataFrame()
+
+    cash_df = latest_series(us_gaap, ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash"])
+    debt_df = latest_series(us_gaap, ["LongTermDebt", "LongTermDebtNoncurrent", "DebtCurrent", "LongTermDebtAndCapitalLeaseObligations"])
+    rev_df = latest_series(us_gaap, ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"], annual_only=True)
+    rd_df = latest_series(us_gaap, ["ResearchAndDevelopmentExpense"], annual_only=True)
+    ocf_df = latest_series(us_gaap, ["NetCashProvidedByUsedInOperatingActivities"])
+    sh_df = latest_series(dei, ["EntityCommonStockSharesOutstanding"], unit="shares")
+    if sh_df.empty:
+        sh_df = latest_series(us_gaap, ["CommonStockSharesOutstanding", "WeightedAverageNumberOfDilutedSharesOutstanding"], unit="shares")
+
+    def last_val(df_x):
+        return float(df_x["val"].iloc[-1]) if not df_x.empty else None
+
+    def yoy_growth(df_x):
+        if len(df_x) < 2:
+            return None
+        v1, v0 = float(df_x["val"].iloc[-1]), float(df_x["val"].iloc[-2])
+        return ((v1 / abs(v0)) - 1.0) * 100.0 if v0 != 0 else None
+
+    share_dilution_yoy = None
+    if len(sh_df) >= 2:
+        latest_sh = float(sh_df["val"].iloc[-1])
+        latest_dt = sh_df["end"].iloc[-1]
+        prior_c = sh_df[sh_df["end"] <= latest_dt - pd.Timedelta(days=300)]
+        if not prior_c.empty and float(prior_c["val"].iloc[-1]) > 0:
+            share_dilution_yoy = (latest_sh / float(prior_c["val"].iloc[-1]) - 1.0) * 100.0
+
+    return {
+        "found": True,
+        "cik": cik,
+        "as_of_date": as_of_date,
+        "company_name": sub.get("name", ticker),
+        "sic_desc": sub.get("sicDescription", "N/A"),
+        "is_foreign_fpi": is_foreign_fpi,
+        "latest_10k": latest_annual,
+        "latest_10q": latest_interim,
+        "dilution_filings_12m": dilution_hits,
+        "form4_6m": form4_recent,
+        "recent_events": recent_events,
+        "insider_summary": insider_summary,
+        "filing_audit": filing_audit,
+        "xbrl": {
+            "cash": last_val(cash_df),
+            "debt": last_val(debt_df),
+            "rev_latest": last_val(rev_df),
+            "rev_yoy_pct": yoy_growth(rev_df),
+            "rd_latest": last_val(rd_df),
+            "rd_yoy_pct": yoy_growth(rd_df),
+            "ocf_latest": last_val(ocf_df),
+            "shares_latest": last_val(sh_df),
+            "share_dilution_yoy_pct": share_dilution_yoy,
+        },
+    }
+
+
+# ==============================================================================
+# MARKET DATA ENGINE (LIVE OR STRICT POINT-IN-TIME as_of_date FOR TIME MACHINE!)
+# ==============================================================================
+@st.cache_data(ttl=900)
+def fetch_market_snapshot(ticker: str, as_of_date: str = None) -> dict:
+    tk = yf.Ticker(ticker)
+    if as_of_date:
+        end_dt = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=1)
+        start_dt = end_dt - timedelta(days=280)
+        hist = tk.history(start=start_dt.strftime("%Y-%m-%d"), end=end_dt.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
+    else:
+        hist = tk.history(period="9mo", interval="1d", auto_adjust=False)
+
+    if hist.empty or len(hist) < 25:
+        return {"ok": False, "error": f"Ανεπαρκή ημερήσια δεδομένα τιμής για {ticker}" + (f" στις {as_of_date}." if as_of_date else ".")}
+
+    hist = hist.dropna(subset=["Close", "Volume"]).copy()
+    if as_of_date:
+        # Extra strict slice to guarantee zero look-ahead
+        hist.index = pd.to_datetime(hist.index).tz_localize(None)
+        hist = hist[hist.index <= pd.Timestamp(as_of_date)]
+        if len(hist) < 25:
+            return {"ok": False, "error": f"Η μετοχή {ticker} δεν είχε αρκετό ιστορικό πριν τις {as_of_date}."}
+
+    hist["EMA20"] = hist["Close"].ewm(span=20, adjust=False).mean()
+    hist["EMA50"] = hist["Close"].ewm(span=50, adjust=False).mean()
+    hist["Vol20"] = hist["Volume"].rolling(20).mean()
+    hist["RVOL"] = hist["Volume"] / hist["Vol20"].replace(0, np.nan)
+
+    tr1 = hist["High"] - hist["Low"]
+    tr2 = (hist["High"] - hist["Close"].shift(1)).abs()
+    tr3 = (hist["Low"] - hist["Close"].shift(1)).abs()
+    hist["ATR14"] = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1).rolling(14).mean()
+
+    sma20 = hist["Close"].rolling(20).mean()
+    std20 = hist["Close"].rolling(20).std()
+    hist["BB_Upper"] = sma20 + 2 * std20
+    hist["BB_Lower"] = sma20 - 2 * std20
+    hist["BB_Width_Pct"] = (hist["BB_Upper"] - hist["BB_Lower"]) / sma20 * 100.0
+
+    last = hist.iloc[-1]
+    prev = hist.iloc[-2]
+    day_chg_pct = (last["Close"] / prev["Close"] - 1.0) * 100.0
+    rvol_last = float(last["RVOL"]) if pd.notna(last["RVOL"]) else 1.0
+    rvol_5d_max = float(hist["RVOL"].tail(5).max()) if hist["RVOL"].tail(5).notna().any() else 1.0
+    bb_now = float(last["BB_Width_Pct"]) if pd.notna(last["BB_Width_Pct"]) else 50.0
+    bb_med = float(hist["BB_Width_Pct"].tail(60).median()) if hist["BB_Width_Pct"].tail(60).notna().any() else 50.0
+    is_squeezed = bb_now < (bb_med * 0.85)
+    atr14 = float(last["ATR14"]) if pd.notna(last["ATR14"]) else float(last["Close"] * 0.05)
+
+    recent_5 = hist.tail(5)
+    stealth_days = int(((recent_5["RVOL"] >= 2.0) & (recent_5["Close"].pct_change().abs() <= 0.15)).sum())
+
+    prior_20_high = float(hist["High"].iloc[-21:-1].max()) if len(hist) > 21 else float(hist["High"].tail(20).max())
+    breakout_lvl = prior_20_high
+    broke_out_today = float(last["Close"]) > prior_20_high
+    support_lvl = max(0.01, min(float(hist["Low"].tail(12).min()), float(last["Close"]) - 1.5 * atr14))
+
+    info = {}
+    try:
+        info = tk.info or {}
+    except Exception:
+        pass
+
+    officers = []
+    for off in (info.get("companyOfficers") or [])[:6]:
+        if off.get("name"):
+            officers.append({
+                "name": off.get("name", "Unknown"),
+                "title": off.get("title", "Executive"),
+                "age": off.get("age"),
+                "totalPay": off.get("totalPay"),
+            })
+
+    # News: in Time Machine mode, fetch strictly historical RSS news <= as_of_date!
+    if as_of_date:
+        news_items = fetch_historical_news_rss(ticker, as_of_date, lookback_days=45)
+    else:
+        news_items = []
+        try:
+            raw_news = tk.news or []
+            for item in raw_news[:10]:
+                content = item.get("content", item)
+                title = content.get("title") or item.get("title") or ""
+                pub = content.get("pubDate") or item.get("providerPublishTime") or ""
+                provider = (content.get("provider") or {}).get("displayName") or item.get("publisher") or ""
+                link = (content.get("canonicalUrl") or {}).get("url") or item.get("link") or ""
+                if title:
+                    news_items.append({"title": title, "provider": provider, "date": str(pub)[:16], "link": link})
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "ticker": ticker.upper(),
+        "as_of_date": as_of_date,
+        "last_bar_date": str(hist.index[-1])[:10],
+        "price": float(last["Close"]),
+        "day_chg_pct": float(day_chg_pct),
+        "avg_vol_20d": float(last["Vol20"]) if pd.notna(last["Vol20"]) else 0.0,
+        "rvol_last": rvol_last,
+        "rvol_5d_max": rvol_5d_max,
+        "is_squeezed": is_squeezed,
+        "bb_now": bb_now,
+        "bb_med": bb_med,
+        "stealth_days": stealth_days,
+        "atr14": atr14,
+        "ema20": float(last["EMA20"]),
+        "ema50": float(last["EMA50"]),
+        "above_ema20": bool(last["Close"] > last["EMA20"]),
+        "above_ema50": bool(last["Close"] > last["EMA50"]),
+        "breakout_lvl": breakout_lvl,
+        "broke_out_today": broke_out_today,
+        "support_lvl": support_lvl,
+        "high_9m": float(hist["High"].max()),
+        "low_9m": float(hist["Low"].min()),
+        # Static metadata & extra financial metrics (in Time Machine mode, financial ratios come from SEC XBRL!)
+        "market_cap": info.get("marketCap") if not as_of_date else None,
+        "float_shares": info.get("floatShares"),
+        "shares_out": info.get("sharesOutstanding"),
+        "cash_yf": info.get("totalCash") if not as_of_date else None,
+        "debt_yf": info.get("totalDebt") if not as_of_date else None,
+        "gross_margin_yf": info.get("grossMargins") if not as_of_date else None,
+        "rev_growth_yf": info.get("revenueGrowth") if not as_of_date else None,
+        "pe_trailing": info.get("trailingPE") if not as_of_date else None,
+        "pe_forward": info.get("forwardPE") if not as_of_date else None,
+        "ps_ratio": info.get("priceToSalesTrailing12Months") if not as_of_date else None,
+        "ev_ebitda": info.get("enterpriseToEbitda") if not as_of_date else None,
+        "profit_margin": info.get("profitMargins") if not as_of_date else None,
+        "op_margin": info.get("operatingMargins") if not as_of_date else None,
+        "roe": info.get("returnOnEquity") if not as_of_date else None,
+        "short_pct_float": info.get("shortPercentOfFloat") if not as_of_date else None,
+        "inst_own": info.get("heldPercentInstitutions") if not as_of_date else None,
+        "website": info.get("website", ""),
+        "city": info.get("city", ""),
+        "sector": info.get("sector", "N/A"),
+        "industry": info.get("industry", "N/A"),
+        "country": info.get("country", "N/A"),
+        "employees": info.get("fullTimeEmployees"),
+        "summary": info.get("longBusinessSummary", ""),
+        "officers": officers,
+        "news": news_items,
+        "hist": hist.tail(130),
+    }
+
+
+# ==============================================================================
+# 16-ARCHETYPE FULL-SPECTRUM EXECUTIVE PROFILER
+# ==============================================================================
+def profile_executives(mkt: dict, sec: dict, ev: dict) -> list:
+    txns = (sec.get("insider_summary") or {}).get("txns", []) if sec.get("found") else []
+    officers = list(mkt.get("officers") or [])
+
+    if not officers:
+        seen = set()
+        for t in txns:
+            if t["C_Suite"] and t["Insider"] not in seen:
+                officers.append({"name": t["Insider"], "title": t["Role"], "age": None, "totalPay": None})
+                seen.add(t["Insider"])
+        if not officers:
+            officers = [
+                {"name": "Chief Executive Officer", "title": "CEO", "age": None, "totalPay": None},
+                {"name": "Chief Financial Officer", "title": "CFO", "age": None, "totalPay": None},
+            ]
+
+    def role_prio(title: str) -> int:
+        tu = title.upper()
+        if "CEO" in tu or "CHIEF EXECUTIVE" in tu:
+            return 0
+        if "CFO" in tu or "CHIEF FINANCIAL" in tu:
+            return 1
+        if "FOUNDER" in tu or "CHAIRMAN" in tu:
+            return 2
+        if "COO" in tu or "PRESIDENT" in tu or "CTO" in tu:
+            return 3
+        if "COUNSEL" in tu or "LEGAL" in tu:
+            return 4
+        return 5
+
+    officers = sorted(officers, key=lambda o: role_prio(o.get("title", "")))[:4]
+    profiles = []
+
+    rev_g = mkt.get("rev_growth_yf")
+    if rev_g is None and sec.get("found") and sec["xbrl"].get("rev_yoy_pct") is not None:
+        rev_g = sec["xbrl"]["rev_yoy_pct"] / 100.0
+    gm = mkt.get("gross_margin_yf")
+    mcap = ev.get("mcap_eff") or 0
+    ins_status_all = (sec.get("insider_summary") or {}).get("status", "NEUTRAL") if sec.get("found") else "NEUTRAL"
+
+    for off in officers:
+        name = off.get("name", "Executive")
+        title = off.get("title", "Officer")
+        pay = off.get("totalPay")
+        age = off.get("age")
+        tu = title.upper()
+        name_tokens = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", name)]
+
+        my_buys, my_sells, my_non10b5_sells = 0.0, 0.0, 0.0
+        for tx in txns:
+            ins_low = tx["Insider"].lower()
+            if any(tok in ins_low for tok in name_tokens[-2:]):
+                if tx["Code"] == "P":
+                    my_buys += tx["Value_USD"]
+                elif tx["Code"] == "S":
+                    my_sells += tx["Value_USD"]
+                    if not tx["Plan_10b5_1"]:
+                        my_non10b5_sells += tx["Value_USD"]
+
+        is_ceo = ("CEO" in tu or "CHIEF EXECUTIVE" in tu)
+        is_cfo = ("CFO" in tu or "FINANCIAL" in tu)
+        is_founder = ("FOUNDER" in tu or "CHAIRMAN" in tu)
+        is_legal = ("COUNSEL" in tu or "LEGAL" in tu or "COMPLIANCE" in tu)
+        is_tech_ops = ("CTO" in tu or "COO" in tu or "OPERATING" in tu or "TECHNOLOGY" in tu or "PH.D" in name.upper())
+
+        ex_score = 52
+        reasons = []
+
+        if my_buys >= 25_000:
+            ex_score += 30
+            reasons.append(f"Έβαλε δικά του μετρητά ({fmt_big_usd(my_buys)} Code P).")
+        if my_non10b5_sells >= 100_000:
+            ex_score -= 36
+            reasons.append(f"Ξεφόρτωσε {fmt_big_usd(my_non10b5_sells)} ΕΚΤΟΣ πλάνου 10b5-1!")
+        elif my_sells >= 300_000 and my_buys == 0:
+            ex_score -= 15
+            reasons.append(f"Πούλησε {fmt_big_usd(my_sells)} χωρίς καμία αγορά.")
+
+        if is_ceo:
+            if rev_g is not None and rev_g >= 0.25:
+                ex_score += 20
+                reasons.append(f"Επιθετική ανάπτυξη τζίρου +{rev_g*100:.1f}% YoY.")
+            elif rev_g is not None and rev_g < 0:
+                ex_score -= 16
+                reasons.append(f"Πτώση τζίρου ({rev_g*100:.1f}% YoY) — πιέζεται για turnaround.")
+            else:
+                reasons.append("Ηγείται στρατηγικής επέκτασης & θεσμικών σχέσεων.")
+        elif is_cfo:
+            if ev["dilution_risk"] == "HIGH - OFFERING DANGER":
+                ex_score -= 28
+                reasons.append("Τυπώνει μετοχές (S-3/ATM) για να κλείσει τρύπες.")
+            elif ev["runway_months"] == 999.0 and not (ev["debt"] > ev["cash"] * 5 and ev["cash"] > 0):
+                ex_score += 22
+                reasons.append("Κρατάει θετικό Operating Cash Flow (CF+).")
+            elif ev["debt"] > ev["cash"] * 2.5 and ev["cash"] > 0:
+                ex_score -= 14
+                reasons.append(f"Διαχειρίζεται βαρύ χρέος ({fmt_big_usd(ev['debt'])} vs {fmt_big_usd(ev['cash'])} Cash).")
+            else:
+                ex_score += 8
+                reasons.append(f"Επιβλέπει ρευστότητα {fmt_big_usd(ev['cash'])}.")
+        elif is_founder:
+            ex_score += 12
+            if ins_status_all == "SUSPICIOUS_DUMP":
+                ex_score -= 16
+                reasons.append("Ιδρυτής/Πρόεδρος αλλά υπάρχει ύποπτη εκροή στο Δ.Σ.")
+            elif gm and gm >= 0.55:
+                ex_score += 8
+                reasons.append(f"Έχτισε moat με Gross Margin {gm*100:.1f}%.")
+            else:
+                reasons.append("Ιδρυτικό DNA & μακροπρόθεσμο όραμα.")
+        elif is_legal:
+            if len(sec.get("dilution_filings_12m", [])) == 0 and not (sec.get("filing_audit", {}).get("red_hits")):
+                ex_score += 16
+                reasons.append("Καθαρό νομικό μητρώο SEC (0 τοξικά offerings).")
+            else:
+                ex_score -= 16
+                reasons.append("Επιβλέπει ενεργά νομικά ρίσκα / καταθέσεις dilution.")
+        elif is_tech_ops:
+            if rev_g is not None and rev_g >= 0.20:
+                ex_score += 14
+                reasons.append("Κλιμακώνει επιτυχημένα προϊόν & R&D.")
+            else:
+                reasons.append("Τεχνική εκτέλεση, R&D & λειτουργική πειθαρχία.")
+        else:
+            reasons.append("Κρίσιμο στέλεχος εκτέλεσης — αξιολογείται από Form 4 & περιθώρια.")
+
+        overpaid_burn = bool(pay and mcap > 0 and mcap < 300_000_000 and pay > 1_500_000 and ev["runway_months"] != 999.0)
+        if overpaid_burn:
+            ex_score -= 22
+            reasons.append(f"Αμοιβή {fmt_big_usd(pay)} όσο η εταιρεία καίει ταμείο!")
+
+        # 16-Archetype Full Spectrum Mapping
+        if my_non10b5_sells >= 250_000:
+            animal, tier = "🐍 ΦΙΔΙ (SILENT DUMPER)", "danger"
+        elif my_non10b5_sells >= 100_000:
+            animal, tier = "🐀 ΠΟΝΤΙΚΟΣ (ΠΗΔΑΕΙ ΑΠ' ΤΟ ΠΛΟΙΟ)", "danger"
+        elif overpaid_burn:
+            animal, tier = "🧛 ΒΑΜΠΙΡ (ΡΟΥΦΑΕΙ ΤΟ ΤΑΜΕΙΟ)", "danger"
+        elif ev["dilution_risk"] == "HIGH - OFFERING DANGER" or ex_score <= 34:
+            animal, tier = "🤡 ΚΛΟΟΥΝ (VALUE DESTROYER)", "danger"
+        elif my_sells >= 300_000 and my_buys == 0:
+            animal, tier = "🦝 ΚΛΕΦΤΗΣ (CASH-OUT)", "danger"
+        elif my_buys >= 100_000:
+            animal, tier = "🦈 ΚΑΡΧΑΡΙΑΣ (APEX KILLER)", "elite"
+        elif my_buys >= 25_000:
+            animal, tier = "🐂 ΤΑΥΡΟΣ (SKIN IN THE GAME)", "elite"
+        elif is_ceo and ex_score >= 68:
+            animal, tier = "🦁 ΗΓΕΤΗΣ (ALPHA CEO)", "elite"
+        elif is_founder and ex_score >= 62:
+            animal, tier = "🦅 ΟΡΑΜΑΤΙΣΤΗΣ (BUILDER)", "elite"
+        elif (is_cfo or is_legal) and ex_score >= 64:
+            animal, tier = "🛡️ ΦΡΟΥΡΟΣ (FORTRESS)", "elite"
+        elif is_tech_ops and ex_score >= 62:
+            animal, tier = "🦉 ΣΟΦΟΣ (TECH MASTERMIND)", "elite"
+        elif ex_score >= 62:
+            animal, tier = "🦊 ΑΛΕΠΟΥ (DEAL-MAKER)", "elite"
+        elif mkt["rvol_5d_max"] >= 3.5 and not mkt["above_ema50"]:
+            animal, tier = "🐺 ΛΥΚΟΣ WALL ST. (HYPE)", "mid"
+        elif rev_g is not None and rev_g < 0:
+            animal, tier = "🦎 ΧΑΜΕΛΕΟΝΤΑΣ (ΕΠΙΒΙΩΣΗ)", "mid"
+        elif ex_score >= 54:
+            animal, tier = "🐝 ΕΡΓΑΤΗΣ (STEADY)", "mid"
+        else:
+            animal, tier = "🐒 ΜΑΪΜΟΥ (PASSENGER)", "mid"
+
+        age_s = f" | Ηλ. {age}" if age else ""
+        profiles.append({
+            "name": name,
+            "title": title,
+            "animal": animal,
+            "tier": tier,
+            "score": int(max(0, min(100, ex_score))),
+            "pay_str": fmt_big_usd(pay) + age_s if pay else ("N/A" + age_s),
+            "buys_usd": my_buys,
+            "sells_usd": my_sells,
+            "reason": " ".join(reasons[:2]),
+        })
+
+    return profiles
+
+
+# ==============================================================================
+# STRICT SCORING ENGINE WITH TRANSPARENT RED-FLAG IMPACT ACCOUNTING!
+# ==============================================================================
+def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
+    score = 50
+    green_flags, red_flags, lessons, wait_reasons = [], [], [], []
+    red_impacts = []  # Tracks EXACT point deduction & whether it blocked BUY!
+
+    xbrl = sec.get("xbrl", {}) if sec.get("found") else {}
+    shares_eff = xbrl.get("shares_latest") or mkt.get("shares_out")
+    mcap_eff = mkt.get("market_cap") or (mkt["price"] * shares_eff if shares_eff else None)
+    is_large_cap = (mcap_eff or 0) >= 2_000_000_000
+    is_fpi = bool(sec.get("is_foreign_fpi")) if sec.get("found") else False
+
+    if ism_mfg >= 50.0 and ism_srv >= 50.0:
+        score += 5
+        green_flags.append(f"Macro Tailwind: ISM Mfg ({ism_mfg:.1f}) & Services ({ism_srv:.1f}) σε επέκταση (>50).")
+    else:
+        score -= 6
+        red_flags.append("Macro Headwind: ISM PMI κάτω από 50.")
+        red_impacts.append("(-6 πόντοι) Αδύναμο Macro ISM PMI (<50)")
+
+    if is_fpi:
+        lessons.append("⚖️ **Μάθημα Δικηγόρου (Ξένη Εταιρεία — `20-F` & `6-K`):** Οι ξένες εταιρείες καταθέτουν `20-F`/`6-K` και συχνά εξαιρούνται από Form 4. Ο Inspector σαρώνει απευθείας το κείμενο των `6-K/20-F`.")
+
+    cash = mkt.get("cash_yf") if mkt.get("cash_yf") is not None else (xbrl.get("cash") or 0.0)
+    debt = mkt.get("debt_yf") if mkt.get("debt_yf") is not None else (xbrl.get("debt") or 0.0)
+    ocf = xbrl.get("ocf_latest")
+    dil_filings = sec.get("dilution_filings_12m", []) if sec.get("found") else []
+    dil_yoy = xbrl.get("share_dilution_yoy_pct")
+    f_audit = sec.get("filing_audit", {}) if sec.get("found") else {}
+
+    runway_months = None
+    if ocf is not None and ocf < 0 and cash > 0:
+        monthly_burn = abs(ocf) / 12.0
+        runway_months = cash / monthly_burn if monthly_burn > 0 else 99.0
+    elif ocf is not None and ocf > 0:
+        runway_months = 999.0
+
+    dilution_risk = "LOW"
+    if not is_large_cap and (len(dil_filings) >= 2 or (runway_months is not None and runway_months < 6)):
+        dilution_risk = "HIGH - OFFERING DANGER"
+        score -= 24
+        red_flags.append(f"Κίνδυνος Offering/Dilution: {len(dil_filings)} καταθέσεις S-3/424B5/S-1 σε 12μ.")
+        red_impacts.append("(-24 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Υψηλός κίνδυνος Offering/Dilution")
+        lessons.append("⚖️ **Μάθημα Δικηγόρου (`Dilution` & `ATM Offering`):** Η εταιρεία έχει ανοιχτή άδεια να τυπώνει νέες μετοχές πάνω στο ράλι.")
+        wait_reasons.append("Να καθαρίσει το offering")
+    elif len(dil_filings) >= 1 or (dil_yoy is not None and dil_yoy > 12):
+        dilution_risk = "MEDIUM"
+        score -= 8
+        red_flags.append(f"Μέτριος Κίνδυνος Dilution ({len(dil_filings)} shelf filing(s)" + (f", YoY αύξηση μετοχών: +{dil_yoy:.1f}%)." if dil_yoy else ")."))
+        red_impacts.append("(-8 πόντοι) Μέτριος κίνδυνος Dilution")
+    else:
+        score += 8
+        green_flags.append("Καθαρό SEC EDGAR τους τελευταίους 12 μήνες (χωρίς offering hangover).")
+
+    f_reds = f_audit.get("red_hits", [])
+    if len(f_reds) >= 2:
+        score -= 14
+        red_flags.append(f"Κρυφές Λέξεις-Βόμβες στο {f_audit.get('scanned_doc', 'SEC Filing')}: {', '.join(f_reds[:3])}.")
+        red_impacts.append(f"(-14 πόντοι) Ύποπτες ρήτρες στο SEC filing ({', '.join(f_reds[:2])})")
+    elif len(f_reds) == 1:
+        score -= 6
+        red_flags.append(f"Εύρημα στο {f_audit.get('scanned_doc', 'SEC Filing')}: {f_reds[0]}.")
+        red_impacts.append(f"(-6 πόντοι) Εύρημα στο SEC filing ({f_reds[0]})")
+    if f_audit.get("green_hits"):
+        score += 5
+        green_flags.append(f"Θετικά ίχνη στο SEC Filing: {', '.join(f_audit['green_hits'][:2])}.")
+
+    if runway_months == 999.0:
+        score += 12
+        green_flags.append("Θετικό Operating Cash Flow (CF+) — αυτοχρηματοδοτείται.")
+    elif runway_months is not None and runway_months < 6:
+        score -= 12
+        red_flags.append(f"Κόκκινο Cash Runway (~{runway_months:.1f} μήνες)!")
+        red_impacts.append(f"(-12 πόντοι) Κόκκινο Cash Runway (~{runway_months:.1f} μήνες)")
+        wait_reasons.append("Να εξασφαλίσει φρέσκα μετρητά")
+    elif runway_months is not None and runway_months >= 12:
+        score += 6
+        green_flags.append(f"Ασφαλές Cash Runway (~{runway_months:.1f} μήνες).")
+
+    if debt > 0 and cash > 0 and debt > cash * 2.5:
+        score -= 8
+        red_flags.append(f"Βαρύς Δανεισμός: Debt {fmt_big_usd(debt)} vs Cash {fmt_big_usd(cash)}.")
+        red_impacts.append(f"(-8 πόντοι) Βαρύς δανεισμός ({fmt_big_usd(debt)} vs {fmt_big_usd(cash)} Cash)")
+        lessons.append("⚖️ **Μάθημα Deal-Maker (`Debt Wall`):** Όταν το χρέος είναι πολλαπλάσιο των μετρητών, οι τράπεζες κρατάνε το τιμόνι.")
+
+    ins_sum = sec.get("insider_summary", {}) if sec.get("found") else {}
+    ins_st = ins_sum.get("status", "NEUTRAL")
+    if ins_st == "SUSPICIOUS_DUMP":
+        score -= 22
+        red_flags.append(f"ΥΠΟΠΤΕΣ ΠΩΛΗΣΕΙΣ C-SUITE/Δ.Σ.: {ins_sum.get('headline', '')}")
+        red_impacts.append("(-22 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Ύποπτες πωλήσεις insiders εκτός 10b5-1")
+        lessons.append("⚖️ **Μάθημα Δικηγόρου (`Code S` εκτός `10b5-1`):** Χειροκίνητη πώληση στελέχους με $0 αγορές = κόκκινο σήμα.")
+        wait_reasons.append("Να σταματήσουν οι πωλήσεις insiders")
+    elif ins_st == "BULLISH_CLUSTER":
+        score += 14
+        green_flags.append(f"ΙΣΧΥΡΗ ΑΓΟΡΑ C-SUITE: {ins_sum.get('headline', '')}")
+        lessons.append("⚖️ **Μάθημα Οικονομολόγου (`Cluster Buy - Code P`):** Στελέχη αγοράζουν με δικά τους μετρητά — ισχυρό σήμα υποτίμησης.")
+
+    flt = mkt.get("float_shares")
+    if not is_large_cap and flt and flt < 25_000_000:
+        score += 9
+        green_flags.append(f"Low Float ({flt/1e6:.1f}M μετοχές) — εκρηκτική κίνηση σε αυξημένο όγκο.")
+
+    rev_g = mkt.get("rev_growth_yf")
+    if rev_g is None and xbrl.get("rev_yoy_pct") is not None:
+        rev_g = xbrl["rev_yoy_pct"] / 100.0
+    if rev_g is not None:
+        rgp = rev_g * 100.0
+        if rgp >= 20.0:
+            score += 12
+            green_flags.append(f"Ισχυρή Επιτάχυνση Εσόδων: +{rgp:.1f}% YoY.")
+        elif rgp < 0:
+            score -= 8
+            red_flags.append(f"Συρρίκνωση Εσόδων: {rgp:.1f}% YoY.")
+            red_impacts.append(f"(-8 πόντοι) Πτώση εσόδων ({rgp:.1f}% YoY)")
+
+    gm = mkt.get("gross_margin_yf")
+    if gm is not None:
+        gmp = gm * 100.0
+        if gmp >= 50.0:
+            score += 8
+            green_flags.append(f"Υψηλό Gross Margin ({gmp:.1f}%) — ισχυρό pricing power / moat.")
+        elif gmp < 0:
+            score -= 16
+            red_flags.append(f"Αρνητικό Gross Margin ({gmp:.1f}%) — πουλάει κάτω του κόστους!")
+            red_impacts.append(f"(-16 πόντοι) Αρνητικό Gross Margin ({gmp:.1f}%)")
+
+    dist_to_bo_pct = (mkt["breakout_lvl"] - mkt["price"]) / max(0.01, mkt["price"]) * 100.0
+    in_uptrend = mkt["above_ema20"] and mkt["above_ema50"]
+    at_breakout_now = mkt["broke_out_today"] or (dist_to_bo_pct <= 2.5 and mkt["rvol_5d_max"] >= 1.6)
+
+    if in_uptrend:
+        score += 9
+        green_flags.append("Daily Τάση: Τιμή ΠΑΝΩ από EMA20 & EMA50 (ανοδική δομή).")
+    else:
+        score -= 7
+        red_flags.append(f"Daily Τάση Αδύναμη: Τιμή (${mkt['price']:.2f}) κάτω από EMA50 (${mkt['ema50']:.2f}).")
+        red_impacts.append("(-7 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY NOW!) Τιμή κάτω από Daily EMA50")
+        wait_reasons.append(f"Να περάσει πάνω από EMA50 (${mkt['ema50']:.2f}) & Breakout (${mkt['breakout_lvl']:.2f})")
+
+    if mkt["is_squeezed"]:
+        score += 7
+        green_flags.append(f"VCP / Bollinger Squeeze ενεργό (BB {mkt['bb_now']:.1f}% < median {mkt['bb_med']:.1f}%).")
+    if mkt["stealth_days"] >= 1 or mkt["rvol_5d_max"] >= 2.0:
+        score += 7
+        green_flags.append(f"Ανώμαλος Όγκος (Max 5d RVOL: {mkt['rvol_5d_max']:.2f}x).")
+
+    score = int(max(0, min(100, score)))
+    buy_blocked_by = None
+
+    if dilution_risk == "HIGH - OFFERING DANGER" or ins_st == "SUSPICIOUS_DUMP" or len(f_reds) >= 3:
+        score = min(score, 42)
+        action_grade = "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
+        css_cls = "verdict-avoid"
+        buy_blocked_by = "ΚΟΚΚΙΝΟ ΒΕΤΟ (Dilution / Suspicious Insider Dump / Τοξικό SEC Filing)"
+        exec_mode = "DO NOT TOUCH — Τα Red Flags έριξαν βέτο στην αγορά."
+    elif score < 48:
+        action_grade = "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
+        css_cls = "verdict-avoid"
+        buy_blocked_by = "Χαμηλή συνολική βαθμολογία (<48/100)"
+        exec_mode = "DO NOT TOUCH — Αδύναμη εικόνα θεμελιωδών & γραφήματος."
+    elif score >= 75 and in_uptrend and at_breakout_now:
+        action_grade = "🔥 BUY NOW (ΜΠΑΙΝΩ ΤΩΡΑ!)"
+        css_cls = "verdict-buynow"
+        exec_mode = f"ΕΝΕΡΓΟ ΣΗΜΑ ΕΙΣΟΔΟΥ ΤΩΡΑ! Τιμή ${mkt['price']:.2f} πάνω από EMA20/EMA50 & Breakout (${mkt['breakout_lvl']:.2f}) με RVOL {mkt['rvol_5d_max']:.2f}x. Stop-Loss κάτω από ${mkt['support_lvl']:.2f}."
+    elif score >= 68 and in_uptrend:
+        action_grade = "🟢 BUY (ΣΕ ΑΝΟΔΙΚΗ ΤΑΣΗ — ΕΤΟΙΜΗ)"
+        css_cls = "verdict-buy"
+        exec_mode = f"Υγιής ανοδική δομή! Μισή θέση τώρα (${mkt['price']:.2f}) ή εντολή **Buy-Stop** στο Breakout (${mkt['breakout_lvl']:.2f}). Stop-Loss κάτω από ${mkt['support_lvl']:.2f}."
+    else:
+        if score >= 72 and not in_uptrend:
+            score = min(score, 67)
+            buy_blocked_by = f"Η τιμή είναι ΚΑΤΩ από τον Daily EMA50 (${mkt['ema50']:.2f}) — περιμένουμε γύρισμα τάσης!"
+        action_grade = "🕶️ HOLD / WATCH (ΠΕΡΙΜΕΝΩ BREAKOUT)"
+        css_cls = "verdict-hold"
+        exec_mode = f"ΜΗΝ ΜΠΕΙΣ ΑΚΟΜΑ MARKET! Περίμενε κλείσιμο πάνω από το Breakout **${mkt['breakout_lvl']:.2f}** (ή Buy-Stop εκεί)."
+
+    if not wait_reasons:
+        wait_reasons.append(f"Καθαρή διάσπαση πάνω από το Breakout (${mkt['breakout_lvl']:.2f}) με όγκο RVOL > 2x")
+
+    out = {
+        "score": score,
+        "mcap_eff": mcap_eff,
+        "action_grade": action_grade,
+        "css_cls": css_cls,
+        "exec_mode": exec_mode,
+        "buy_blocked_by": buy_blocked_by,
+        "red_impacts": red_impacts,
+        "in_uptrend": in_uptrend,
+        "at_breakout_now": at_breakout_now,
+        "dilution_risk": dilution_risk,
+        "runway_months": runway_months,
+        "cash": cash,
+        "debt": debt,
+        "dil_yoy": dil_yoy,
+        "green_flags": green_flags,
+        "red_flags": red_flags,
+        "lessons": lessons,
+        "default_wait_reason": " • ".join(dict.fromkeys(wait_reasons[:3])),
+    }
+    out["exec_profiles"] = profile_executives(mkt, sec, out)
+    return out
+
+
+# ==============================================================================
+# LIVE WATCHLIST RADAR CHECKER
+# ==============================================================================
+def evaluate_watched_stock_signal(tk: str, watch_item: dict, ism_mfg: float, ism_srv: float) -> dict:
+    mkt = fetch_market_snapshot(tk)
+    sec = fetch_sec_company_data(tk, parse_form4_xml=True, scan_latest_filings=False)
+    if not mkt.get("ok"):
+        return {"ok": False, "ticker": tk, "signal": "⚠️ ERROR", "signal_type": "hold", "lead_headline": "Σφάλμα", "mkt": None, "sec": None, "ev": None}
+
+    ev = score_company(mkt, sec, ism_mfg, ism_srv)
+    old_titles = set(watch_item.get("saved_headlines") or [])
+    custom_kws = [k.strip().lower() for k in (watch_item.get("keywords") or "").split(",") if k.strip()]
+
+    pos_hits, toxic_hits, custom_hits = [], [], []
+    for n in mkt.get("news", []):
+        title = n["title"]
+        t_low = title.lower()
+        is_new = title not in old_titles
+        if any(kw in t_low for kw in TOXIC_NEWS_KW):
+            toxic_hits.append({**n, "is_new": is_new})
+        elif any(kw in t_low for kw in custom_kws):
+            custom_hits.append({**n, "is_new": is_new})
+        elif any(kw in t_low for kw in POSITIVE_NEWS_KW):
+            pos_hits.append({**n, "is_new": is_new})
+
+    saved_date = (watch_item.get("added_at") or "")[:10]
+    new_dil = [d for d in (sec.get("dilution_filings_12m") or []) if saved_date and d["date"] >= saved_date]
+    price_broke_out = mkt["price"] >= float(watch_item.get("target_breakout") or mkt["breakout_lvl"])
+
+    if new_dil or toxic_hits or ev["action_grade"].startswith("🔴"):
+        signal = "🚨 ΜΑΚΡΥΑ! (Κίνδυνος / Κακό Νέο)"
+        signal_type = "avoid"
+        lead_headline = (f"Νέο SEC {new_dil[0]['form']} ({new_dil[0]['date']})" if new_dil else (toxic_hits[0]["title"] if toxic_hits else "Ύποπτες πωλήσεις/Dilution"))
+    elif (custom_hits or pos_hits) and ev["score"] >= 62 and ev["in_uptrend"]:
+        signal = "🔥 BUY NOW! (Ήρθε το Νέο + Ανοδική Τάση)"
+        signal_type = "buy"
+        lead_headline = (custom_hits[0]["title"] if custom_hits else pos_hits[0]["title"])
+    elif price_broke_out and ev["in_uptrend"] and ev["score"] >= 66:
+        signal = "🔥 BUY NOW! (Έσπασε το Breakout!)"
+        signal_type = "buy"
+        lead_headline = f"Η τιμή (${mkt['price']:.2f}) έσπασε το Breakout (${watch_item.get('target_breakout', mkt['breakout_lvl']):.2f})"
+    else:
+        signal = "🕶️ ΣΕ ΑΝΑΜΟΝΗ (Καμία επιβεβαίωση ακόμα)"
+        signal_type = "hold"
+        lead_headline = mkt["news"][0]["title"] if mkt.get("news") else "Χωρίς νέο καταλύτη."
+
+    return {"ok": True, "ticker": tk, "signal": signal, "signal_type": signal_type, "lead_headline": lead_headline, "mkt": mkt, "sec": sec, "ev": ev}
+
+
+# ==============================================================================
+# DYNAMIC BOARDROOM SIMULATOR + MULTI-MODEL GEMINI AI WITH AUTOMATIC FALLBACK
+# ==============================================================================
+def generate_local_boardroom_sim(mkt: dict, sec: dict, ev: dict, macro: dict, ism_mfg: float, ism_srv: float) -> str:
+    tk = mkt["ticker"]
+    cname = sec.get("company_name", tk)
+    ins_sum = (sec.get("insider_summary") or {}) if sec.get("found") else {}
+    ins_st = ins_sum.get("status", "NEUTRAL")
+    f_audit = (sec.get("filing_audit") or {}) if sec.get("found") else {}
+    f_doc = f_audit.get("scanned_doc") or "SEC 10-K/10-Q"
+    f_reds = f_audit.get("red_hits") or []
+    f_greens = f_audit.get("green_hits") or []
+
+    execs = ev.get("exec_profiles") or []
+    ceo_p = execs[0] if len(execs) >= 1 else {"name": "CEO", "animal": "🐒 ΜΑΪΜΟΥ", "title": "CEO"}
+    cfo_p = execs[1] if len(execs) >= 2 else {"name": "CFO", "animal": "🐒 ΜΑΪΜΟΥ", "title": "CFO"}
+    third_p = execs[2] if len(execs) >= 3 else {"name": "Head of Strategy", "animal": "🦊 ΑΛΕΠΟΥ", "title": "Board Advisor"}
+
+    top_news = mkt["news"][0]["title"] if mkt.get("news") else None
+    second_news = mkt["news"][1]["title"] if len(mkt.get("news") or []) > 1 else None
+    cash_s = fmt_big_usd(ev["cash"])
+    debt_s = fmt_big_usd(ev["debt"])
+    date_tag = f" [ΙΣΤΟΡΙΚΗ ΗΜΕΡΟΜΗΝΙΑ: {mkt['as_of_date']}]" if mkt.get("as_of_date") else ""
+
+    lines = [
+        f"### 🎭 ΜΕΣΑ ΑΠΟ ΚΛΕΙΣΤΕΣ ΠΟΡΤΕΣ — {cname} ({tk}){date_tag}",
+        f"*(Αναλυτική προσομοίωση βασισμένη στο **{f_doc}**, τα Form 4 και τις ειδήσεις του {tk})*\n"
+    ]
+
+    if top_news:
+        nl = top_news.lower()
+        if any(k in nl for k in TOXIC_NEWS_KW):
+            lines.append(
+                f"**{ceo_p['animal']} {ceo_p['name']} ({ceo_p['title']})** *(χτυπάει νευρικά το tablet όπου παίζει η είδηση)*:\n"
+                f"> «Βγήκε στα πρακτορεία: *«{top_news}»*. Το ταμπλό μας χτυπάει στα ${mkt['price']:.2f} ({mkt['day_chg_pct']:+.1f}%) — βγάλτε καθησυχαστικό δελτίο τύπου πριν φύγουν οι θεσμικοί.»\n"
+                f"- ⚖️ **Μετάφραση Δικηγόρου/Οικονομολόγου:** *Κόκκινος συναγερμός! Όταν η είδηση μυρίζει offering, αγωγή ή υποβάθμιση, το «καθησυχαστικό» PR είναι στάχτη στα μάτια.*"
+            )
+        elif any(k in nl for k in POSITIVE_NEWS_KW):
+            lines.append(
+                f"**{ceo_p['animal']} {ceo_p['name']} ({ceo_p['title']})** *(δείχνει περήφανα την οθόνη με το νέο)*:\n"
+                f"> «Πέρασε στις ειδήσεις το *«{top_news}»* με RVOL {mkt['rvol_5d_max']:.2f}x! "
+                + (f"Είμαστε ήδη πάνω από τον EMA50 και πιέζουμε το Breakout των ${mkt['breakout_lvl']:.2f}.»\n" if ev["in_uptrend"] else f"Ακόμα όμως κολλάμε κάτω από τον EMA50 (${mkt['ema50']:.2f}) — η Wall Street ζητάει απόδειξη σε μετρητά.»\n")
+                + f"- ⚖️ **Μετάφραση Δικηγόρου/Οικονομολόγου:** *" + ("Καθαρό καύσιμο πάνω σε ανοδική τάση!" if ev["in_uptrend"] else "Καλός τίτλος, αλλά περιμένουμε επιβεβαίωση πάνω από το Breakout.") + "*"
+            )
+        else:
+            lines.append(
+                f"**{ceo_p['animal']} {ceo_p['name']} ({ceo_p['title']})** *(διαβάζει την επικαιρότητα για την {tk})*:\n"
+                f"> «Η αγορά σχολιάζει το *«{top_news}»*. Είμαστε στον κλάδο {macro['sector_tag']} με τιμή ${mkt['price']:.2f} ({mkt['day_chg_pct']:+.1f}%).»"
+            )
+    else:
+        lines.append(
+            f"**{ceo_p['animal']} {ceo_p['name']} ({ceo_p['title']})** *(ανοίγει το φάκελο της {cname} στα ${mkt['price']:.2f})*:\n"
+            f"> «Ησυχία στα media, αλλά στο **{f_doc}** φαίνεται η πραγματική μας πορεία.»"
+        )
+
+    if f_reds:
+        lines.append(
+            f"\n**{cfo_p['animal']} {cfo_p['name']} ({cfo_p['title']})** *(χαμηλώνει τη φωνή κοιτώντας τις υποσημειώσεις του {f_doc})*:\n"
+            f"> «Στα ψιλά γράμματα του **{f_doc}** έχουμε **{', '.join(f_reds[:2])}** με **{cash_s} Cash vs {debt_s} Debt**. Αν το ψάξει αναλυτής, θα μας στριμώξει.»\n"
+            f"- ⚖️ **Μετάφραση Δικηγόρου/Οικονομολόγου:** *Οι νομικές υποσημειώσεις στο {f_doc} δείχνουν πού πονάει στ' αλήθεια η εταιρεία.*"
+        )
+    elif ev["debt"] > ev["cash"] * 3.0 and ev["cash"] > 0:
+        d_int = (f_audit.get("debt_intel") or {})
+        yrs = ", ".join(d_int.get("years_found") or [])
+        mat_quote = d_int["maturities"][0][:180] if d_int.get("maturities") else ""
+        yr_txt = f" Με λήξεις δανείων στα έτη **{yrs}**" if yrs else ""
+        lines.append(
+            f"\n**{cfo_p['animal']} {cfo_p['name']} ({cfo_p['title']})** *(χτυπάει νευρικά το στυλό κοιτώντας το χρέος)*:\n"
+            f"> «Έχουμε **{cash_s} μετρητά** και **{debt_s} χρέος**!{yr_txt}, "
+            + ("ευτυχώς το Operating Cash Flow είναι θετικό (CF+) και κρατάει τις τράπεζες ήρεμες.»\n" if ev["runway_months"] == 999.0 else "χωρίς CF+, οι τράπεζες θα ζητήσουν σκληρούς όρους ή warrants.»\n")
+            + (f"- 📑 **Απόσπασμα Δανείου από {f_doc}:** *«{mat_quote}...»*" if mat_quote else "")
+        )
+    elif f_greens:
+        lines.append(
+            f"\n**{cfo_p['animal']} {cfo_p['name']} ({cfo_p['title']})** *(χαλαρός, γέρνει στην καρέκλα του)*:\n"
+            f"> «Στο **{f_doc}** περάσαμε καθαρά το **{', '.join(f_greens[:2])}** με **{cash_s} Cash** και {ev['dilution_risk']} ρίσκο dilution.»"
+        )
+    else:
+        rw_m = ev["runway_months"]
+        rw_txt = "CF+" if rw_m == 999.0 else (f"{rw_m:.1f} μήνες" if rw_m else "N/A")
+        lines.append(
+            f"\n**{cfo_p['animal']} {cfo_p['name']} ({cfo_p['title']})** *(ελέγχει τον ισολογισμό)*:\n"
+            f"> «Το ταμείο γράφει **{cash_s} Cash** vs **{debt_s} Debt** (Runway: {rw_txt}). Το **{f_doc}** βγήκε καθαρό από τοξικές ρήτρες.»"
+        )
+
+    if ins_st == "SUSPICIOUS_DUMP":
+        sellers = ", ".join(ins_sum.get("sell_insiders", [])[:2]) or "στελέχη του Δ.Σ."
+        lines.append(
+            f"\n**{third_p['animal']} {third_p['name']} ({third_p['title']})** *(ψιθυρίζει καχύποπτα)*:\n"
+            f"> «Είδατε το Form 4; Ο/Οι **{sellers}** πούλησαν **{fmt_big_usd(ins_sum.get('open_sells_usd', 0))}** (εκτός 10b5-1: **{fmt_big_usd(ins_sum.get('c_suite_non10b5_sells_usd', 0))}**) με $0 αγορές!»\n"
+            f"- ⚖️ **Μετάφραση Δικηγόρου/Οικονομολόγου:** *Μας δουλεύουν στα media όσο ξεφορτώνουν από την πίσω πόρτα — **🔴 ΜΑΚΡΥΑ**.*"
+        )
+    elif ins_st == "BULLISH_CLUSTER":
+        buyers = ", ".join(ins_sum.get("buy_insiders", [])[:2]) or "τα κορυφαία στελέχη"
+        lines.append(
+            f"\n**{third_p['animal']} {third_p['name']} ({third_p['title']})** *(κλείνει το μάτι)*:\n"
+            f"> «Ο/Οι **{buyers}** έβγαλαν **{fmt_big_usd(ins_sum.get('open_buys_usd', 0))}** από την τσέπη τους (Form 4 Code P) — σπάνιο σήμα ότι έρχεται έκπληξη.»"
+        )
+    else:
+        macro_lead = macro["indicators"][0].split("(")[0].strip()
+        lines.append(
+            f"\n**{third_p['animal']} {third_p['name']} ({third_p['title']})** *(κοιτάζει το macro)*:\n"
+            f"> «Στον κλάδο μας ({macro['sector_tag']}), το επόμενο 90ήμερο θα κριθεί από το **{macro_lead}** και το ISM PMI ({ism_mfg:.1f}/{ism_srv:.1f})"
+            + (f", ειδικά μετά το *«{second_news[:70]}»*." if second_news else ".")
+            + "»"
+        )
+
+    lines.append(f"\n**🎯 Τελική Εντολή ({ev['action_grade']}):** {ev['exec_mode']}")
+    return "\n".join(lines)
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str, mkt_summary: str, price: float, mcap_s: str, flt_s: str, cash_s: str, debt_s: str, grade: str, score: int, exec_txt: str, ins_hl: str, macro_tag: str, macro_inds: str, ism_mfg: float, ism_srv: float, news_txt: str, filing_doc: str, filing_red: str, excerpt: str, hold_txt: str, as_of_date: str = None) -> str:
+    """Calls Gemini free-tier API with automatic model fallback (2.5-flash -> 2.0-flash -> 1.5-flash)."""
+    time_rule = f"\nCRITICAL TIME-MACHINE RULE: Today's date is STRICTLY {as_of_date}. Do NOT mention anything that happened after {as_of_date}!" if as_of_date else ""
+    if lang_mode == "English Analysis + Greek Boardroom":
+        lang_instr = "Write sections 1, 2, 3, 4, and 6 in sharp, clear ENGLISH, and write section 5 (Behind Closed Doors Boardroom Dialogue) in vivid, street-smart GREEK!"
+    else:
+        lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
+
+    prompt = f"""You are **LIBE FUND v4.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+{lang_instr}{time_rule}
+
+OFFICIAL DATA FOR {ticker} ({cname}):
+- SYSTEM VERDICT: **{grade}** (Score: {score}/100) — Your analysis MUST agree 100% with this verdict!
+- Price: ${price:.2f} | Market Cap: {mcap_s} | Float: {flt_s} | Cash: {cash_s} | Debt: {debt_s}
+- Sector & Macro ({macro_tag}): {macro_inds} | ISM Mfg {ism_mfg} / Srv {ism_srv}
+- Executive Profiles:
+{exec_txt}
+- Form 4 Insiders: {ins_hl}
+- SEC Filing Scanned ({filing_doc}): Red Hits = {filing_red}
+{hold_txt}
+
+COMPANY DESCRIPTION (explain deeply what they build, who pays them, competitors, real product quality):
+{mkt_summary[:2200]}
+
+RECENT NEWS (translate/summarize top 4-5 items + add your cynical Inspector opinion next to each!):
+{news_txt}
+
+SEC FILING EXCERPT ({filing_doc}):
+{excerpt[:9500]}
+
+DELIVER EXACTLY THESE 6 SECTIONS:
+1. **🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ»:** What they actually sell, who pays them, real competitors, and whether the product works.
+2. **📑 ΔΙΑΒΑΖΟΝΤΑΣ ΤΟ SEC FILING ({filing_doc}) ΠΙΣΩ ΑΠΟ ΤΙΣ ΛΕΞΕΙΣ:** Hidden traps (dilution, debt wall, margin erosion) or hidden treasures (backlog, R&D, buybacks).
+3. **📰 ΜΕΤΑΦΡΑΣΗ ΝΕΩΝ & ΚΥΝΙΚΗ ΑΠΟΨΗ ΤΟΥ INSPECTOR:** Top headlines + «🕵️ Άποψη Inspector: Real fuel or fluff/trap?».
+4. **⚖️ ΜΑΘΗΜΑΤΑ ΔΙΚΗΓΟΡΟΥ & ΟΙΚΟΝΟΜΟΛΟΓΟΥ:** Teach 3-4 key terms relevant to this exact stock in plain street-smart language.
+5. **🎭 ΜΕΣΑ ΑΠΟ ΚΛΕΙΣΤΕΣ ΠΟΡΤΕΣ (Διάλογος Δ.Σ. με Ύφος, Κουτσομπολιά & Ωμή Μετάφραση):** Use the real executive names & animal badges, show body language/tone in italics, make them debate the ACTUAL news and {filing_doc} findings, and add **⚖️ Μετάφραση Whisperer** underneath (mark as analytical simulation grounded in filings).
+6. **🎯 ΣΥΜΠΕΡΑΣΜΑ & ΣΧΕΔΙΟ ΜΑΧΗΣ ({grade}):** Action plan today + macro link.
+"""
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    last_err = ""
+    for mdl in models_to_try:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+            r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=55)
+            if r.status_code == 200:
+                data = r.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+            last_err = f"{mdl} -> HTTP {r.status_code}: {r.text[:220]}"
+            if r.status_code in (400, 403):
+                break  # Invalid API key — no point retrying other models
+        except Exception as e:
+            last_err = f"{mdl} -> {e}"
+    raise RuntimeError(last_err)
+
+
+# ==============================================================================
+# BLOOMBERG-STYLE DAILY (1D) CHART
+# ==============================================================================
+def plot_spy_daily_chart(mkt: dict, interval_label: str = "DAILY (1D)", entry_price: float = None, custom_sl: float = None, custom_tp1: float = None, custom_tp2: float = None, custom_long_tp: float = None):
+    hist = mkt["hist"].copy()
+    if interval_label == "WEEKLY (1W)":
+        hist = hist.resample("W").agg({
+            "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
+        }).dropna()
+        hist["EMA20"] = hist["Close"].ewm(span=10, adjust=False).mean()
+        hist["EMA50"] = hist["Close"].ewm(span=25, adjust=False).mean()
+        hist["Vol20"] = hist["Volume"].rolling(10).mean()
+        hist["BB_Upper"] = hist["Close"].rolling(10).mean() + 2 * hist["Close"].rolling(10).std()
+        hist["BB_Lower"] = hist["Close"].rolling(10).mean() - 2 * hist["Close"].rolling(10).std()
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.74, 0.26])
+    fig.add_trace(go.Candlestick(
+        x=hist.index, open=hist["Open"], high=hist["High"], low=hist["Low"], close=hist["Close"],
+        name=f"{mkt['ticker']} ({interval_label})",
+        increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
+        increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355"
+    ), row=1, col=1)
+    fig.add_trace(go.Scatter(x=hist.index, y=hist["EMA20"], name="EMA 20", line=dict(color="#00D4FF", width=1.4)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=hist.index, y=hist["EMA50"], name="EMA 50", line=dict(color="#FF9900", width=1.8)), row=1, col=1)
+    if "BB_Upper" in hist.columns:
+        fig.add_trace(go.Scatter(x=hist.index, y=hist["BB_Upper"], name="BB Upper", line=dict(color="#475569", width=1, dash="dot")), row=1, col=1)
+        fig.add_trace(go.Scatter(x=hist.index, y=hist["BB_Lower"], name="BB Lower", line=dict(color="#475569", width=1, dash="dot")), row=1, col=1)
+
+    fig.add_hline(
+        y=mkt["breakout_lvl"], line_dash="dash", line_color="#00FF9C", line_width=1.5,
+        annotation_text=f"⚡ BREAKOUT ${mkt['breakout_lvl']:.2f}", annotation_font_color="#00FF9C", row=1, col=1
+    )
+    sl_plot = custom_sl if custom_sl else mkt["support_lvl"]
+    fig.add_hline(
+        y=sl_plot, line_dash="dot", line_color="#FF3355", line_width=1.4,
+        annotation_text=f"🛑 STOP-LOSS ${sl_plot:.2f}", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1
+    )
+    if custom_tp1:
+        fig.add_hline(y=custom_tp1, line_dash="dash", line_color="#00D4FF", line_width=1.2,
+                      annotation_text=f"🎯 TP1 ${custom_tp1:.2f}", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
+    if custom_tp2:
+        fig.add_hline(y=custom_tp2, line_dash="dash", line_color="#22C55E", line_width=1.3,
+                      annotation_text=f"🎯 TP2 ${custom_tp2:.2f}", annotation_font_color="#22C55E", annotation_position="top right", row=1, col=1)
+    if custom_long_tp:
+        fig.add_hline(y=custom_long_tp, line_dash="longdash", line_color="#FF9900", line_width=1.8,
+                      annotation_text=f"🏆 ΜΑΚΡΟΧΡΟΝΙΟ TARGET ${custom_long_tp:.2f}", annotation_font_color="#FF9900", annotation_position="top left", row=1, col=1)
+    if entry_price is not None:
+        fig.add_hline(
+            y=entry_price, line_dash="solid", line_color="#C084FC", line_width=1.5,
+            annotation_text=f"⏳ ΑΡΧΙΚΗ ΤΙΜΗ ΤΕΣΤ ${entry_price:.2f}", annotation_font_color="#C084FC", annotation_position="top left", row=1, col=1
+        )
+
+    vol_colors = ["#00FF9C" if c >= o else "#FF3355" for c, o in zip(hist["Close"], hist["Open"])]
+    fig.add_trace(go.Bar(x=hist.index, y=hist["Volume"], name="Volume", marker_color=vol_colors, opacity=0.75), row=2, col=1)
+    fig.add_trace(go.Scatter(x=hist.index, y=hist["Vol20"], name="20d Avg Vol", line=dict(color="#FF9900", width=1.4)), row=2, col=1)
+
+    as_of_lbl = f" [ΕΩΣ {mkt['last_bar_date']}]" if mkt.get("as_of_date") else ""
+    fig.update_layout(
+        title=dict(
+            text=f"📈 {mkt['ticker']} — {interval_label} CHART{as_of_lbl}",
+            font=dict(family="JetBrains Mono, monospace", size=13, color="#FF9900"), x=0.01, y=0.98
+        ),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=460,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=38, b=8),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    return fig
+
+
+# ==============================================================================
+# REUSABLE FULL SPY DOSSIER RENDERER (WORKS FOR LIVE & TIME MACHINE!)
+# ==============================================================================
+def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_key: str, lang_mode: str, key_prefix: str = "main", as_of_date: str = None, entry_price: float = None, custom_sl: float = None, custom_tp1: float = None, custom_tp2: float = None, custom_long_tp: float = None):
+    wl = load_watchlist()
+    tm_tag = f" [TIME MACHINE: {as_of_date}]" if as_of_date else ""
+    with st.spinner(f"🕵️ LIBE SPY TERMINAL{tm_tag}: Φόρτωση Daily Chart, SEC Filings, Form 4 XML & Φακέλου Στελεχών για {ticker}..."):
+        mkt = fetch_market_snapshot(ticker, as_of_date=as_of_date)
+        do_deep_scan = True if as_of_date is None else bool(st.session_state.get("tm_deep_filings_chk", False))
+        sec = fetch_sec_company_data(ticker, parse_form4_xml=True, scan_latest_filings=do_deep_scan, as_of_date=as_of_date)
+
+    if not mkt.get("ok"):
+        st.error(mkt.get("error", "Σφάλμα φόρτωσης."))
+        return None
+
+    ev = score_company(mkt, sec, ism_mfg, ism_srv)
+    comp_arch = classify_company_archetype(mkt, ev)
+    macro = get_sector_macro_profile(mkt.get("sector", ""), mkt.get("industry", ""), ism_mfg, ism_srv)
+    ins_sum = sec.get("insider_summary", {}) if sec.get("found") else {}
+    f_audit = sec.get("filing_audit", {}) if sec.get("found") else {}
+    is_watched = (ticker in wl) and (as_of_date is None)
+
+    # 0. HOLD RADAR CONTEXT BANNER (LIVE MODE ONLY)
+    hold_txt_ai = ""
+    if is_watched:
+        witem = wl[ticker]
+        radar = evaluate_watched_stock_signal(ticker, witem, ism_mfg, ism_srv)
+        hold_txt_ai = f"\nΠΡΟΣΟΧΗ — Η ΜΕΤΟΧΗ ΗΤΑΝ ΣΕ HOLD!\nΤι περιμέναμε: {witem.get('wait_reason', '')}\nΤελευταίο σήμα: {radar['signal']} ({radar['lead_headline']})"
+        box_cls = "alert-trigger-buy" if radar["signal_type"] == "buy" else ("alert-trigger-avoid" if radar["signal_type"] == "avoid" else "hold-context-box")
+        st.markdown(f"""
+        <div class="{box_cls}">
+            <h4 style="margin:0 0 6px 0;">🕶️ ΑΠΟ ΤΟ RADAR ΠΑΡΑΚΟΛΟΥΘΗΣΗΣ — {radar['signal']}</h4>
+            <p style="margin:0 0 4px 0;"><b>Γιατί το είχαμε σε HOLD:</b> {witem.get('wait_reason', 'N/A')}</p>
+            <p style="margin:0;"><b>Τιμή Hold:</b> ${witem.get('added_price', mkt['price']):.2f} → <b>Τώρα:</b> ${mkt['price']:.2f} | <b>Τελευταίο Νέο:</b> {radar['lead_headline']}</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # 1. VERDICT DOSSIER BANNER + HOLD BUTTON
+    col_v, col_hbtn = st.columns([4.1, 1.3])
+    with col_v:
+        header_tag = f"[TIME MACHINE // AS OF: {mkt['last_bar_date']} // ZERO LOOK-AHEAD]" if as_of_date else f"[CLASSIFIED DOSSIER // TARGET: {mkt['ticker']} // CLEARANCE LEVEL 5]"
+        st.markdown(f"""
+        <div class="{ev['css_cls']}">
+            <div style="font-size:0.75rem; opacity:0.8; letter-spacing:1px;">{header_tag}</div>
+            <h3 style="margin:4px 0 0 0;">{mkt['ticker']} ({sec.get('company_name', mkt['ticker'])}) — {ev['action_grade']} | SCORE: {ev['score']}/100</h3>
+            <div style="margin-top:4px; font-size:0.84rem; color:#00D4FF;"><b>ΧΑΡΑΚΤΗΡΙΣΜΟΣ ΕΤΑΙΡΕΙΑΣ:</b> {comp_arch['badge']} — <span style="color:#CBD5E1;">{comp_arch['desc']}</span></div>
+            <p style="margin:6px 0 0 0; font-size:0.86rem;"><b>ΤΙΜΗ:</b> ${mkt['price']:.2f} ({mkt['day_chg_pct']:+.2f}%) &nbsp;|&nbsp; <b>DILUTION:</b> {ev['dilution_risk']} &nbsp;|&nbsp; <b>INSIDERS:</b> {ins_sum.get('status', 'N/A')} &nbsp;|&nbsp; <b>BREAKOUT:</b> ${mkt['breakout_lvl']:.2f}</p>
+        </div>
+        """, unsafe_allow_html=True)
+    with col_hbtn:
+        if as_of_date is None:
+            if not is_watched:
+                if st.button("🕶️ ΒΑΛΕ ΣΕ HOLD", key=f"{key_prefix}_add_hold_{ticker}", type="primary", use_container_width=True):
+                    wl[ticker] = {
+                        "ticker": ticker,
+                        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                        "added_price": round(mkt["price"], 2),
+                        "target_breakout": round(mkt["breakout_lvl"], 2),
+                        "wait_reason": ev["default_wait_reason"],
+                        "keywords": "contract, refinancing, fda, approval, guidance, offering, dilution, buyout, earnings",
+                        "saved_headlines": [n["title"] for n in mkt.get("news", [])[:8]],
+                    }
+                    save_watchlist(wl)
+                    st.toast(f"🕶️ Το {ticker} μπήκε στο Radar!")
+                    st.rerun()
+            else:
+                if st.button("❌ ΒΓΑΛΕ ΑΠΟ HOLD", key=f"{key_prefix}_rem_hold_{ticker}", use_container_width=True):
+                    wl.pop(ticker, None)
+                    save_watchlist(wl)
+                    st.rerun()
+            st.caption("🕶️ Radar ειδοποιήσεων BUY NOW / ΜΑΚΡΥΑ")
+        else:
+            st.markdown(f"<div class='intel-box mono' style='font-size:0.78rem;'>⏳ <b>TIME MACHINE</b><br>Ημερομηνία:<br><b>{mkt['last_bar_date']}</b></div>", unsafe_allow_html=True)
+
+    # 2. TACTICAL EXECUTION BOX + SHORT PLAN (IF CORPSE > $7) + RED FLAG IMPACT!
+    st.markdown(f"""
+    <div class="execution-box">
+        <b>🎯 ΟΔΗΓΟΣ ΕΚΤΕΛΕΣΗΣ (ΠΩΣ & ΠΟΥ ΜΠΑΙΝΩ):</b> {ev['exec_mode']}
+    </div>
+    """, unsafe_allow_html=True)
+
+    if ev["action_grade"].startswith("🔴") and mkt["price"] >= 7.0:
+        sp = build_short_plan(mkt, ev)
+        st.markdown(f"""
+        <div class="short-plan-box">
+            <b>💀 ΠΛΑΝΟ SHORT ME MARGIN (ΠΤΩΜΑ &gt; $7 | SHORT SCORE: {sp['short_score']}/100):</b><br>
+            • <b>Short Entry:</b> <code>${sp['entry']:.2f}</code> &nbsp;|&nbsp;
+              <b>🛑 Stop-Loss (SL):</b> <code>${sp['sl']:.2f}</code> (<code>+{sp['sl_pct']:.1f}%</code> ρίσκο) &nbsp;|&nbsp;
+              <b>🎯 Target 1 (1:2):</b> <code>${sp['tp1']:.2f}</code> (<code>-{sp['tp1_pct']:.1f}%</code>) &nbsp;|&nbsp;
+              <b>🎯 Target 2 (1:3.5):</b> <code>${sp['tp2']:.2f}</code> (<code>-{sp['tp2_pct']:.1f}%</code>)<br>
+            • <b>Γιατί πάει για φούντο:</b> {sp['why_dying']}<br>
+            • <b>Έλεγχος Squeeze:</b> {sp['squeeze_warn']}
+        </div>
+        """, unsafe_allow_html=True)
+
+    if ev["red_impacts"]:
+        veto_line = f"<br><b>⛔ ΕΠΙΔΡΑΣΗ ΣΤΟ BUY:</b> {ev['buy_blocked_by']}" if ev["buy_blocked_by"] else "<br><b>✅ ΕΠΙΔΡΑΣΗ ΣΤΟ BUY:</b> Τα παρακάτω Red Flags έκοψαν πόντους, αλλά ΔΕΝ μπλόκαραν εντελώς την αγορά."
+        st.markdown(
+            f"<div class='redflag-impact-box'><b>🚩 ΠΩΣ ΕΠΗΡΕΑΣΑΝ ΤΑ RED FLAGS ΤΗ ΒΑΘΜΟΛΟΓΙΑ ({ev['score']}/100):</b><br>• "
+            + "<br>• ".join(ev["red_impacts"]) + veto_line + "</div>",
+            unsafe_allow_html=True
+        )
+
+    # 3. KPI STRIP + BEHIND-THE-WORDS DECODER
+    k1, k2, k3, k4, k5 = st.columns(5)
+    mcap_s = fmt_big_usd(ev["mcap_eff"])
+    flt_s = f"{mkt['float_shares']/1e6:.1f}M" if mkt.get("float_shares") else "N/A"
+    cash_s = fmt_big_usd(ev["cash"]) if ev["cash"] else "N/A"
+    debt_s = fmt_big_usd(ev["debt"]) if ev["debt"] else "N/A"
+    rw_s = "CF+ 💪" if ev["runway_months"] == 999.0 else (f"{ev['runway_months']:.1f} mo" if ev["runway_months"] else "N/A")
+
+    k1.metric("MARKET CAP", mcap_s)
+    k2.metric("FLOAT SHARES", flt_s)
+    k3.metric("CASH / DEBT", f"{cash_s} / {debt_s}")
+    k4.metric("CASH RUNWAY", rw_s)
+    k5.metric("MAX 5D RVOL", f"{mkt['rvol_5d_max']:.2f}x", "SQUEEZE" if mkt["is_squeezed"] else ("UPTREND" if ev["in_uptrend"] else "BELOW EMA50"))
+
+    st.markdown(
+        "<div class='kpi-decode-box'><b>🎓 ΤΙ ΣΗΜΑΙΝΟΥΝ ΑΥΤΑ ΤΑ 5 ΝΟΥΜΕΡΑ ΠΙΣΩ ΑΠΟ ΤΙΣ ΛΕΞΕΙΣ (" + mkt["ticker"] + "):</b><br>"
+        + "<br>".join(decode_kpis_behind_words(mkt, ev)) + "</div>",
+        unsafe_allow_html=True
+    )
+
+    # 4. DEEP COMPANY ANATOMY ("ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ" + FULL VALUATION STRIP!)
+    st.markdown("<div class='sec-hdr'>🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ» (ΤΙ ΚΑΝΕΙ, ΤΙ ΠΟΥΛΑΕΙ & ΑΠΟΤΙΜΗΣΗ)</div>", unsafe_allow_html=True)
+    emp_s = f"{mkt['employees']:,}" if mkt.get("employees") else "N/A"
+    loc_s = f"{mkt['city']}, {mkt['country']}" if mkt.get("city") else mkt["country"]
+    web_s = f" | 🌐 {mkt['website']}" if mkt.get("website") else ""
+    raw_desc = (mkt.get("summary") or "Δεν υπάρχει διαθέσιμη περιγραφή εταιρείας.").strip()
+
+    st.markdown(f"""
+    <div class="intel-box">
+        <div class="mono" style="font-size:0.82rem; color:#FF9900; margin-bottom:6px;">
+            ΚΛΑΔΟΣ: {mkt['sector']} — {mkt['industry']} &nbsp;|&nbsp; ΕΔΡΑ: {loc_s} &nbsp;|&nbsp; ΥΠΑΛΛΗΛΟΙ: {emp_s}{web_s}
+        </div>
+        <div style="font-size:0.90rem; color:#E2E8F0; line-height:1.55;">{raw_desc}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if as_of_date is None:
+        v1, v2, v3, v4, v5, v6 = st.columns(6)
+        v1.metric("P/E (Trailing/Fwd)", f"{fmt_ratio(mkt['pe_trailing'])} / {fmt_ratio(mkt['pe_forward'])}")
+        v2.metric("P/S & EV/EBITDA", f"{fmt_ratio(mkt['ps_ratio'])} / {fmt_ratio(mkt['ev_ebitda'])}")
+        v3.metric("GROSS MARGIN", fmt_pct(mkt["gross_margin_yf"]))
+        v4.metric("PROFIT / OP MARGIN", f"{fmt_pct(mkt['profit_margin'])} / {fmt_pct(mkt['op_margin'])}")
+        v5.metric("SHORT % FLOAT", fmt_pct(mkt["short_pct_float"]))
+        v6.metric("ΘΕΣΜΙΚΟΙ (INST %)", fmt_pct(mkt["inst_own"]))
+
+    # 4B. CUSTOMERS PROFILE (WHO PAYS THEM — WITH 🏛️ GOV, 🪖 DEFENSE, ☁️ BIG TECH, 🏢 B2B, 🛒 B2C ICONS!)
+    st.markdown("<div class='sec-hdr'>👥 ΠΕΛΑΤΕΣ ΕΤΑΙΡΕΙΑΣ (ΠΟΙΟΣ ΤΗΝ ΠΛΗΡΩΝΕΙ; — 🏛️ GOV • 🪖 ΑΜΥΝΑ • ☁️ BIG TECH • 🏢 B2B • 🛒 B2C)</div>", unsafe_allow_html=True)
+    cust_info = identify_customers_profile(mkt, sec)
+    cust_list = cust_info["customers"]
+    c_cols = st.columns(min(3, max(1, len(cust_list))))
+    for idx_c, cu in enumerate(cust_list):
+        with c_cols[idx_c % len(c_cols)]:
+            c_style = "cust-card-gov" if cu["style"] == "gov" else "cust-card"
+            st.markdown(f"""
+            <div class="{c_style}">
+                <div class="mono" style="font-size:0.90rem; font-weight:700; color:#F8FAFC;">{cu['label']}</div>
+                <div style="font-size:0.81rem; color:#CBD5E1; margin-top:4px;">{cu['desc']}</div>
+            </div>
+            """, unsafe_allow_html=True)
+    if cust_info.get("concentration_warn"):
+        st.markdown(f"<div class='filing-scan-warn'>⚠️ <b>ΠΡΟΣΟΧΗ — ΣΥΓΚΕΝΤΡΩΣΗ ΠΕΛΑΤΩΝ (από SEC):</b> «{cust_info['concentration_warn']}»</div>", unsafe_allow_html=True)
+
+    # 4C. COMPETITORS RADAR (TOP 3 PEERS WITH EXACT SAME SCORE ENGINE + COMPANY ARCHETYPE ICON!)
+    st.markdown("<div class='sec-hdr'>⚔️ ΑΝΤΑΓΩΝΙΣΤΕΣ (PEER SCORE ΟΠΩΣ ΤΟ ΔΙΚΟ ΜΑΣ & ΧΑΡΑΚΤΗΡΙΣΜΟΣ ΕΤΑΙΡΕΙΩΝ)</div>", unsafe_allow_html=True)
+    peer_cards = fetch_competitor_cards(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""), ism_mfg, ism_srv, as_of_date=as_of_date)
+    if peer_cards:
+        p_cols = st.columns(len(peer_cards))
+        for pcol, pc in zip(p_cols, peer_cards):
+            p_cls = "comp-card-strong" if pc["score"] >= 68 else ("comp-card-weak" if pc["score"] < 48 else "comp-card-mid")
+            with pcol:
+                st.markdown(f"""
+                <div class="{p_cls}">
+                    <div class="mono" style="font-size:0.96rem; font-weight:700; color:#FF9900;">{pc['ticker']} &nbsp;<span style="color:#F8FAFC;">| SCORE: {pc['score']}/100</span></div>
+                    <div class="mono" style="font-size:0.84rem; font-weight:700; color:#00D4FF; margin-top:3px;">{pc['archetype']}</div>
+                    <div style="font-size:0.78rem; color:#94A3B8; margin-top:2px;">{pc['name'][:36]} | MCap: {pc['mcap_s']}</div>
+                    <div class="mono" style="font-size:0.80rem; margin-top:5px;"><b>${pc['price']:.2f}</b> ({pc['day_chg']:+.1f}%) | {pc['grade'].split(' ')[0]} {pc['grade'].split(' ')[1]}</div>
+                    <div style="font-size:0.79rem; color:#CBD5E1; margin-top:4px;">{pc['arch_desc']}</div>
+                </div>
+                """, unsafe_allow_html=True)
+                if as_of_date is None:
+                    if st.button(f"🔎 Άνοιγμα {pc['ticker']}", key=f"{key_prefix}_open_peer_{ticker}_{pc['ticker']}", use_container_width=True):
+                        st.session_state["active_ticker"] = pc["ticker"]
+                        st.rerun()
+    else:
+        st.info("Δεν βρέθηκαν δεδομένα ανταγωνιστών για αυτή τη μετοχή.")
+
+    # 5. 16-ARCHETYPE EXECUTIVE SPY DOSSIER
+    st.markdown("<div class='sec-hdr'>🕵️ ΦΑΚΕΛΟΣ ΔΙΟΙΚΗΣΗΣ (16 ΠΡΟΣΩΠΙΚΟΤΗΤΕΣ: 🦈 🦁 🦅 🐂 🛡️ 🦊 🦉 🐝 🐺 🦎 🐒 🦝 🐀 🧛 🐍 🤡)</div>", unsafe_allow_html=True)
+    exec_cols = st.columns(min(4, max(1, len(ev["exec_profiles"]))))
+    for col, ex in zip(exec_cols, ev["exec_profiles"]):
+        c_cls = f"exec-card-{ex['tier']}"
+        f4_txt = ""
+        if ex["buys_usd"] > 0:
+            f4_txt += f" | 🟢 Buy {fmt_big_usd(ex['buys_usd'])}"
+        if ex["sells_usd"] > 0:
+            f4_txt += f" | 🔴 Sell {fmt_big_usd(ex['sells_usd'])}"
+        with col:
+            st.markdown(f"""
+            <div class="{c_cls}">
+                <div class="mono" style="font-size:0.88rem; font-weight:700; color:#F8FAFC;">{ex['animal']}</div>
+                <div style="font-weight:700; margin-top:4px; color:#FF9900;">{ex['name']} <span style="font-size:0.78rem; color:#94A3B8;">({ex['score']}/100)</span></div>
+                <div class="mono" style="font-size:0.73rem; color:#94A3B8; margin-top:2px;">{ex['title']} | Pay: {ex['pay_str']}{f4_txt}</div>
+                <div style="font-size:0.82rem; margin-top:6px; color:#E2E8F0;">{ex['reason']}</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    # 6. DAILY (1D) CHART
+    ch_tf = st.radio("Χρονικός Ορίζοντας Γραφήματος:", ["DAILY (1D)", "WEEKLY (1W)"], horizontal=True, key=f"{key_prefix}_tf_{ticker}_{as_of_date}")
+    st.plotly_chart(
+        plot_spy_daily_chart(mkt, interval_label=ch_tf, entry_price=entry_price, custom_sl=custom_sl, custom_tp1=custom_tp1, custom_tp2=custom_tp2, custom_long_tp=custom_long_tp),
+        use_container_width=True,
+        key=f"{key_prefix}_plotly_{ticker}_{ch_tf}_{as_of_date}"
+    )
+
+    # 7. LIVE SEC FILING TEXT SCAN
+    st.markdown("<div class='sec-hdr'>📑 ΣΑΡΩΣΗ ΚΕΙΜΕΝΟΥ SEC EDGAR (6-K / 10-Q / 10-K / 20-F FORENSIC SCAN)</div>", unsafe_allow_html=True)
+    if f_audit.get("scanned_doc"):
+        if f_audit.get("red_hits"):
+            st.markdown(
+                f"<div class='filing-scan-warn'>🚨 <b>ΑΝΑΓΝΩΣΘΗΚΕ ΤΟ {f_audit['scanned_doc']}:</b> Ύποπτοι όροι: <b>{', '.join(f_audit['red_hits'])}</b><br>"
+                + "<br>".join(f_audit.get("snippets", [])[:3]) + "</div>",
+                unsafe_allow_html=True
+            )
+        else:
+            g_str = (" | Θετικά ίχνη: " + ", ".join(f_audit["green_hits"])) if f_audit.get("green_hits") else ""
+            st.markdown(
+                f"<div class='filing-scan-clean'>✅ <b>ΑΝΑΓΝΩΣΘΗΚΕ ΤΟ {f_audit['scanned_doc']}:</b> Καθαρό από ύποπτες λέξεις-βόμβες.{g_str}</div>",
+                unsafe_allow_html=True
+            )
+    else:
+        st.info("Δεν βρέθηκε κείμενο SEC filing για αυτή την ημερομηνία.")
+
+    # 7B. AUTOMATED DEBT MATURITIES, INTEREST RATES & 8-K EXTRACTOR (NO MORE MANUAL 10-K DIGGING!)
+    d_intel = f_audit.get("debt_intel") or {}
+    if ev["debt"] > 0 and (d_intel.get("maturities") or d_intel.get("rates") or d_intel.get("facilities") or sec.get("recent_events")):
+        yr_badge = f"Έτη Λήξης που εντοπίστηκαν: <b>{', '.join(d_intel['years_found'])}</b>" if d_intel.get("years_found") else "Εξαγωγή όρων δανεισμού & 8-K"
+        parts = [f"<b>🏦 ΑΥΤΟΜΑΤΗ ΕΞΑΓΩΓΗ ΧΡΕΟΥΣ, ΛΗΞΕΩΝ & 8-K ({f_audit.get('scanned_doc', 'SEC')}):</b> {yr_badge}"]
+        for mline in (d_intel.get("maturities") or [])[:3]:
+            parts.append(f"• <b>Λήξη Δανείου:</b> {mline}")
+        for rline in (d_intel.get("rates") or [])[:2]:
+            parts.append(f"• <b>Επιτόκιο / Ομόλογο:</b> {rline}")
+        for fline in (d_intel.get("facilities") or [])[:2]:
+            parts.append(f"• <b>Πιστωτική Γραμμή / Covenant:</b> {fline}")
+        if sec.get("recent_events"):
+            ev_list = " | ".join([f"{e['form']} ({e['date']}: {e['desc'][:40]})" for e in sec["recent_events"][:3]])
+            parts.append(f"• <b>Τελευταία 8-K / 6-K:</b> {ev_list}")
+        st.markdown("<div class='debt-intel-box'>" + "<br>".join(parts) + "</div>", unsafe_allow_html=True)
+
+    # 8. FORM 4 INSIDER AUDIT — NOW WITH PERSONALITY CHARACTER BADGE FOR EVERY INSIDER!
+    st.markdown("<div class='sec-hdr'>🔍 ΕΛΕΓΧΟΣ ΥΠΟΠΤΩΝ ΚΙΝΗΣΕΩΝ INSIDERS (SEC FORM 4 XML + ΧΑΡΑΚΤΗΡΕΣ)</div>", unsafe_allow_html=True)
+    ist = ins_sum.get("status", "NEUTRAL")
+    ialert_cls = "insider-alert-red" if ist == "SUSPICIOUS_DUMP" else ("insider-alert-green" if ist == "BULLISH_CLUSTER" else "insider-alert-neutral")
+    st.markdown(f"<div class='{ialert_cls}'><b>{ins_sum.get('headline', 'Δεν βρέθηκαν πρόσφατα Form 4.')}</b></div>", unsafe_allow_html=True)
+
+    txns = ins_sum.get("txns", [])
+    if txns:
+        tx_df = pd.DataFrame(txns)[["Date", "Persona", "Insider", "Role", "Action", "Shares", "Price", "Value_USD", "Plan_10b5_1"]].sort_values("Date", ascending=False).head(14)
+        tx_df["Value_USD"] = tx_df["Value_USD"].map(lambda x: f"${x:,.0f}")
+        tx_df["Shares"] = tx_df["Shares"].map(lambda x: f"{x:,.0f}")
+        tx_df["Price"] = tx_df["Price"].map(lambda x: f"${x:.2f}")
+        tx_df = tx_df.rename(columns={"Persona": "Χαρακτήρας", "Value_USD": "Αξία ($)", "Plan_10b5_1": "10b5-1;"})
+        st.dataframe(tx_df, use_container_width=True, hide_index=True, key=f"{key_prefix}_f4df_{ticker}_{as_of_date}")
+
+    # 9. FULL AI SPY DOSSIER OR UNIQUE EVIDENCE-BASED BOARDROOM SIMULATOR
+    st.markdown("<div class='sec-hdr'>🧠 ΠΛΗΡΗΣ ΑΝΑΛΥΣΗ WHISPERER (ΜΕΤΑΦΡΑΣΗ ΕΤΑΙΡΕΙΑΣ & ΝΕΩΝ + ΜΑΘΗΜΑΤΑ + ΜΕΣΑ ΣΤΟ Δ.Σ.)</div>", unsafe_allow_html=True)
+    if gemini_key:
+        exec_txt = "\n".join([f"- {e['animal']} {e['name']} ({e['title']} | Pay: {e['pay_str']} | Score {e['score']}/100): {e['reason']}" for e in ev["exec_profiles"]])
+        news_txt = "\n".join([f"- [{n['date']}] {n['title']} ({n['provider']})" for n in mkt["news"][:7]]) or "No recent news."
+        f_red_str = ", ".join(f_audit.get("red_hits", [])) or "Κανένα ύποπτο εύρημα"
+        with st.spinner("🧠 Το Gemini διαβάζει το 10-K/6-K, μεταφράζει περιγραφή & νέα με άποψη Inspector και στήνει τη συνεδρίαση Δ.Σ...."):
+            try:
+                ai_dossier = run_gemini_spy_dossier(
+                    gemini_key, lang_mode, mkt["ticker"], sec.get("company_name", mkt["ticker"]),
+                    mkt.get("summary", ""), mkt["price"], mcap_s, flt_s, cash_s, debt_s,
+                    ev["action_grade"], ev["score"], exec_txt, ins_sum.get("headline", ""),
+                    macro["sector_tag"], " | ".join(macro["indicators"]), ism_mfg, ism_srv,
+                    news_txt, f_audit.get("scanned_doc", "SEC"), f_red_str,
+                    f_audit.get("excerpt", ""), hold_txt_ai, as_of_date=as_of_date
+                )
+                st.markdown(f"<div class='boardroom-box'>\n\n{ai_dossier}\n\n</div>", unsafe_allow_html=True)
+            except Exception as ex:
+                st.error(f"⚠️ Σφάλμα Gemini API: `{ex}`\n\n*(Έλεγξε στο aistudio.google.com/apikey αν το κλειδί είναι ενεργό — το δωρεάν tier δεν χρεώνει τίποτα. Προσωρινά εμφανίζεται η τοπική προσομοίωση Δ.Σ.)*")
+                st.markdown(f"<div class='boardroom-box'>\n\n{generate_local_boardroom_sim(mkt, sec, ev, macro, ism_mfg, ism_srv)}\n\n</div>", unsafe_allow_html=True)
+    else:
+        st.info("🔑 **Tip:** Βάλε το δωρεάν **Gemini API Key** (δεν χρεώνεται!) στα Secrets του Streamlit (`GEMINI_API_KEY`) ή στο αριστερό μενού για 100% Ελληνική μετάφραση, κυνική άποψη σε κάθε είδηση και βαθιά ανάλυση 10-K/6-K!")
+        st.markdown(f"<div class='boardroom-box'>\n\n{generate_local_boardroom_sim(mkt, sec, ev, macro, ism_mfg, ism_srv)}\n\n</div>", unsafe_allow_html=True)
+
+    # 10. MACRO RADAR + FLAGS + LESSONS + SEC LINKS & NEWS
+    c_l, c_r = st.columns(2)
+    with c_l:
+        st.markdown(f"<div class='sec-hdr'>🌍 ΚΛΑΔΙΚΟ MACRO RADAR — {macro['sector_tag']}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='intel-box'><b>ISM PMI:</b> Mfg {ism_mfg:.1f} / Srv {ism_srv:.1f}<br>{macro['regime_note']}</div>", unsafe_allow_html=True)
+        for ind in macro["indicators"]:
+            st.markdown(f"- {ind}")
+        st.markdown("<div class='sec-hdr'>✅ GREEN FLAGS & 🚩 RED FLAGS</div>", unsafe_allow_html=True)
+        for g in ev["green_flags"]:
+            st.markdown(f"- <span class='flag-green'>{g}</span>", unsafe_allow_html=True)
+        for r in ev["red_flags"]:
+            st.markdown(f"- <span class='flag-red'>{r}</span>", unsafe_allow_html=True)
+        for ls in ev["lessons"]:
+            st.markdown(f"<div class='lesson-box'>{ls}</div>", unsafe_allow_html=True)
+
+    with c_r:
+        st.markdown("<div class='sec-hdr'>📑 ΣΥΝΔΕΣΜΟΙ SEC EDGAR & ΕΙΔΗΣΕΙΣ ΕΠΟΧΗΣ</div>", unsafe_allow_html=True)
+        if sec.get("found"):
+            if sec.get("latest_10k"):
+                st.markdown(f"- **Ετήσιο ({sec['latest_10k']['form']}):** [{sec['latest_10k']['date']} — Άνοιγμα SEC]({sec['latest_10k']['url']})")
+            if sec.get("latest_10q"):
+                st.markdown(f"- **Πρόσφατο ({sec['latest_10q']['form']}):** [{sec['latest_10q']['date']} — Άνοιγμα SEC]({sec['latest_10q']['url']})")
+            st.markdown(f"- **Dilution Filings (12μ):** `{len(sec['dilution_filings_12m'])}` | **Form 4 (6μ):** `{len(sec['form4_6m'])}` | **6-K/8-K (6μ):** `{len(sec['recent_events'])}`")
+        if mkt.get("news"):
+            st.markdown("**Τίτλοι Ειδήσεων" + (f" (έως {mkt['last_bar_date']}):" if as_of_date else ":") + "**")
+            for n in mkt["news"][:7]:
+                st.markdown(f"- **{n['title']}** *({n['provider']} — {n['date']})*")
+
+    return {"mkt": mkt, "sec": sec, "ev": ev}
+
+
+# ==============================================================================
+# SIDEBAR CONTROLS
+# ==============================================================================
+default_secret_key = get_saved_gemini_key()
+
+with st.sidebar:
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v4.4")
+    st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
+
+    st.divider()
+    st.markdown("### 🔑 Gemini AI Brain (ΔΩΡΕΑΝ)")
+    if default_secret_key:
+        st.success("✅ GEMINI API KEY ΕΝΕΡΓΟ (Secrets)")
+        manual_key = st.text_input("Αλλαγή API Key (προαιρετικό)", type="password")
+        gemini_key = manual_key.strip() if manual_key.strip() else default_secret_key
+    else:
+        gemini_key = st.text_input("Paste Δωρεάν Gemini API Key:", type="password", placeholder="AIzaSy...")
+        st.caption("Δωρεάν από aistudio.google.com/apikey (δεν ζητάει κάρτα!)")
+
+    lang_mode = st.selectbox("Γλώσσα AI Ανάλυσης", [
+        "Όλα στα Ελληνικά (Default)",
+        "English Analysis + Greek Boardroom"
+    ])
+
+    st.divider()
+    st.markdown("### 🌍 Macro Regime (ISM PMI)")
+    ism_mfg = st.number_input("ISM Manufacturing PMI", value=55.5, step=0.1, format="%.1f")
+    ism_srv = st.number_input("ISM Services PMI", value=54.5, step=0.1, format="%.1f")
+
+    st.divider()
+    st.markdown("### 🎯 Φίλτρα Scanner")
+    scope = st.selectbox("Αγορά Σάρωσης", [
+        "Όλη η Αγορά ($0.20 – $120)",
+        "Μόνο Penny / Micro-Caps ($0.20 – $3.00)",
+        "Mid & Large Caps ($3.00 – $120)"
+    ])
+    if "Penny" in scope:
+        s_min, s_max, s_pool = 0.20, 3.00, PENNY_UNIVERSE
+    elif "Mid" in scope:
+        s_min, s_max, s_pool = 3.00, 120.00, MID_LARGE_UNIVERSE
+    else:
+        s_min, s_max, s_pool = 0.20, 120.00, FULL_UNIVERSE
+
+    min_price = st.number_input("Min Price ($)", value=s_min, step=0.10)
+    max_price = st.number_input("Max Price ($)", value=s_max, step=5.00)
+    min_vol = st.number_input("Min 20d Avg Volume", value=100_000, step=50_000)
+
+    st.divider()
+    st.markdown("### 💾 Backup 🕶️ Watchlist")
+    wl_now = load_watchlist()
+    st.download_button(
+        "⬇️ Backup HOLD (.json)",
+        data=json.dumps(wl_now, ensure_ascii=False, indent=2),
+        file_name="whisperer_watchlist.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+    up_wl = st.file_uploader("⬆️ Επαναφορά HOLD (.json)", type=["json"])
+    if up_wl is not None:
+        try:
+            loaded = json.load(up_wl)
+            if isinstance(loaded, dict):
+                save_watchlist(loaded)
+                st.success(f"Φορτώθηκαν {len(loaded)} μετοχές!")
+        except Exception:
+            st.error("Μη έγκυρο JSON.")
+
+
+# ==============================================================================
+# TOP BAR & 4 MAIN TABS (INCLUDING ⏳ TIME MACHINE BACKTEST!)
+# ==============================================================================
+ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
+st.markdown(f"""
+<div class="spy-topbar">
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v4.4</div>
+    <div>
+        {ai_badge}
+        <span class="spy-badge-purple">TIME MACHINE: READY</span>
+        <span class="spy-badge-amber">ISM PMI: {ism_mfg:.1f} / {ism_srv:.1f}</span>
+        <span class="spy-badge">SEC EDGAR: LIVE</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+s_col1, s_col2 = st.columns([3.3, 1.1])
+with s_col1:
+    top_ticker = st.text_input(
+        "Ticker",
+        value=st.session_state.get("active_ticker", ""),
+        placeholder="🔍 Γράψε οποιοδήποτε Ticker ($0.20–$120+) π.χ. SOFI, RKLB, KBH, EGHT, XP...",
+        label_visibility="collapsed",
+    ).upper().strip()
+with s_col2:
+    if st.button("🔬 ΕΛΕΓΧΟΣ TICKER", type="primary", use_container_width=True):
+        if top_ticker:
+            st.session_state["active_ticker"] = top_ticker
+
+wl_count = len(load_watchlist())
+tab_ins, tab_scan, tab_hold, tab_tm = st.tabs([
+    "🔬 SPY DOSSIER",
+    "⚡ AUTO-HUNT & SCANNER",
+    f"🕶️ RADAR / HOLD ({wl_count})",
+    "⏳ TIME MACHINE (BACKTEST)"
+])
+
+# ==============================================================================
+# TAB 1: LIVE SPY DOSSIER
+# ==============================================================================
+with tab_ins:
+    act = st.session_state.get("active_ticker", "")
+    if act:
+        render_full_inspection(act, ism_mfg, ism_srv, gemini_key, lang_mode, key_prefix="tab1")
+    else:
+        st.markdown("""
+        <div class="intel-box">
+            <b>🛰️ ΕΤΟΙΜΟΣ ΓΙΑ ΑΠΟΣΤΟΛΗ:</b> Γράψε ένα Ticker πάνω (π.χ. <code>SOFI</code>, <code>RKLB</code>, <code>KBH</code>) ή πάτα στο Tab <b>⚡ AUTO-HUNT</b> για σημερινά λαβράκια, ή στο <b>⏳ TIME MACHINE</b> για να ταξιδέψεις πίσω στον χρόνο χωρίς look-ahead!
+        </div>
+        """, unsafe_allow_html=True)
+
+# ==============================================================================
+# TAB 2: ⚡ AUTO-HUNT TOP 3 & 1-CLICK SCANNER
+# ==============================================================================
+with tab_scan:
+    st.markdown("Σαρώνει **Live Movers** + αγορά (`$0.20–$120`), ελέγχει **Daily ανοδική τάση (EMA20/EMA50)**, **SEC Dilution** & **Form 4 CEO/CFO XML**.")
+    c_b1, c_b2 = st.columns(2)
+    with c_b1:
+        btn_autohunt = st.button("⚡ AUTO-HUNT TOP 3 (Καθαρά Λαβράκια + Πλήρης Φάκελος)", type="primary", use_container_width=True)
+    with c_b2:
+        btn_scan = st.button("📡 1-ΚΛΙΚ ΣΑΡΩΣΗ ΠΙΝΑΚΑ (Top 12)", use_container_width=True)
+
+    if btn_autohunt or btn_scan:
+        with st.spinner("Τράβηγμα Live Movers από την αγορά..."):
+            live_m = fetch_live_movers()
+        pool = list(dict.fromkeys(live_m + s_pool))[:55]
+
+        prog = st.progress(0.0, text=f"Γρήγορο Daily σκανάρισμα {len(pool)} μετοχών...")
+        tech_hits = []
+        for idx, tk in enumerate(pool):
+            prog.progress((idx + 1) / max(1, len(pool)), text=f"Daily φίλτρο {tk} ({idx+1}/{len(pool)})...")
+            try:
+                m = fetch_market_snapshot(tk)
+                if not m.get("ok"):
+                    continue
+                if not (min_price <= m["price"] <= max_price) or m["avg_vol_20d"] < min_vol:
+                    continue
+                t_score = (
+                    (24 if (m["above_ema20"] and m["above_ema50"]) else -10)
+                    + (18 if m["is_squeezed"] else 0)
+                    + min(22, m["rvol_5d_max"] * 7)
+                    + (12 if m["broke_out_today"] else 0)
+                )
+                tech_hits.append((t_score, m))
+            except Exception:
+                continue
+
+        tech_hits.sort(key=lambda x: x[0], reverse=True)
+        shortlist = [m for _, m in tech_hits[:10]]
+
+        rows = []
+        for idx, m in enumerate(shortlist):
+            tk = m["ticker"]
+            prog.progress((idx + 1) / max(1, len(shortlist)), text=f"SEC EDGAR + Form 4 XML Audit για {tk} ({idx+1}/{len(shortlist)})...")
+            try:
+                s = fetch_sec_company_data(tk, parse_form4_xml=True, scan_latest_filings=False)
+                ev = score_company(m, s, ism_mfg, ism_srv)
+                ceo_badge = ev["exec_profiles"][0]["animal"].split(" ")[0] if ev["exec_profiles"] else "🐒"
+                rows.append({
+                    "Ticker": tk,
+                    "Ετυμηγορία": ev["action_grade"],
+                    "Score": ev["score"],
+                    "CEO": ceo_badge,
+                    "Price ($)": round(m["price"], 2),
+                    "Day %": round(m["day_chg_pct"], 2),
+                    "5d RVOL": round(m["rvol_5d_max"], 2),
+                    "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
+                    "Dilution": ev["dilution_risk"],
+                    "Breakout ($)": round(m["breakout_lvl"], 2),
+                })
+            except Exception:
+                continue
+        prog.empty()
+
+        if rows:
+            res_df = pd.DataFrame(rows).sort_values("Score", ascending=False).reset_index(drop=True)
+            st.session_state["scan_df"] = res_df
+            if btn_autohunt:
+                clean_top = res_df[~res_df["Ετυμηγορία"].str.startswith("🔴")]["Ticker"].head(3).tolist()
+                if not clean_top:
+                    clean_top = res_df["Ticker"].head(3).tolist()
+                st.session_state["autohunt_top3"] = clean_top
+
+                # Also hunt 💀 TOP 3 ΠΤΩΜΑΤΑ (SHORT TARGETS > $7) from the worst downtrending stocks!
+                corpse_candidates = []
+                for m_all in [x[1] for x in tech_hits] + [fetch_market_snapshot(tk_c) for tk_c in ["RIVN", "SNAP", "INTC", "PLUG", "RGTI", "MARA", "SMCI", "UPST", "PATH", "BBAI"] if tk_c not in [z[1]["ticker"] for z in tech_hits]]:
+                    try:
+                        if not m_all or not m_all.get("ok") or m_all["price"] < 7.0:
+                            continue
+                        if m_all["above_ema50"] and m_all["above_ema20"]:
+                            continue  # Skip strong uptrends for shorting!
+                        s_c = fetch_sec_company_data(m_all["ticker"], parse_form4_xml=False, scan_latest_filings=False)
+                        ev_c = score_company(m_all, s_c, ism_mfg, ism_srv)
+                        if ev_c["score"] <= 58 or ev_c["action_grade"].startswith("🔴"):
+                            sp_c = build_short_plan(m_all, ev_c)
+                            corpse_candidates.append({
+                                "Ticker": m_all["ticker"],
+                                "Τιμή ($)": round(m_all["price"], 2),
+                                "Short Score": sp_c["short_score"],
+                                "Ετυμηγορία": ev_c["action_grade"],
+                                "Short Entry ($)": sp_c["entry"],
+                                "🛑 Stop-Loss ($)": sp_c["sl"],
+                                "🎯 Target 1 ($)": sp_c["tp1"],
+                                "🎯 Target 2 ($)": sp_c["tp2"],
+                                "Squeeze Risk": "🚨 HIGH" if "ΥΨΗΛΟΣ" in sp_c["squeeze_warn"] else ("⚠️ MED" if "Μέτριος" in sp_c["squeeze_warn"] else "✅ LOW"),
+                                "Γιατί Καταρρέει": sp_c["why_dying"][:70],
+                            })
+                    except Exception:
+                        continue
+                if corpse_candidates:
+                    c_df = pd.DataFrame(corpse_candidates).drop_duplicates("Ticker").sort_values("Short Score", ascending=False).head(5).reset_index(drop=True)
+                    st.session_state["corpse_df"] = c_df
+                    st.session_state["corpse_top3"] = c_df["Ticker"].head(3).tolist()
+        else:
+            st.warning("Καμία μετοχή δεν πέρασε τα φίλτρα τιμής/όγκου.")
+
+    if "scan_df" in st.session_state:
+        df_show = st.session_state["scan_df"]
+        st.markdown("<div class='sec-hdr'>📊 ΠΙΝΑΚΑΣ ΣΑΡΩΣΗΣ (ΕΠΑΛΗΘΕΥΜΕΝΟΣ ΜΕ FORM 4 XML & DAILY EMA50)</div>", unsafe_allow_html=True)
+        st.dataframe(df_show, use_container_width=True, hide_index=True, key="main_scan_table")
+
+        p1, p2 = st.columns([2, 1])
+        with p1:
+            pick_tk = st.selectbox("Επίλεξε μετοχή για πλήρη φάκελο στο Tab 1:", df_show["Ticker"].tolist(), key="pick_from_scan")
+        with p2:
+            st.write("")
+            if st.button("🔎 ΑΝΟΙΓΜΑ ΣΤΟ DOSSIER", use_container_width=True, key="open_from_scan_btn"):
+                st.session_state["active_ticker"] = pick_tk
+                st.toast(f"Φορτώθηκε το {pick_tk} στο Tab 1!")
+                st.rerun()
+
+    if st.session_state.get("autohunt_top3"):
+        st.divider()
+        st.markdown("<div class='sec-hdr'>⚡ AUTO-HUNT TOP 3 — ΠΛΗΡΕΙΣ ΦΑΚΕΛΟΙ ΛΑΒΡΑΚΙΩΝ (LONG)</div>", unsafe_allow_html=True)
+        for rank, tk3 in enumerate(st.session_state["autohunt_top3"], 1):
+            with st.expander(f"🏆 #{rank} ΛΑΒΡΑΚΙ: {tk3} — Πάτα για Πλήρη Spy Φάκελο", expanded=(rank == 1)):
+                render_full_inspection(tk3, ism_mfg, ism_srv, gemini_key, lang_mode, key_prefix=f"ah{rank}")
+
+    if st.session_state.get("corpse_df") is not None and not st.session_state["corpse_df"].empty:
+        st.divider()
+        st.markdown("<div class='sec-hdr'>💀 TOP ΠΤΩΜΑΤΑ — SHORT TARGETS ΜΕ MARGIN (ΤΙΜΗ &gt; $7, ΠΤΩΤΙΚΗ ΤΑΣΗ &amp; ΚΑΤΑΡΡΕΥΣΗ)</div>", unsafe_allow_html=True)
+        st.caption("⚠️ Στο Short με Margin η ζημιά είναι θεωρητικά απεριόριστη χωρίς Stop-Loss. Πάντα αυστηρό SL πάνω από τον EMA20 και προσοχή στο Short Squeeze!")
+        st.dataframe(st.session_state["corpse_df"], use_container_width=True, hide_index=True, key="corpse_short_table")
+        for rank_c, tk_c in enumerate(st.session_state.get("corpse_top3") or [], 1):
+            with st.expander(f"💀 #{rank_c} ΠΤΩΜΑ (SHORT TARGET): {tk_c} — Πάτα για Πλάνο Short, Χρέη 10-K & Boardroom", expanded=False):
+                render_full_inspection(tk_c, ism_mfg, ism_srv, gemini_key, lang_mode, key_prefix=f"sh{rank_c}")
+
+# ==============================================================================
+# TAB 3: 🕶️ RADAR / HOLD WATCHLIST
+# ==============================================================================
+with tab_hold:
+    wl = load_watchlist()
+    st.markdown("<div class='sec-hdr'>🕶️ RADAR ΠΑΡΑΚΟΛΟΥΘΗΣΗΣ (HOLD) — ΕΙΔΟΠΟΙΗΣΕΙΣ BUY NOW / ΜΑΚΡΥΑ</div>", unsafe_allow_html=True)
+    if not wl:
+        st.info("Η λίστα HOLD είναι άδεια. Όταν ελέγχεις μια μετοχή, πάτα **🕶️ ΒΑΛΕ ΣΕ HOLD**!")
+    else:
+        if st.button("📡 ΕΛΕΓΧΟΣ ΝΕΩΝ & SEC ΓΙΑ ΟΛΑ ΤΑ HOLD ΤΩΡΑ", type="primary", use_container_width=True, key="check_all_hold_btn"):
+            alerts = {}
+            prog_h = st.progress(0.0, text="Έλεγχος ειδήσεων & SEC...")
+            tks = list(wl.keys())
+            for i, tk in enumerate(tks):
+                prog_h.progress((i + 1) / len(tks), text=f"Radar scan: {tk}...")
+                alerts[tk] = evaluate_watched_stock_signal(tk, wl[tk], ism_mfg, ism_srv)
+            prog_h.empty()
+            st.session_state["hold_radar_results"] = alerts
+
+        radar_cache = st.session_state.get("hold_radar_results", {})
+        for tk, item in list(wl.items()):
+            res = radar_cache.get(tk)
+            sig_label = res["signal"] if res else "🕶️ Πάτα «Έλεγχος Νέων» για ζωντανό σήμα"
+            sig_type = res["signal_type"] if res else "hold"
+            lead_hl = res["lead_headline"] if res else "—"
+
+            box_cls = "alert-trigger-buy" if sig_type == "buy" else ("alert-trigger-avoid" if sig_type == "avoid" else "hold-context-box")
+            st.markdown(f"""
+            <div class="{box_cls}">
+                <div class="mono" style="font-size:1.02rem; font-weight:700;">🕶️ {tk} &nbsp;|&nbsp; {sig_label}</div>
+                <div style="margin-top:4px;"><b>Γιατί την περιμένουμε:</b> {item.get('wait_reason', '')}</div>
+                <div style="font-size:0.84rem; margin-top:4px; opacity:0.9;">
+                    Μπήκε Hold: {item.get('added_at', '')} @ <b>${item.get('added_price', 0):.2f}</b> | Target Breakout: <b>${item.get('target_breakout', 0):.2f}</b><br>
+                    <b>Τελευταίο Νέο:</b> {lead_hl}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            with st.expander(f"⚙️ Κριτήρια / Ενέργειες για {tk}"):
+                new_reason = st.text_input("Τι περιμένουμε:", value=item.get("wait_reason", ""), key=f"wr_{tk}")
+                new_kws = st.text_input("Keywords ειδήσεων (αγγλικά, με κόμμα):", value=item.get("keywords", ""), key=f"kw_{tk}")
+                new_bo = st.number_input("Breakout Trigger ($):", value=float(item.get("target_breakout", 1.0)), step=0.10, key=f"bo_{tk}")
+                b1, b2, b3 = st.columns(3)
+                with b1:
+                    if st.button("💾 Αποθήκευση", key=f"sv_{tk}", use_container_width=True):
+                        wl[tk]["wait_reason"] = new_reason
+                        wl[tk]["keywords"] = new_kws
+                        wl[tk]["target_breakout"] = new_bo
+                        save_watchlist(wl)
+                        st.success("Αποθηκεύτηκε!")
+                        st.rerun()
+                with b2:
+                    if st.button("🔬 Άνοιγμα Dossier", key=f"op_{tk}", use_container_width=True):
+                        st.session_state["active_ticker"] = tk
+                        st.rerun()
+                with b3:
+                    if st.button("🗑️ Διαγραφή", key=f"dl_{tk}", use_container_width=True):
+                        wl.pop(tk, None)
+                        save_watchlist(wl)
+                        st.rerun()
+
+# ==============================================================================
+# TAB 4: ⏳ TIME MACHINE (ZERO LOOK-AHEAD HISTORICAL BACKTEST + MONTH STEPPER!)
+# ==============================================================================
+with tab_tm:
+    st.markdown("""
+    <div class="timemachine-banner">
+        <div style="color:#C084FC; font-weight:700; font-size:1.05rem;">⏳ INSPECTOR TIME MACHINE — ZERO LOOK-AHEAD HISTORICAL SIMULATOR</div>
+        <div style="color:#E2E8F0; font-size:0.86rem; margin-top:4px;">
+            Διάλεξε μια παλιά ημερομηνία! Το σύστημα <b>κόβει αυστηρά όλα τα μελλοντικά δεδομένα</b> (Daily τιμές, SEC 10-K/10-Q/S-3, Form 4 XML & ιστορικά νέα της εποχής). Μετά πάτα <b>«⏭️ ΕΠΟΜΕΝΟΣ ΜΗΝΑΣ (+30 ΗΜΕΡΕΣ)»</b> μέχρι το σήμερα για να δεις ζωντανά το % ανόδου/καθόδου και ΓΙΑΤΙ κινήθηκε έτσι η μετοχή!
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    tm_c1, tm_c2, tm_c3 = st.columns([1.4, 1.6, 1.5])
+    with tm_c1:
+        tm_start_date = st.date_input(
+            "📅 Ημερομηνία Ταξιδιού στον Χρόνο:",
+            value=date(2024, 8, 15),
+            min_value=date(2021, 1, 1),
+            max_value=date.today() - timedelta(days=30),
+            key="tm_date_picker"
+        )
+    with tm_c2:
+        tm_direct_tk = st.text_input("🔍 Άμεσο Ticker (ή άφησε κενό για Σάρωση Εποχής):", value="RKLB", key="tm_tk_in").upper().strip()
+    with tm_c3:
+        st.write("")
+        st.write("")
+        b_tm1, b_tm2 = st.columns(2)
+        with b_tm1:
+            btn_tm_go = st.button("⏳ ΑΝΟΙΓΜΑ ΤΟΤΕ", type="primary", use_container_width=True)
+        with b_tm2:
+            btn_tm_scan = st.button("📡 ΣΑΡΩΣΗ ΕΠΟΧΗΣ", use_container_width=True)
+
+    # 1. Historical Scanner as of tm_start_date (Zero Look-Ahead!)
+    if btn_tm_scan:
+        as_of_s = tm_start_date.strftime("%Y-%m-%d")
+        prog_tm = st.progress(0.0, text=f"⏳ Σάρωση αγοράς στις {as_of_s} (μηδέν look-ahead)...")
+        tm_rows = []
+        for idx, tk in enumerate(BACKTEST_SHOWCASE_POOL):
+            prog_tm.progress((idx + 1) / len(BACKTEST_SHOWCASE_POOL), text=f"⏳ Έλεγχος {tk} στις {as_of_s}...")
+            try:
+                m = fetch_market_snapshot(tk, as_of_date=as_of_s)
+                if not m.get("ok"):
+                    continue
+                s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_s)
+                ev = score_company(m, s, ism_mfg, ism_srv)
+                tm_rows.append({
+                    "Ticker": tk,
+                    "Ημερομηνία": m["last_bar_date"],
+                    "Ετυμηγορία ΤΟΤΕ": ev["action_grade"],
+                    "Score ΤΟΤΕ": ev["score"],
+                    "Τιμή ΤΟΤΕ ($)": round(m["price"], 2),
+                    "5d RVOL": round(m["rvol_5d_max"], 2),
+                    "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
+                    "Dilution ΤΟΤΕ": ev["dilution_risk"],
+                    "Breakout ($)": round(m["breakout_lvl"], 2),
+                })
+            except Exception:
+                continue
+        prog_tm.empty()
+        if tm_rows:
+            st.session_state["tm_scan_df"] = pd.DataFrame(tm_rows).sort_values("Score ΤΟΤΕ", ascending=False).reset_index(drop=True)
+            st.session_state["tm_scan_date"] = as_of_s
+            st.session_state.pop("pick_tm_sel", None)
+
+    if "tm_scan_df" in st.session_state:
+        st.markdown(f"<div class='sec-hdr'>📡 ΣΑΡΩΣΗ ΑΓΟΡΑΣ ΣΤΙΣ {st.session_state.get('tm_scan_date', '')} (ΧΩΡΙΣ LOOK-AHEAD)</div>", unsafe_allow_html=True)
+        st.dataframe(st.session_state["tm_scan_df"], use_container_width=True, hide_index=True, key="tm_scan_table")
+        ts1, ts2 = st.columns([2, 1])
+        with ts1:
+            pick_tm = st.selectbox("Διάλεξε μετοχή από τη σάρωση εποχής για βήμα-βήμα προσομοίωση:", st.session_state["tm_scan_df"]["Ticker"].tolist(), key="pick_tm_sel")
+        with ts2:
+            st.write("")
+            if st.button("⏳ ΞΕΚΙΝΑ ΠΡΟΣΟΜΟΙΩΣΗ", use_container_width=True, key="start_tm_from_scan"):
+                st.session_state["tm_active_tk"] = pick_tm
+                st.session_state["tm_entry_date"] = st.session_state["tm_scan_date"]
+                st.session_state["tm_cur_date"] = st.session_state["tm_scan_date"]
+                st.session_state["tm_entry_price"] = None
+                st.session_state["tm_history_log"] = []
+                st.rerun()
+
+    # 2. Direct Time Machine launch
+    if btn_tm_go and tm_direct_tk:
+        as_of_s = tm_start_date.strftime("%Y-%m-%d")
+        st.session_state["tm_active_tk"] = tm_direct_tk
+        st.session_state["tm_entry_date"] = as_of_s
+        st.session_state["tm_cur_date"] = as_of_s
+        st.session_state["tm_entry_price"] = None
+        st.session_state["tm_history_log"] = []
+        st.rerun()
+
+    # 3. FULL PERSISTENT TRADING ACCOUNT, ORDER TICKET (BUY/SELL/SHORT + SL + TP1/TP2 + LONG TARGET) & JOURNAL!
+    tm_acc = load_tm_account()
+    today_obj = date.today()
+
+    # Sync scan/direct picks into persistent tm_acc
+    if "tm_scan_df" in st.session_state:
+        st.markdown(f"<div class='sec-hdr'>📡 ΣΑΡΩΣΗ ΑΓΟΡΑΣ ΣΤΙΣ {st.session_state.get('tm_scan_date', '')} (ΧΩΡΙΣ LOOK-AHEAD)</div>", unsafe_allow_html=True)
+        st.dataframe(st.session_state["tm_scan_df"], use_container_width=True, hide_index=True, key="tm_scan_table")
+        ts1, ts2 = st.columns([2, 1])
+        with ts1:
+            pick_tm = st.selectbox("Διάλεξε μετοχή από τη σάρωση εποχής:", st.session_state["tm_scan_df"]["Ticker"].tolist(), key="pick_tm_sel")
+        with ts2:
+            st.write("")
+            if st.button("⏳ ΞΕΚΙΝΑ ΠΡΟΣΟΜΟΙΩΣΗ", use_container_width=True, key="start_tm_from_scan"):
+                tm_acc["active_ticker"] = pick_tm
+                tm_acc["entry_date"] = st.session_state["tm_scan_date"]
+                tm_acc["cur_date"] = st.session_state["tm_scan_date"]
+                tm_acc["entry_price"] = None
+                tm_acc["history_log"] = []
+                save_tm_account(tm_acc)
+                st.rerun()
+
+    if btn_tm_go and tm_direct_tk:
+        as_of_s = tm_start_date.strftime("%Y-%m-%d")
+        tm_acc["active_ticker"] = tm_direct_tk
+        tm_acc["entry_date"] = as_of_s
+        tm_acc["cur_date"] = as_of_s
+        tm_acc["entry_price"] = None
+        tm_acc["history_log"] = []
+        save_tm_account(tm_acc)
+        st.rerun()
+
+    t_tk = tm_acc.get("active_ticker") or "RKLB"
+    t_cur = tm_acc.get("cur_date") or tm_start_date.strftime("%Y-%m-%d")
+    t_ent_dt = tm_acc.get("entry_date") or t_cur
+    cur_dt_obj = datetime.strptime(t_cur, "%Y-%m-%d").date()
+    at_today = cur_dt_obj >= today_obj
+
+    # Quick-switch bar inside Time Machine so you can change ticker anytime without getting stuck!
+    qs1, qs2, qs3 = st.columns([1.8, 1.2, 2.0])
+    with qs1:
+        qs_tk_in = st.text_input("🎯 Ενεργή Μετοχή Backtest (γράψε νέο Ticker):", value=t_tk, key="tm_live_switch_tk").upper().strip()
+    with qs2:
+        st.write("")
+        if st.button("⚡ ΦΟΡΤΩΣΕ ΝΕΑ ΜΕΤΟΧΗ", type="primary", use_container_width=True, key="tm_quick_load_btn"):
+            if qs_tk_in:
+                s_dt_str = tm_start_date.strftime("%Y-%m-%d")
+                tm_acc["active_ticker"] = qs_tk_in
+                tm_acc["entry_date"] = s_dt_str
+                tm_acc["cur_date"] = s_dt_str
+                tm_acc["entry_price"] = None
+                tm_acc["history_log"] = []
+                save_tm_account(tm_acc)
+                st.rerun()
+    with qs3:
+        st.write("")
+        deep_filing_on_step = st.checkbox("📄 Κατέβασε & κείμενο 10-K/6-K σε κάθε βήμα (πιο αργό αλλά πιο βαθύ)", value=False, key="tm_deep_filings_chk")
+
+    t_tk = tm_acc.get("active_ticker") or "RKLB"
+    t_cur = tm_acc.get("cur_date") or tm_start_date.strftime("%Y-%m-%d")
+    t_ent_dt = tm_acc.get("entry_date") or t_cur
+    cur_dt_obj = datetime.strptime(t_cur, "%Y-%m-%d").date()
+    at_today = cur_dt_obj >= today_obj
+
+    # Pre-fetch snapshot as of t_cur so order ticket & profit targets know exact price & ATR!
+    mkt_tm = fetch_market_snapshot(t_tk, as_of_date=t_cur)
+    sec_tm = fetch_sec_company_data(t_tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=t_cur)
+    ev_tm = score_company(mkt_tm, sec_tm, ism_mfg, ism_srv) if mkt_tm.get("ok") else None
+
+    # Calculate open positions unrealized PnL & equity
+    unrl_pnl = 0.0
+    pos_mkt_val = 0.0
+    for op in (tm_acc.get("open_positions") or []):
+        m_p = fetch_market_snapshot(op["ticker"], as_of_date=t_cur)
+        if m_p.get("ok"):
+            p_pnl, _ = compute_pos_unrealized_pnl(op, m_p["price"])
+            unrl_pnl += p_pnl
+            if op["side"] == "LONG":
+                pos_mkt_val += float(op["shares"]) * m_p["price"]
+            else:
+                pos_mkt_val += float(op.get("margin_used") or 0.0) + p_pnl
+
+    equity_now = tm_acc["cash_balance"] + pos_mkt_val
+    total_acc_ret_pct = (equity_now / max(1.0, tm_acc["starting_balance"]) - 1.0) * 100.0
+
+    st.divider()
+    # ACCOUNT BAR + STARTING BALANCE SELECTOR + DELETE/RESET BUTTON
+    st.markdown("<div class='sec-hdr'>💼 ΛΟΓΑΡΙΑΣΜΟΣ TIME MACHINE (ΑΠΟΘΗΚΕΥΕΤΑΙ ΜΟΝΙΜΑ ΑΚΟΜΑ ΚΑΙ ΑΝ ΚΛΕΙΣΕΙ!)</div>", unsafe_allow_html=True)
+    ac1, ac2, ac3, ac4, ac5 = st.columns([1.4, 1.4, 1.4, 1.4, 1.3])
+    ac1.metric("ΚΕΦΑΛΑΙΟ (EQUITY)", fmt_big_usd(equity_now), f"{total_acc_ret_pct:+.1f}% vs Αρχικό")
+    ac2.metric("ΔΙΑΘΕΣΙΜΑ ΜΕΤΡΗΤΑ", fmt_big_usd(tm_acc["cash_balance"]))
+    ac3.metric("REALIZED P&L", f"{'+' if tm_acc['realized_pnl'] >= 0 else ''}{fmt_big_usd(tm_acc['realized_pnl'])}")
+    ac4.metric("UNREALIZED P&L", f"{'+' if unrl_pnl >= 0 else ''}{fmt_big_usd(unrl_pnl)}")
+    ac5.metric("ΚΛΕΙΣΤΑ TRADES", f"{len(tm_acc.get('closed_trades') or [])} / 30+")
+
+    with st.expander("⚙️ Ρύθμιση Ποσού Λογαριασμού ή 🗑️ DELETE (Διαγραφή Όλου του Λογαριασμού & Journal)"):
+        rc1, rc2, rc3 = st.columns([1.5, 1.2, 1.3])
+        with rc1:
+            new_start_bal = st.number_input("Ποσό Λογαριασμού ($):", min_value=500.0, max_value=10_000_000.0, value=float(tm_acc["starting_balance"]), step=1000.0, key="tm_bal_input")
+        with rc2:
+            st.write("")
+            if st.button("💾 ΕΦΑΡΜΟΓΗ ΠΟΣΟΥ", use_container_width=True, key="tm_apply_bal"):
+                diff = new_start_bal - tm_acc["starting_balance"]
+                tm_acc["starting_balance"] = float(new_start_bal)
+                tm_acc["cash_balance"] = round(max(0.0, tm_acc["cash_balance"] + diff), 2)
+                save_tm_account(tm_acc)
+                st.success(f"Ο λογαριασμός ορίστηκε στα ${new_start_bal:,.0f}!")
+                st.rerun()
+        with rc3:
+            st.write("")
+            if st.button("🗑️ DELETE ΛΟΓΑΡΙΑΣΜΟ & JOURNAL", type="secondary", use_container_width=True, key="tm_delete_acc"):
+                fresh = default_tm_state(starting_balance=new_start_bal, start_date=tm_start_date.strftime("%Y-%m-%d"), ticker=t_tk)
+                st.session_state["tm_acc"] = fresh
+                if os.path.exists(TM_JOURNAL_FILE):
+                    try:
+                        os.remove(TM_JOURNAL_FILE)
+                    except Exception:
+                        pass
+                save_tm_account(fresh)
+                st.toast("🗑️ Ο λογαριασμός & το Journal διαγράφηκαν!")
+                st.rerun()
+
+    # TIME NAVIGATION BAR (+30 DAYS)
+    nav1, nav2, nav3, nav4 = st.columns([1.8, 1.6, 1.2, 1.1])
+    with nav1:
+        st.markdown(f"### ⏳ {t_tk} | Ημερομηνία: `{t_cur}`" + (f" (${mkt_tm['price']:.2f})" if mkt_tm.get("ok") else ""))
+    with nav2:
+        if not at_today:
+            if st.button("⏭️ ΕΠΟΜΕΝΕΣ 30 ΜΕΡΕΣ (+30d)", type="primary", use_container_width=True, key="tm_next_mo"):
+                nxt = min(today_obj, cur_dt_obj + timedelta(days=30)).strftime("%Y-%m-%d")
+                tm_acc = advance_tm_30_days(tm_acc, nxt)
+                save_tm_account(tm_acc)
+                st.rerun()
+        else:
+            st.success("✅ ΕΦΤΑΣΕΣ ΣΤΟ ΣΗΜΕΡΑ!")
+    with nav3:
+        if not at_today:
+            if st.button("⏩ ΣΤΟ ΣΗΜΕΡΑ", use_container_width=True, key="tm_jump_today"):
+                tm_acc = advance_tm_30_days(tm_acc, today_obj.strftime("%Y-%m-%d"))
+                save_tm_account(tm_acc)
+                st.rerun()
+    with nav4:
+        if st.button("🔄 ΕΠΑΝΑΦΟΡΑ ΤΑΞΙΔΙΟΥ", use_container_width=True, key="tm_reset"):
+            tm_acc["cur_date"] = t_ent_dt
+            tm_acc["history_log"] = []
+            save_tm_account(tm_acc)
+            st.rerun()
+
+    # ORDER TICKET: BUY NOW / SHORT NOW + SHARES + STOP + SUGGESTED & CUSTOM PROFITS (SHORT, TP1/TP2 & LONG-TERM!)
+    inp_sl, inp_tp1, inp_tp2, inp_long_tp = None, None, None, None
+    if mkt_tm.get("ok"):
+        px_now = float(mkt_tm["price"])
+        atr_now = float(mkt_tm.get("atr14") or px_now * 0.05)
+
+        # Suggested SL & Profits (Short-term TP1/TP2 + Long-Term Multi-Month Target!)
+        sug_sl_long = round(max(0.01, min(mkt_tm["support_lvl"], px_now - 1.5 * atr_now)), 2)
+        risk_l = max(0.05, px_now - sug_sl_long)
+        sug_tp1_long = round(px_now + 2.0 * risk_l, 2)
+        sug_tp2_long = round(px_now + 3.5 * risk_l, 2)
+        sug_long_tp = round(max(mkt_tm["high_9m"] * 1.15, px_now * 1.45), 2)
+
+        sug_sl_short = round(px_now + 1.5 * atr_now, 2)
+        risk_s = max(0.05, sug_sl_short - px_now)
+        sug_tp1_short = round(max(0.25, px_now - 2.0 * risk_s), 2)
+        sug_tp2_short = round(max(0.20, px_now - 3.5 * risk_s), 2)
+        sug_long_short = round(max(0.15, px_now * 0.65), 2)
+
+        st.markdown(f"""
+        <div class="journal-box">
+            <b>⚡ ΕΝΤΟΛΗ ΣΥΝΑΛΑΓΗΣ ({t_tk} @ ${px_now:.2f} στις {t_cur}) — ΠΡΟΤΑΣΕΙΣ ΠΡΟΦΙΤ INSPECTOR:</b><br>
+            • <b>Αν πας LONG (Αγορά):</b> Προτεινόμενο Stop <code>${sug_sl_long:.2f}</code> |
+              Πρόφιτ 1 (Βραχυχρόνιο 1:2): <code>${sug_tp1_long:.2f}</code> (+{(sug_tp1_long/px_now-1)*100:.1f}%) |
+              Πρόφιτ 2 (Μεσοπρόθεσμο 1:3.5): <code>${sug_tp2_long:.2f}</code> (+{(sug_tp2_long/px_now-1)*100:.1f}%) |
+              <b>🏆 Μακροχρόνιο Πρόφιτ:</b> <code>${sug_long_tp:.2f}</code> (+{(sug_long_tp/px_now-1)*100:.1f}%)<br>
+            • <b>Αν πας SHORT (Margin):</b> Προτεινόμενο Stop <code>${sug_sl_short:.2f}</code> |
+              Πρόφιτ 1: <code>${sug_tp1_short:.2f}</code> | Πρόφιτ 2: <code>${sug_tp2_short:.2f}</code> |
+              <b>🏆 Μακροχρόνιο Short Πρόφιτ:</b> <code>${sug_long_short:.2f}</code>
+        </div>
+        """, unsafe_allow_html=True)
+
+        ot1, ot2, ot3, ot4, ot5 = st.columns([1.2, 1.2, 1.2, 1.2, 1.3])
+        with ot1:
+            side_choice = st.selectbox("Κατεύθυνση", ["LONG (Αγορά)", "SHORT (Margin)"], key="tm_side_sel")
+        with ot2:
+            def_sh = max(1, int((tm_acc["cash_balance"] * 0.20) // max(0.01, px_now)))
+            sh_input = st.number_input("Μετοχές (Shares):", min_value=0.01, value=float(max(1, def_sh)), step=1.0, key="tm_sh_input")
+        with ot3:
+            def_sl = sug_sl_long if side_choice.startswith("LONG") else sug_sl_short
+            inp_sl = st.number_input("🛑 Stop-Loss ($):", min_value=0.01, value=float(def_sl), step=0.05, key="tm_sl_input")
+        with ot4:
+            def_tp1 = sug_tp1_long if side_choice.startswith("LONG") else sug_tp1_short
+            def_tp2 = sug_tp2_long if side_choice.startswith("LONG") else sug_tp2_short
+            inp_tp1 = st.number_input("🎯 Πρόφιτ 1 ($):", min_value=0.01, value=float(def_tp1), step=0.05, key="tm_tp1_input")
+            inp_tp2 = st.number_input("🎯 Πρόφιτ 2 ($):", min_value=0.01, value=float(def_tp2), step=0.05, key="tm_tp2_input")
+        with ot5:
+            def_ltp = sug_long_tp if side_choice.startswith("LONG") else sug_long_short
+            inp_long_tp = st.number_input("🏆 Μακροχρόνιο Πρόφιτ ($):", min_value=0.01, value=float(def_ltp), step=0.10, key="tm_ltp_input")
+            st.write("")
+            btn_lbl = "🟢 ΑΓΟΡΑ ΤΩΡΑ (LONG)" if side_choice.startswith("LONG") else "🔴 ΣΟΡΤ ΤΩΡΑ (SHORT)"
+            if st.button(btn_lbl, type="primary", use_container_width=True, key="tm_exec_order_btn"):
+                notional = float(sh_input) * px_now
+                req_cash = notional if side_choice.startswith("LONG") else (notional * 0.50)  # 2x margin collateral on short
+                if req_cash > tm_acc["cash_balance"] + 1e-6:
+                    st.error(f"Δεν φτάνουν τα διαθέσιμα μετρητά ({fmt_big_usd(tm_acc['cash_balance'])}) για εντολή {fmt_big_usd(req_cash)}!")
+                else:
+                    tm_acc["cash_balance"] = round(tm_acc["cash_balance"] - req_cash, 2)
+                    tm_acc["open_positions"].append({
+                        "id": f"{t_tk}_{t_cur}_{len(tm_acc['open_positions'])+1}_{int(time.time())%1000}",
+                        "ticker": t_tk,
+                        "side": "LONG" if side_choice.startswith("LONG") else "SHORT",
+                        "shares": float(sh_input),
+                        "entry_price": round(px_now, 2),
+                        "stop_loss": round(float(inp_sl), 2),
+                        "tp1": round(float(inp_tp1), 2),
+                        "tp2": round(float(inp_tp2), 2),
+                        "long_tp": round(float(inp_long_tp), 2),
+                        "opened_date": t_cur,
+                        "margin_used": round(req_cash, 2) if side_choice.startswith("SHORT") else 0.0,
+                    })
+                    if tm_acc.get("entry_price") is None:
+                        tm_acc["entry_price"] = round(px_now, 2)
+                    save_tm_account(tm_acc)
+                    st.toast(f"✅ Άνοιξε {side_choice} {sh_input:g} {t_tk} @ ${px_now:.2f}!")
+                    st.rerun()
+
+    # OPEN POSITIONS PANEL (CLOSE NOW OR KEEP FOR NEXT 30 DAYS!)
+    open_pos = tm_acc.get("open_positions") or []
+    if open_pos:
+        st.markdown("<div class='sec-hdr'>📂 ΑΝΟΙΚΤΕΣ ΕΝΤΟΛΕΣ (ΚΛΕΙΣΕ ΤΩΡΑ Ή ΑΣ' ΤΙΣ ΓΙΑ ΤΙΣ ΕΠΟΜΕΝΕΣ 30 ΜΕΡΕΣ)</div>", unsafe_allow_html=True)
+        for p in list(open_pos):
+            m_p = fetch_market_snapshot(p["ticker"], as_of_date=t_cur)
+            px_p = m_p["price"] if m_p.get("ok") else p["entry_price"]
+            pnl_p, pct_p = compute_pos_unrealized_pnl(p, px_p)
+            pnl_col = "#00FF9C" if pnl_p >= 0 else "#FF3355"
+            pc1, pc2 = st.columns([3.8, 1.2])
+            with pc1:
+                st.markdown(f"""
+                <div class="intel-box mono" style="font-size:0.84rem;">
+                    <b>{p['side']} {p['shares']:g} {p['ticker']}</b> (Άνοιξε {p['opened_date']} @ <b>${p['entry_price']:.2f}</b> | Τώρα: <b>${px_p:.2f}</b>)
+                    &nbsp;|&nbsp; P&L: <span style="color:{pnl_col}; font-weight:700;">{pnl_p:+,.2f}$ ({pct_p:+.1f}%)</span><br>
+                    <span style="color:#94A3B8; font-size:0.78rem;">🛑 SL: ${p.get('stop_loss', 0):.2f} | 🎯 TP1: ${p.get('tp1', 0):.2f} | 🎯 TP2: ${p.get('tp2', 0):.2f} | 🏆 Μακροχρόνιο: ${p.get('long_tp', 0):.2f}</span>
+                </div>
+                """, unsafe_allow_html=True)
+            with pc2:
+                st.write("")
+                if st.button(f"🔒 ΚΛΕΙΣΙΜΟ {p['ticker']}", key=f"close_pos_{p['id']}", use_container_width=True):
+                    tm_acc = close_tm_position(tm_acc, p["id"], px_p, t_cur, "Χειροκίνητο κλείσιμο από χρήστη")
+                    save_tm_account(tm_acc)
+                    st.toast(f"🔒 Έκλεισε {p['ticker']} ({pnl_p:+.2f}$)")
+                    st.rerun()
+
+    # Render full Inspector as of t_cur WITH Stop & Profit lines plotted on Chart!
+    res_tm = render_full_inspection(
+        t_tk, ism_mfg, ism_srv, gemini_key, lang_mode,
+        key_prefix="tm", as_of_date=t_cur,
+        entry_price=tm_acc.get("entry_price"),
+        custom_sl=inp_sl, custom_tp1=inp_tp1, custom_tp2=inp_tp2, custom_long_tp=inp_long_tp
+    )
+
+    if res_tm:
+        cur_px = res_tm["mkt"]["price"]
+        cur_ev = res_tm["ev"]
+        if tm_acc.get("entry_price") is None:
+            tm_acc["entry_price"] = round(cur_px, 2)
+        ent_px = tm_acc["entry_price"]
+        tot_ret = (cur_px / ent_px - 1.0) * 100.0 if ent_px > 0 else 0.0
+
+        hlog = tm_acc.get("history_log") or []
+        if not any(x["Ημερομηνία"] == t_cur and x.get("Ticker") == t_tk for x in hlog):
+            prev_same = [x for x in hlog if x.get("Ticker") == t_tk]
+            prev_px = prev_same[-1]["Τιμή ($)"] if prev_same else cur_px
+            mo_ret = (cur_px / prev_px - 1.0) * 100.0 if prev_px > 0 else 0.0
+            top_ev = res_tm["mkt"]["news"][0]["title"][:65] if res_tm["mkt"].get("news") else (
+                f"SEC {res_tm['sec']['latest_10q']['form']} ({res_tm['sec']['latest_10q']['date']})" if (res_tm["sec"].get("found") and res_tm["sec"].get("latest_10q")) else "Τεχνική κίνηση"
+            )
+            hlog.append({
+                "Ticker": t_tk,
+                "Ημερομηνία": t_cur,
+                "Τιμή ($)": round(cur_px, 2),
+                "Μηνιαία %": f"{mo_ret:+.1f}%",
+                "Συνολική %": f"{tot_ret:+.1f}%",
+                "Score": cur_ev["score"],
+                "Ετυμηγορία": cur_ev["action_grade"],
+                "Τι Έγινε / Καταλύτης": top_ev,
+            })
+            tm_acc["history_log"] = hlog
+            save_tm_account(tm_acc)
+
+        ret_color = "#00FF9C" if tot_ret >= 0 else "#FF3355"
+        st.markdown(f"""
+        <div class="timemachine-banner">
+            <b>📈 ΕΞΕΛΙΞΗ ΤΙΜΗΣ ({t_tk}):</b>
+            Αρχική Τιμή ({t_ent_dt}): <b>${ent_px:.2f}</b> &nbsp;→&nbsp; Τιμή ({t_cur}): <b>${cur_px:.2f}</b>
+            &nbsp;|&nbsp; ΜΕΤΑΒΟΛΗ: <span style="color:{ret_color}; font-size:1.15rem; font-weight:700;">{tot_ret:+.1f}%</span>
+        </div>
+        """, unsafe_allow_html=True)
+
+        if len(hlog) >= 1:
+            st.markdown("<div class='sec-hdr'>📜 ΗΜΕΡΟΛΟΓΙΟ ΧΡΟΝΟΜΗΧΑΝΗΣ (ΜΗΝΑ-ΜΗΝΑ % ΑΝΟΔΟΥ/ΚΑΘΟΔΟΥ)</div>", unsafe_allow_html=True)
+            st.dataframe(pd.DataFrame(hlog), use_container_width=True, hide_index=True, key=f"tm_log_df_{t_tk}_{t_cur}")
+
+    # CLOSED TRADES JOURNAL + EXPECTANCY AFTER 30 TRADES!
+    closed_list = tm_acc.get("closed_trades") or []
+    if closed_list:
+        st.markdown("<div class='sec-hdr'>📓 JOURNAL ΚΛΕΙΣΤΩΝ TRADES (ΑΠΟΘΗΚΕΥΜΕΝΟ)</div>", unsafe_allow_html=True)
+        st.dataframe(pd.DataFrame(closed_list), use_container_width=True, hide_index=True, key="tm_closed_df")
+
+        exp_st = compute_expectancy_stats(closed_list)
+        if exp_st["count"] >= 30:
+            exp_col = "#00FF9C" if exp_st["expectancy_usd"] >= 0 else "#FF3355"
+            st.markdown(f"""
+            <div class="expectancy-box">
+                <div style="font-size:1.05rem; font-weight:700; color:#00FF9C;">📊 EXPECTANCY REPORT ({exp_st['count']} ΚΛΕΙΣΤΑ TRADES — ΕΝΕΡΓΟ!)</div>
+                <div style="margin-top:6px;">
+                    • <b>Mathematical Expectancy ανά Trade:</b> <span style="color:{exp_col}; font-size:1.2rem; font-weight:700;">{exp_st['expectancy_usd']:+,.2f}$</span><br>
+                    • <b>Win Rate:</b> <code>{exp_st['win_rate_pct']:.1f}%</code> ({exp_st['wins']}W / {exp_st['losses']}L) &nbsp;|&nbsp;
+                      <b>Avg Win:</b> <code>+${exp_st['avg_win']:,.2f}</code> &nbsp;|&nbsp;
+                      <b>Avg Loss:</b> <code>-${exp_st['avg_loss']:,.2f}</code><br>
+                    • <b>Payoff Ratio (R:R):</b> <code>{exp_st['payoff_ratio']:.2f}</code> &nbsp;|&nbsp;
+                      <b>Profit Factor:</b> <code>{exp_st['profit_factor']:.2f}</code> &nbsp;|&nbsp;
+                      <b>Συνολικό Realized P&L:</b> <code>{exp_st['total_pnl']:+,.2f}$</code>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            st.info(f"📊 **Expectancy Meter:** Έχεις κλείσει **{exp_st['count']} / 30** trades. Μόλις συμπληρώσεις **30 κλειστά trades** στο Journal, θα σου βγάλει πλήρες **Expectancy ($ ανά trade, Win Rate, Payoff Ratio & Profit Factor)**!")
