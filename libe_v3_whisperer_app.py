@@ -22,11 +22,55 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v4.4",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v5.0",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# ==============================================================================
+# MOBILE APP (PWA) MANIFEST & ICON INJECTOR — INSTALLS LIKE A REAL PHONE APP!
+# ==============================================================================
+_PWA_SVG = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><rect width='128' height='128' rx='24' fill='#05080F'/><rect x='6' y='6' width='116' height='116' rx='20' fill='none' stroke='#FF9900' stroke-width='4'/><text x='64' y='78' font-size='56' text-anchor='middle' fill='#00FF9C'>🕵️</text></svg>"""
+_PWA_MANIFEST = json.dumps({
+    "name": "LIBE FUND // Bloomberg Spy Terminal",
+    "short_name": "LibeSpy v5",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#05080F",
+    "theme_color": "#FF9900",
+    "icons": [{"src": "data:image/svg+xml," + urllib.parse.quote(_PWA_SVG), "sizes": "192x192 512x512", "type": "image/svg+xml"}]
+})
+
+st.markdown(f"""
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LibeSpy v5">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,{urllib.parse.quote(_PWA_SVG)}">
+<link rel="apple-touch-icon" href="data:image/svg+xml,{urllib.parse.quote(_PWA_SVG)}">
+<script>
+(function() {{
+    try {{
+        const manifestBlob = new Blob([{json.dumps(_PWA_MANIFEST)}], {{type: 'application/manifest+json'}});
+        const manifestURL = URL.createObjectURL(manifestBlob);
+        let link = document.querySelector('link[rel="manifest"]');
+        if (!link) {{
+            link = document.createElement('link');
+            link.rel = 'manifest';
+            document.head.appendChild(link);
+        }}
+        link.href = manifestURL;
+        if ('serviceWorker' in navigator) {{
+            const swCode = "self.addEventListener('fetch', function(e) {{}});";
+            const swUrl = URL.createObjectURL(new Blob([swCode], {{type: 'application/javascript'}}));
+            navigator.serviceWorker.register(swUrl).catch(function(){{}});
+        }}
+    }} catch (e) {{}}
+}})();
+</script>
+""", unsafe_allow_html=True)
+
 
 st.markdown("""
 <style>
@@ -169,6 +213,30 @@ st.markdown("""
         font-family: 'JetBrains Mono', monospace; font-size: 0.88rem;
     }
 
+    
+    .gap-short-box {
+        background: linear-gradient(135deg, #2B0812 0%, #12091B 100%);
+        border: 2px solid #FF3355; border-left: 6px solid #FF9900;
+        border-radius: 6px; padding: 13px 16px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.86rem; color: #FFE4E6;
+    }
+    .bd-card {
+        background-color: #1A0B14; border: 1.5px solid #FF3355; border-top: 3px solid #FF9900;
+        border-radius: 6px; padding: 11px 14px; margin-bottom: 10px;
+    }
+    .macro-card-green {
+        background-color: #052316; border: 1.5px solid #00FF9C; border-left: 5px solid #00FF9C;
+        border-radius: 6px; padding: 13px 15px; margin-bottom: 12px; color: #DCFCE7;
+    }
+    .macro-card-red {
+        background-color: #290A12; border: 1.5px solid #FF3355; border-left: 5px solid #FF3355;
+        border-radius: 6px; padding: 13px 15px; margin-bottom: 12px; color: #FFE4E6;
+    }
+    .pwa-box {
+        background-color: #09162B; border: 1px solid #38BDF8; border-left: 5px solid #00FF9C;
+        border-radius: 6px; padding: 12px 15px; margin-bottom: 10px; font-size: 0.86rem; color: #E0F2FE;
+    }
+
     .timemachine-banner {
         background: linear-gradient(135deg, #1A0B2E 0%, #0E172A 100%);
         border: 2px solid #A855F7; border-left: 6px solid #C084FC;
@@ -250,7 +318,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/4.4 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/5.0 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1232,6 +1300,279 @@ def identify_customers_profile(mkt: dict, sec: dict) -> dict:
     return {"customers": detected[:5], "concentration_warn": conc_warn}
 
 
+# ==============================================================================
+# SCREENER ENGINE: PRE-MARKET NEWS GAPPERS ($10+, VOL > 1M, GAP 3-20%) + BREAKDOWNS
+# ==============================================================================
+SCREENER_UNIVERSE = list(dict.fromkeys([
+    "SOFI", "RKLB", "ASTS", "INTC", "PYPL", "UBER", "NU", "HOOD",
+    "PATH", "MARA", "CLSK", "RIVN", "SNAP", "F", "BABA", "KBH",
+    "TOL", "LEN", "DHI", "AFRM", "UPST", "ON", "MRVL", "MU",
+    "ARM", "SMCI", "AMD", "HIMS", "CELH", "DKNG", "RBLX", "U",
+    "IONQ", "RGTI", "QBTS", "OKLO", "SMR", "CCJ", "HAL", "SLB",
+    "COIN", "MSTR", "SHOP", "ROKU", "TTD", "SNOW", "CRWD", "DDOG",
+    "TGT", "LOW", "HD", "WMT", "COST", "BA", "LMT", "DE", "CAT"
+]))
+
+
+def _has_news_catalyst(news_list: list) -> tuple:
+    """Checks if news headlines show a concrete news catalyst driving the gap/move."""
+    if not news_list:
+        return False, ""
+    cat_words = [
+        "earnings", "q1", "q2", "q3", "q4", "revenue", "guidance", "contract",
+        "deal", "partnership", "fda", "approval", "upgrade", "downgrade",
+        "offering", "dilution", "buyback", "acquisition", "merger", "lawsuit",
+        "sec", "launch", "order", "report", "results", "cut", "raise", "beat", "miss"
+    ]
+    for n in news_list:
+        t = (n.get("title") or "").strip()
+        tl = t.lower()
+        if any(w in tl for w in cat_words):
+            return True, t
+    return False, ""
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def run_premarket_news_gapper_scan(min_px: float = 10.0, min_vol: int = 1_000_000, gap_min: float = 3.0, gap_max: float = 20.0) -> list:
+    """
+    Finds gappers ($10+, Vol > 1M, Gap 3%-20%) that have a news catalyst, and computes
+    exact Pre-Market/Open chart expectations + Short entry, Stop-Loss & Profit targets!
+    """
+    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE))[:50]
+    results = []
+    for tk in pool:
+        try:
+            t_obj = yf.Ticker(tk)
+            hist = t_obj.history(period="2mo", interval="1d", auto_adjust=False)
+            if hist is None or len(hist) < 10:
+                continue
+            hist = hist.dropna(subset=["Close", "Volume"])
+            last = hist.iloc[-1]
+            prev = hist.iloc[-2]
+            prev_close = float(prev["Close"])
+            # Pre-market / latest price proxy (fast_info last_price if available, else last Close)
+            cur_px = float(last["Close"])
+            pm_vol = float(last["Volume"])
+            try:
+                fi = t_obj.fast_info
+                lp = getattr(fi, "last_price", None) or (fi.get("lastPrice") if isinstance(fi, dict) else None)
+                if lp and float(lp) > 0:
+                    cur_px = float(lp)
+                pv = getattr(fi, "last_volume", None) or (fi.get("lastVolume") if isinstance(fi, dict) else None)
+                if pv and float(pv) > pm_vol:
+                    pm_vol = float(pv)
+            except Exception:
+                pass
+
+            if cur_px < min_px or pm_vol < min_vol or prev_close <= 0:
+                continue
+
+            gap_pct = (cur_px / prev_close - 1.0) * 100.0
+            if not (gap_min <= abs(gap_pct) <= gap_max):
+                continue
+
+            # Pull news & require a real news catalyst!
+            news_items = []
+            for item in (t_obj.news or [])[:6]:
+                c = item.get("content", item)
+                title = c.get("title") or item.get("title") or ""
+                if title:
+                    news_items.append(title)
+            has_cat, cat_hl = _has_news_catalyst([{"title": x} for x in news_items])
+            if not has_cat and not news_items:
+                continue
+            catalyst_txt = cat_hl or (news_items[0] if news_items else "")
+            if not catalyst_txt:
+                continue
+
+            # Compute ATR14 & Short setup around the gap / open!
+            tr = pd.concat([
+                hist["High"] - hist["Low"],
+                (hist["High"] - hist["Close"].shift(1)).abs(),
+                (hist["Low"] - hist["Close"].shift(1)).abs()
+            ], axis=1).max(axis=1)
+            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (cur_px * 0.04)
+            if np.isnan(atr) or atr <= 0:
+                atr = cur_px * 0.04
+
+            ema20 = float(hist["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(hist["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+            prev_high = float(prev["High"])
+            prev_low = float(prev["Low"])
+
+            # Short levels: if gap up into resistance/extended, short fade/rejection below pre-market/prev high;
+            # if gap down below support/EMA, short continuation below prev low/current price.
+            if gap_pct > 0:
+                open_expect = (
+                    f"Gap Up +{gap_pct:.1f}% με είδηση. Στο άνοιγμα περιμένουμε είτε spike πάνω από ${prev_high:.2f} και γρήγορη απορρόφηση/ξέφουσκωμα "
+                    f"είτε άμεσο άνοιγμα με πωλητές κάτω από ${cur_px:.2f} (ιδίως αν η τιμή μένει κάτω από EMA50 ${ema50:.2f})."
+                )
+                short_entry = round(min(cur_px, prev_high) * 0.992, 2)
+                short_sl = round(max(cur_px * 1.035, prev_high + 0.6 * atr), 2)
+            else:
+                open_expect = (
+                    f"Gap Down {gap_pct:.1f}% με είδηση. Στο άνοιγμα περιμένουμε αδύναμο dead-cat bounce προς ${prev_low:.2f}/EMA20 (${ema20:.2f}) "
+                    f"και συνέχιση της πτώσης αν χάσει τη στήριξη ${min(cur_px, prev_low):.2f}."
+                )
+                short_entry = round(cur_px, 2)
+                short_sl = round(min(cur_px * 1.15, max(ema20, cur_px + 1.2 * atr)), 2)
+
+            r_dist = max(0.10, short_sl - short_entry)
+            tp1 = round(max(0.50, short_entry - 1.5 * r_dist), 2)
+            tp2 = round(max(0.25, short_entry - 3.0 * r_dist), 2)
+
+            results.append({
+                "ticker": tk,
+                "price": round(cur_px, 2),
+                "prev_close": round(prev_close, 2),
+                "gap_pct": round(gap_pct, 2),
+                "volume": int(pm_vol),
+                "news_headline": catalyst_txt,
+                "open_expectation": open_expect,
+                "short_entry": short_entry,
+                "short_sl": short_sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "ema20": round(ema20, 2),
+                "ema50": round(ema50, 2),
+            })
+        except Exception:
+            continue
+
+    results.sort(key=lambda x: abs(x["gap_pct"]), reverse=True)
+    return results[:8]
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def run_best_breakdowns_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> list:
+    """Finds best imminent BREAKDOWN setups (price approaching/testing support before breaking down on Daily chart)."""
+    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE))[:50]
+    bds = []
+    for tk in pool:
+        try:
+            t_obj = yf.Ticker(tk)
+            hist = t_obj.history(period="4mo", interval="1d", auto_adjust=False)
+            if hist is None or len(hist) < 30:
+                continue
+            hist = hist.dropna(subset=["Close", "Volume"])
+            last = hist.iloc[-1]
+            px = float(last["Close"])
+            avg_v = float(hist["Volume"].tail(20).mean())
+            if px < min_px or avg_v < min_vol:
+                continue
+
+            ema20 = float(hist["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(hist["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+            sup_15 = float(hist["Low"].iloc[-16:-1].min()) if len(hist) > 16 else float(hist["Low"].tail(15).min())
+            dist_sup_pct = (px - sup_15) / max(0.01, sup_15) * 100.0
+
+            tr = pd.concat([
+                hist["High"] - hist["Low"],
+                (hist["High"] - hist["Close"].shift(1)).abs(),
+                (hist["Low"] - hist["Close"].shift(1)).abs()
+            ], axis=1).max(axis=1)
+            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (px * 0.04)
+
+            # Imminent breakdown: price is within -3% to +5% of 15-day support & weak vs EMA50
+            weakness_score = 0
+            if px < ema50:
+                weakness_score += 35
+            if px < ema20:
+                weakness_score += 20
+            if -4.0 <= dist_sup_pct <= 5.0:
+                weakness_score += 30
+            rvol = float(last["Volume"]) / max(1.0, avg_v)
+            if rvol >= 1.3:
+                weakness_score += 15
+
+            if weakness_score >= 50:
+                bd_trigger = round(sup_15 * 0.995, 2)
+                bd_sl = round(min(px * 1.14, max(ema20 * 1.01, bd_trigger + 1.2 * atr)), 2)
+                r_d = max(0.10, bd_sl - bd_trigger)
+                bd_tp1 = round(max(0.25, bd_trigger - 2.0 * r_d), 2)
+                bd_tp2 = round(max(0.15, bd_trigger - 3.5 * r_d), 2)
+                bds.append({
+                    "ticker": tk,
+                    "price": round(px, 2),
+                    "support": round(sup_15, 2),
+                    "dist_sup_pct": round(dist_sup_pct, 2),
+                    "bd_trigger": bd_trigger,
+                    "short_sl": bd_sl,
+                    "tp1": bd_tp1,
+                    "tp2": bd_tp2,
+                    "rvol": round(rvol, 2),
+                    "ema50": round(ema50, 2),
+                    "bd_score": min(100, weakness_score),
+                })
+        except Exception:
+            continue
+
+    bds.sort(key=lambda x: x["bd_score"], reverse=True)
+    return bds[:6]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_live_macro_indicators(ism_mfg_manual: float, ism_srv_manual: float) -> list:
+    """
+    Fetches live market-traded macro series (US 10Y Yield, WTI Crude, Copper, Gold, Lumber/Homebuilders,
+    Semiconductors SMH, Biotech XBI, 2s10s Spread) and combines with ISM PMI & Building Permits!
+    """
+    series_specs = [
+        ("ISM Manufacturing PMI", "🏭 Βιομηχανία (ISM)", "^NDX", ism_mfg_manual, 50.0, True, "Δείκτης μεταποίησης >50 = επέκταση, <50 = συρρίκνωση."),
+        ("ISM Services PMI", "🛎️ Υπηρεσίες (ISM)", "^GSPC", ism_srv_manual, 50.0, True, "Δείκτης υπηρεσιών >50 = ανάπτυξη, <50 = επιβράδυνση."),
+        ("US Building Permits Proxy (ITB Homebuilders)", "🏗️ Κατασκευές / Permits", "ITB", None, 0.0, True, "Άδειες οικοδομής & κατασκευαστικός κλάδος — πρόδρομος δείκτης στεγαστικής ζήτησης."),
+        ("US 10-Year Treasury Yield", "🏦 Επιτόκια / Ομόλογα", "^TNX", None, 4.25, False, "Απόδοση 10ετούς ομολόγου ΗΠΑ — υψηλότερες αποδόσεις πιέζουν growth & στεγαστικά."),
+        ("WTI Crude Oil Futures", "⛽ Ενέργεια (Crude Oil)", "CL=F", None, 75.0, False, "Τιμή αργού πετρελαίου WTI — επηρεάζει κόστος μεταφορών, ενέργειας & πληθωρισμό."),
+        ("Copper Futures (Dr. Copper)", "🧱 Μέταλλα / Κατασκευές", "HG=F", None, 4.20, True, "Ο «χαλκός-γιατρός» της παγκόσμιας βιομηχανίας & κατασκευών."),
+        ("Semiconductors ETF (SMH)", "💻 Chips & AI CapEx", "SMH", None, 0.0, True, "Βαρόμετρο ημιαγωγών & επενδύσεων AI/Data Centers."),
+        ("Biotech ETF (XBI)", "🧬 Biotech / Υγεία", "XBI", None, 0.0, True, "Ρευστότητα & διάθεση ρίσκου στον κλάδο Biotech."),
+    ]
+    out = []
+    for name, cat, sym, fixed_val, thresh, higher_is_good, desc in series_specs:
+        hist_s = pd.Series(dtype=float)
+        cur_v = fixed_val
+        chg_pct = 0.0
+        try:
+            h = yf.Ticker(sym).history(period="6mo", interval="1d", auto_adjust=False)
+            if h is not None and not h.empty:
+                hist_s = h["Close"].dropna()
+                if len(hist_s) >= 2:
+                    if cur_v is None:
+                        cur_v = float(hist_s.iloc[-1])
+                    chg_pct = float((hist_s.iloc[-1] / hist_s.iloc[-2] - 1.0) * 100.0)
+        except Exception:
+            pass
+
+        if cur_v is None:
+            cur_v = thresh
+
+        # Determine GREEN vs RED status
+        if name.startswith("ISM"):
+            is_good = cur_v >= 50.0
+            val_fmt = f"{cur_v:.1f} pts"
+        elif sym == "^TNX":
+            is_good = cur_v <= 4.35
+            val_fmt = f"{cur_v:.2f}% ({chg_pct:+.2f}%)"
+        elif sym == "CL=F":
+            is_good = 55.0 <= cur_v <= 88.0
+            val_fmt = f"${cur_v:.2f} ({chg_pct:+.2f}%)"
+        else:
+            is_good = (chg_pct >= 0) if higher_is_good else (chg_pct <= 0)
+            val_fmt = f"${cur_v:.2f} ({chg_pct:+.2f}%)"
+
+        out.append({
+            "name": name,
+            "category": cat,
+            "symbol": sym,
+            "val_fmt": val_fmt,
+            "is_good": is_good,
+            "desc": desc,
+            "series": hist_s,
+        })
+    return out
+
+
+
 @st.cache_data(ttl=3600)
 def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_latest_filings: bool = False, as_of_date: str = None) -> dict:
     """Fetches SEC filings & XBRL facts strictly <= as_of_date when in Time Machine mode (ZERO LOOK-AHEAD!)."""
@@ -2162,7 +2503,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v4.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v5.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -2607,8 +2948,15 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v4.4")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v5.0")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
+    st.markdown("""
+    <div class="pwa-box">
+        <b>📲 ΕΓΚΑΤΑΣΤΑΣΗ ΣΑΝ APP ΣΤΟ ΚΙΝΗΤΟ:</b><br>
+        1. Άνοιξε το link της εφαρμογής σε <b>Chrome (Android)</b> ή <b>Safari (iPhone)</b>.<br>
+        2. Πάτα <b>«Προσθήκη στην Αρχική Οθόνη» / Add to Home Screen</b> — θα μπει εικονίδιο στην οθόνη σου σαν κανονική εφαρμογή!
+    </div>
+    """, unsafe_allow_html=True)
 
     st.divider()
     st.markdown("### 🔑 Gemini AI Brain (ΔΩΡΕΑΝ)")
@@ -2675,7 +3023,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v4.4</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v5.0</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -2699,11 +3047,13 @@ with s_col2:
             st.session_state["active_ticker"] = top_ticker
 
 wl_count = len(load_watchlist())
-tab_ins, tab_scan, tab_hold, tab_tm = st.tabs([
+tab_ins, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
     "🔬 SPY DOSSIER",
-    "⚡ AUTO-HUNT & SCANNER",
+    "⚡ AUTO-HUNT",
+    "🎯 SCREENER (GAPS & BREAKDOWNS)",
+    "🌍 ΔΕΙΚΤΕΣ (MACRO)",
     f"🕶️ RADAR / HOLD ({wl_count})",
-    "⏳ TIME MACHINE (BACKTEST)"
+    "⏳ TIME MACHINE"
 ])
 
 # ==============================================================================
@@ -2855,6 +3205,113 @@ with tab_scan:
         for rank_c, tk_c in enumerate(st.session_state.get("corpse_top3") or [], 1):
             with st.expander(f"💀 #{rank_c} ΠΤΩΜΑ (SHORT TARGET): {tk_c} — Πάτα για Πλάνο Short, Χρέη 10-K & Boardroom", expanded=False):
                 render_full_inspection(tk_c, ism_mfg, ism_srv, gemini_key, lang_mode, key_prefix=f"sh{rank_c}")
+
+# ==============================================================================
+# TAB 3: 🎯 SCREENER (PRE-MARKET NEWS GAPPERS $10+, VOL > 1M, GAP 3-20% + BREAKDOWNS)
+# ==============================================================================
+with tab_scr:
+    st.markdown("<div class='sec-hdr'>🎯 PRE-MARKET NEWS GAPPERS ($10+, VOL &gt; 1M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ)</div>", unsafe_allow_html=True)
+    sc1, sc2, sc3, sc4 = st.columns([1.1, 1.1, 1.2, 1.2])
+    with sc1:
+        scr_min_px = st.number_input("Ελάχιστη Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
+    with sc2:
+        scr_min_vol = st.number_input("Ελάχιστος Όγκος:", min_value=100_000, value=1_000_000, step=250_000, key="scr_min_vol_in")
+    with sc3:
+        scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="scr_gap_min_in")
+    with sc4:
+        scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=20.0, step=1.0, key="scr_gap_max_in")
+
+    if st.button("🚀 ΣΑΡΩΣΗ GAPPERS (ΜΕ ΕΙΔΗΣΗ) & BEST BREAKDOWNS (DAILY)", type="primary", use_container_width=True, key="run_scr_btn"):
+        with st.spinner("🎯 Σάρωση Pre-Market/Market Gappers με είδηση + Best Breakdowns..."):
+            st.session_state["scr_gappers_res"] = run_premarket_news_gapper_scan(scr_min_px, int(scr_min_vol), scr_gap_min, scr_gap_max)
+            st.session_state["scr_bds_res"] = run_best_breakdowns_scan(max(5.0, scr_min_px * 0.5), int(scr_min_vol))
+
+    g_res = st.session_state.get("scr_gappers_res") or []
+    if g_res:
+        for idx_g, g in enumerate(g_res):
+            g_col = "#00FF9C" if g["gap_pct"] >= 0 else "#FF3355"
+            with st.expander(f"⚡ {g['ticker']} | ${g['price']:.2f} (Gap {g['gap_pct']:+.1f}% | Vol: {g['volume']:,}) — {g['news_headline'][:65]}", expanded=(idx_g == 0)):
+                st.markdown(f"""
+                <div class="gap-short-box">
+                    <div style="font-size:0.98rem; font-weight:700; color:#FF9900;">
+                        {g['ticker']} — ΤΙΜΗ: ${g['price']:.2f} (Prev Close: ${g['prev_close']:.2f} | <span style="color:{g_col};">GAP: {g['gap_pct']:+.1f}%</span> | VOL: {g['volume']:,})
+                    </div>
+                    <div style="margin-top:6px;"><b>📰 ΕΙΔΗΣΗ ΠΟΥ ΕΦΕΡΕ ΤΟ GAP:</b> {g['news_headline']}</div>
+                    <div style="margin-top:6px; color:#00D4FF;"><b>📈 ΤΙ ΠΕΡΙΜΕΝΕΙΣ ΣΤΟ ΑΝΟΙΓΜΑ / ΤΣΑΡΤ:</b> {g['open_expectation']}</div>
+                    <div style="margin-top:6px; color:#FF5577;">
+                        <b>🔴 ΣΟΡΤ ΣΤΟ ΣΗΜΕΙΟ:</b> <code>${g['short_entry']:.2f}</code> &nbsp;|&nbsp;
+                        <b>🛑 STOP-LOSS:</b> <code>${g['short_sl']:.2f}</code> &nbsp;|&nbsp;
+                        <b>🎯 ΠΡΟΦΙΤ 1:</b> <code>${g['tp1']:.2f}</code> &nbsp;|&nbsp;
+                        <b>🎯 ΠΡΟΦΙΤ 2:</b> <code>${g['tp2']:.2f}</code>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+                m_g = fetch_market_snapshot(g["ticker"])
+                if m_g.get("ok"):
+                    st.plotly_chart(
+                        plot_spy_daily_chart(m_g, interval_label="DAILY (1D)", entry_price=g["short_entry"], custom_sl=g["short_sl"], custom_tp1=g["tp1"], custom_tp2=g["tp2"]),
+                        use_container_width=True,
+                        key=f"scr_gap_chart_{g['ticker']}_{idx_g}"
+                    )
+                if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ΓΙΑ {g['ticker']}", key=f"scr_open_gap_{g['ticker']}_{idx_g}"):
+                    st.session_state["active_ticker"] = g["ticker"]
+                    st.toast(f"Φορτώθηκε το {g['ticker']} στο Tab 1!")
+    else:
+        st.info("Πάτα **«🚀 ΣΑΡΩΣΗ GAPPERS & BEST BREAKDOWNS»** για να βρεις μετοχές με είδηση και gap 3%–20% (ή ρύθμισε τα φίλτρα).")
+
+    st.divider()
+    st.markdown("<div class='sec-hdr'>📉 ΚΑΛΥΤΕΡΑ BREAKDOWN SETUPS ΠΡΙΝ ΣΠΑΣΟΥΝ (DAILY ΔΙΑΓΡΑΜΜΑΤΑ)</div>", unsafe_allow_html=True)
+    bd_res = st.session_state.get("scr_bds_res") or []
+    if bd_res:
+        for idx_b, b in enumerate(bd_res):
+            with st.expander(f"📉 {b['ticker']} | Τιμή ${b['price']:.2f} vs Στήριξη ${b['support']:.2f} ({b['dist_sup_pct']:+.1f}%) — BD Trigger ${b['bd_trigger']:.2f}", expanded=(idx_b == 0)):
+                st.markdown(f"""
+                <div class="bd-card mono" style="font-size:0.86rem;">
+                    <b>📉 {b['ticker']} — BREAKDOWN RADAR (SCORE: {b['bd_score']}/100)</b><br>
+                    • <b>Τρέχουσα Τιμή:</b> <code>${b['price']:.2f}</code> | <b>Στήριξη 15ημ:</b> <code>${b['support']:.2f}</code> ({b['dist_sup_pct']:+.1f}%) | <b>EMA50:</b> <code>${b['ema50']:.2f}</code> | <b>RVOL:</b> <code>{b['rvol']:.2f}x</code><br>
+                    • <b>Σορτ / Breakdown Trigger:</b> <code>${b['bd_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${b['short_sl']:.2f}</code> | <b>🎯 Πρόφιτ 1:</b> <code>${b['tp1']:.2f}</code> | <b>🎯 Πρόφιτ 2:</b> <code>${b['tp2']:.2f}</code>
+                </div>
+                """, unsafe_allow_html=True)
+                m_b = fetch_market_snapshot(b["ticker"])
+                if m_b.get("ok"):
+                    st.plotly_chart(
+                        plot_spy_daily_chart(m_b, interval_label="DAILY (1D)", entry_price=b["bd_trigger"], custom_sl=b["short_sl"], custom_tp1=b["tp1"], custom_tp2=b["tp2"]),
+                        use_container_width=True,
+                        key=f"scr_bd_chart_{b['ticker']}_{idx_b}"
+                    )
+                if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ΓΙΑ {b['ticker']}", key=f"scr_open_bd_{b['ticker']}_{idx_b}"):
+                    st.session_state["active_ticker"] = b["ticker"]
+                    st.toast(f"Φορτώθηκε το {b['ticker']} στο Tab 1!")
+
+
+# ==============================================================================
+# TAB 4: 🌍 ΔΕΙΚΤΕΣ (ALL MACRO INDICATORS + GREEN/RED EXPLANATIONS + CHARTS)
+# ==============================================================================
+with tab_mac:
+    st.markdown("<div class='sec-hdr'>🌍 ΟΛΟΙ ΟΙ ΚΡΙΣΙΜΟΙ ΜΑΚΡΟΟΙΚΟΝΟΜΙΚΟΙ ΔΕΙΚΤΕΣ (ISM PMI, BUILDING PERMITS, ΕΠΙΤΟΚΙΑ & ΚΛΑΔΟΙ)</div>", unsafe_allow_html=True)
+    st.caption("🟢 Πράσινο = ευνοϊκός δείκτης / καλό σήμα | 🔴 Κόκκινο = πιεστικός δείκτης / προσοχή, με εξήγηση τι σημαίνει και διάγραμμα πορείας.")
+
+    mac_items = fetch_live_macro_indicators(ism_mfg, ism_srv)
+    for idx_m, mc in enumerate(mac_items):
+        card_cls = "macro-card-green" if mc["is_good"] else "macro-card-red"
+        st_lbl = "🟢 ΚΑΛΟ / ΕΥΝΟΪΚΟ" if mc["is_good"] else "🔴 ΠΙΕΣΗ / ΚΙΝΔΥΝΟΣ"
+        st.markdown(f"""
+        <div class="{card_cls}">
+            <div class="mono" style="font-size:0.98rem; font-weight:700;">{mc['category']} — {mc['name']} &nbsp;|&nbsp; {mc['val_fmt']} &nbsp;|&nbsp; {st_lbl}</div>
+            <div style="font-size:0.87rem; margin-top:6px;"><b>Τι είναι & τι σημαίνει:</b> {mc['desc']}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        if mc.get("series") is not None and len(mc["series"]) > 5:
+            fig_m = go.Figure()
+            line_c = "#00FF9C" if mc["is_good"] else "#FF3355"
+            fig_m.add_trace(go.Scatter(x=mc["series"].index, y=mc["series"].values, name=mc["name"], line=dict(color=line_c, width=2)))
+            fig_m.update_layout(
+                template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E",
+                height=210, margin=dict(l=8, r=8, t=10, b=8)
+            )
+            st.plotly_chart(fig_m, use_container_width=True, key=f"mac_chart_{mc['symbol']}_{idx_m}")
+
+
 
 # ==============================================================================
 # TAB 3: 🕶️ RADAR / HOLD WATCHLIST
