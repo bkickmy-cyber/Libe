@@ -22,7 +22,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v5.0",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v5.1",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -318,7 +318,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/5.0 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/5.1 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1512,6 +1512,117 @@ def run_best_breakdowns_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> l
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_vol: int = 1_000_000, gap_min: float = 3.0, gap_max: float = 20.0) -> list:
+    """
+    Scans for historical gappers ($10+, Vol >= 1M, Gap 3%-20% with news) STRICTLY AS OF as_of_str (zero look-ahead!),
+    computes Short/SL/TP1/TP2 at that date, and also measures forward movement after as_of_str.
+    """
+    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + SCREENER_UNIVERSE))[:45]
+    hits = []
+    ref_ts = pd.Timestamp(as_of_str)
+    end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
+    start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=90)).strftime("%Y-%m-%d")
+
+    for tk in pool:
+        try:
+            full_h = yf.Ticker(tk).history(start=start_fetch, end=end_fetch, interval="1d", auto_adjust=False)
+            if full_h is None or full_h.empty:
+                continue
+            full_h = full_h.dropna(subset=["Close", "Volume"]).copy()
+            full_h.index = pd.to_datetime(full_h.index).tz_localize(None)
+
+            past_h = full_h[full_h.index <= ref_ts]
+            if len(past_h) < 10:
+                continue
+
+            last = past_h.iloc[-1]
+            prev = past_h.iloc[-2]
+            px = float(last["Close"])
+            prev_close = float(prev["Close"])
+            vol = float(last["Volume"])
+            if px < min_px or vol < min_vol or prev_close <= 0:
+                continue
+
+            gap_pct = (px / prev_close - 1.0) * 100.0
+            if not (gap_min <= abs(gap_pct) <= gap_max):
+                continue
+
+            h_news = fetch_historical_news_rss(tk, as_of_str, lookback_days=20)
+            has_cat, cat_hl = _has_news_catalyst(h_news)
+            news_desc = cat_hl or (h_news[0]["title"] if h_news else f"Historical Gap {gap_pct:+.1f}% on {vol:,.0f} volume")
+
+            tr = pd.concat([
+                past_h["High"] - past_h["Low"],
+                (past_h["High"] - past_h["Close"].shift(1)).abs(),
+                (past_h["Low"] - past_h["Close"].shift(1)).abs()
+            ], axis=1).max(axis=1)
+            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (px * 0.04)
+            if np.isnan(atr) or atr <= 0:
+                atr = px * 0.04
+
+            ema20 = float(past_h["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(past_h["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+            prev_high = float(prev["High"])
+            prev_low = float(prev["Low"])
+
+            if gap_pct > 0:
+                open_expect = (
+                    f"Gap Up +{gap_pct:.1f}% με είδηση στις {str(past_h.index[-1])[:10]}. Στο άνοιγμα περιμένουμε είτε απορρόφηση/ξέφουσκωμα "
+                    f"κάτω από ${prev_high:.2f} είτε πίεση κάτω από ${px:.2f} (EMA50: ${ema50:.2f})."
+                )
+                short_entry = round(min(px, prev_high) * 0.992, 2)
+                short_sl = round(max(px * 1.035, prev_high + 0.6 * atr), 2)
+            else:
+                open_expect = (
+                    f"Gap Down {gap_pct:.1f}% με είδηση στις {str(past_h.index[-1])[:10]}. Στο άνοιγμα περιμένουμε αδύναμο bounce προς "
+                    f"${prev_low:.2f}/EMA20 (${ema20:.2f}) και συνέχεια πτώσης αν σπάσει τη στήριξη ${min(px, prev_low):.2f}."
+                )
+                short_entry = round(px, 2)
+                short_sl = round(min(px * 1.15, max(ema20, px + 1.2 * atr)), 2)
+
+            r_dist = max(0.10, short_sl - short_entry)
+            tp1 = round(max(0.50, short_entry - 1.5 * r_dist), 2)
+            tp2 = round(max(0.25, short_entry - 3.0 * r_dist), 2)
+
+            fut_h = full_h[full_h.index > ref_ts]
+            ret_5d = None
+            ret_20d = None
+            short_out_20d = "Ν/Α"
+            if len(fut_h) >= 5:
+                ret_5d = (float(fut_h.iloc[4]["Close"]) / px - 1.0) * 100.0
+            if len(fut_h) >= 20:
+                p20 = float(fut_h.iloc[19]["Close"])
+                ret_20d = (p20 / px - 1.0) * 100.0
+                s_pnl_pct = (short_entry / p20 - 1.0) * 100.0
+                short_out_20d = f"Short P&L 20d: {s_pnl_pct:+.1f}%"
+
+            hits.append({
+                "ticker": tk,
+                "date": str(past_h.index[-1])[:10],
+                "price": round(px, 2),
+                "prev_close": round(prev_close, 2),
+                "gap_pct": round(gap_pct, 2),
+                "volume": int(vol),
+                "has_cat": has_cat,
+                "news_headline": news_desc,
+                "open_expectation": open_expect,
+                "short_entry": short_entry,
+                "short_sl": short_sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "ret_5d": ret_5d,
+                "ret_20d": ret_20d,
+                "short_out_20d": short_out_20d,
+            })
+        except Exception:
+            continue
+
+    hits.sort(key=lambda x: abs(x["gap_pct"]), reverse=True)
+    return hits[:8]
+
+
 def fetch_live_macro_indicators(ism_mfg_manual: float, ism_srv_manual: float) -> list:
     """
     Fetches live market-traded macro series (US 10Y Yield, WTI Crude, Copper, Gold, Lumber/Homebuilders,
@@ -2503,7 +2614,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v5.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v5.1 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -2948,7 +3059,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v5.0")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v5.1")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -3023,7 +3134,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v5.0</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v5.1</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -3215,7 +3326,7 @@ with tab_scr:
     with sc1:
         scr_min_px = st.number_input("Ελάχιστη Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
     with sc2:
-        scr_min_vol = st.number_input("Ελάχιστος Όγκος:", min_value=100_000, value=1_000_000, step=250_000, key="scr_min_vol_in")
+        scr_min_vol = st.number_input("Pre-Market / Όγκος (Min 1M):", min_value=1_000_000, value=1_000_000, step=250_000, key="scr_min_vol_in")
     with sc3:
         scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="scr_gap_min_in")
     with sc4:
@@ -3386,6 +3497,53 @@ with tab_tm:
         </div>
     </div>
     """, unsafe_allow_html=True)
+
+    with st.expander("🎯 ΑΝΑΖΗΤΗΣΗ GAPPERS ΓΙΑ BACKTEST ($10+, VOL ≥ 1M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ ΣΕ ΠΑΛΙΑ ΗΜΕΡΟΜΗΝΙΑ)", expanded=True):
+        gb1, gb2, gb3, gb4 = st.columns([1.3, 1.1, 1.1, 1.4])
+        with gb1:
+            gb_date = st.date_input("Ημερομηνία Backtest Gap:", value=date(2024, 11, 15), min_value=date(2021, 1, 1), max_value=date.today() - timedelta(days=25), key="gb_bt_date")
+        with gb2:
+            gb_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="gb_bt_min_px")
+        with gb3:
+            gb_min_vol = st.number_input("Min Όγκος (1M):", min_value=1_000_000, value=1_000_000, step=250_000, key="gb_bt_min_vol")
+        with gb4:
+            st.write("")
+            st.write("")
+            if st.button("🔎 ΨΑΞΕ GAPPERS ΓΙΑ BACKTEST", type="primary", use_container_width=True, key="run_gb_bt_btn"):
+                with st.spinner("⏳ Αναζήτηση ιστορικών gappers χωρίς look-ahead..."):
+                    st.session_state["gb_bt_results"] = run_historical_gapper_backtest_scan(
+                        gb_date.strftime("%Y-%m-%d"), gb_min_px, int(gb_min_vol), 3.0, 20.0
+                    )
+                    st.session_state["gb_bt_date_str"] = gb_date.strftime("%Y-%m-%d")
+
+        gb_list = st.session_state.get("gb_bt_results") or []
+        if gb_list:
+            st.caption(f"Αποτελέσματα Gappers στις {st.session_state.get('gb_bt_date_str', '')} (Τιμή ≥ ${gb_min_px:.0f}, Όγκος ≥ 1M, Gap 3%–20%):")
+            for idx_gb, gbi in enumerate(gb_list):
+                r5_s = f"{gbi['ret_5d']:+.1f}%" if gbi["ret_5d"] is not None else "N/A"
+                r20_s = f"{gbi['ret_20d']:+.1f}%" if gbi["ret_20d"] is not None else "N/A"
+                st.markdown(f"""
+                <div class="gap-short-box">
+                    <div class="mono" style="font-weight:700; color:#FF9900;">
+                        {gbi['ticker']} ({gbi['date']}) — ${gbi['price']:.2f} | Gap: <code>{gbi['gap_pct']:+.1f}%</code> | Vol: <code>{gbi['volume']:,}</code>
+                        &nbsp;|&nbsp; Μετά: 5d <code>{r5_s}</code> / 20d <code>{r20_s}</code> ({gbi['short_out_20d']})
+                    </div>
+                    <div style="margin-top:4px;"><b>📰 Είδηση εποχής:</b> {gbi['news_headline']}</div>
+                    <div style="margin-top:4px; color:#00D4FF;"><b>📈 Άνοιγμα / Τσάρτ:</b> {gbi['open_expectation']}</div>
+                    <div style="margin-top:4px; color:#FF5577;">
+                        <b>🔴 Σορτ:</b> <code>${gbi['short_entry']:.2f}</code> | <b>🛑 Stop:</b> <code>${gbi['short_sl']:.2f}</code> | <b>🎯 Πρόφιτ 1:</b> <code>${gbi['tp1']:.2f}</code> | <b>🎯 Πρόφιτ 2:</b> <code>${gbi['tp2']:.2f}</code>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button(f"⏳ Φόρτωσε {gbi['ticker']} στο Time Machine ({gbi['date']})", key=f"load_gb_tm_{gbi['ticker']}_{idx_gb}"):
+                    tm_acc_pick = load_tm_account()
+                    tm_acc_pick["active_ticker"] = gbi["ticker"]
+                    tm_acc_pick["entry_date"] = gbi["date"]
+                    tm_acc_pick["cur_date"] = gbi["date"]
+                    tm_acc_pick["entry_price"] = None
+                    tm_acc_pick["history_log"] = []
+                    save_tm_account(tm_acc_pick)
+                    st.rerun()
 
     tm_c1, tm_c2, tm_c3 = st.columns([1.4, 1.6, 1.5])
     with tm_c1:
