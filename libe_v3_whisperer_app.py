@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.5",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.6",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.5 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.6 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1382,7 +1382,7 @@ SCREENER_UNIVERSE = list(dict.fromkeys([
     "IONQ", "RGTI", "QBTS", "OKLO", "SMR", "CCJ", "HAL", "SLB",
     "COIN", "MSTR", "SHOP", "ROKU", "TTD", "SNOW", "CRWD", "DDOG",
     "TGT", "LOW", "HD", "WMT", "COST", "BA", "LMT", "DE", "CAT",
-    "WULF", "NVDA", "PLTR", "TSLA", "APP", "CVNA", "ORCL", "NFLX", "META", "AMZN"
+    "WULF", "CRWV", "IREN", "OUST", "NVDA", "PLTR", "TSLA", "APP", "CVNA", "ORCL", "NFLX", "META", "AMZN"
 ]))
 
 
@@ -1566,11 +1566,16 @@ def compute_key_levels(hist_df: pd.DataFrame, cur_px: float, prev_close: float) 
     pm_high = round(cur_px * 1.008, 2)
     pm_low = round(cur_px * 0.992, 2)
 
+    sw5_hi = round(float(hist_df["High"].tail(6).iloc[:-1].max()), 2) if len(hist_df) >= 6 else round(p_high, 2)
+    sw5_lo = round(float(hist_df["Low"].tail(6).iloc[:-1].min()), 2) if len(hist_df) >= 6 else round(p_low, 2)
     return {
+        "prev_close": round(p_close, 2),
         "phigh": round(p_high, 2),
         "plow": round(p_low, 2),
         "pvah": pvah,
         "pval": pval,
+        "sw5_high": sw5_hi,
+        "sw5_low": sw5_lo,
         "pm_high": pm_high,
         "pm_low": pm_low,
     }
@@ -1639,13 +1644,118 @@ def _score_catalyst_headline(headline: str) -> tuple:
     return 0, "📰 ΕΙΔΗΣΗ ΑΓΟΡΑΣ", "Γενική είδηση/κίνηση κλάδου — περιμένουμε επιβεβαίωση από τα επίπεδα (pVAH/pVAL/PM High-Low) και τον όγκο."
 
 
+def _pick_structural_targets(side: str, entry_px: float, risk_d: float, lvls: dict) -> tuple:
+    """
+    Picks real structural Take-Profit targets (TP1, TP2) anchored to Market Structure Levels:
+      - Gap Fill (Prev Close), pHigh, pLow, pVAH, pVAL, 5d Swing High/Low, and clean psychological round levels.
+      - Guarantees TP1 is ALWAYS >= 1.2R (never < 1:1!) and TP2 is a deeper structural magnet (> TP1).
+      - Returns (tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r).
+    """
+    min_tp1_dist = max(risk_d * 1.25, entry_px * 0.008)
+    max_tp1_dist = max(risk_d * 3.5, entry_px * 0.060)
+    min_tp2_gap = max(risk_d * 0.85, entry_px * 0.006)
+    max_tp2_dist = max(risk_d * 6.0, entry_px * 0.110)
+
+    # Psychological round levels (nearest $1 or $5 step depending on price)
+    step = 5.0 if entry_px >= 100 else (1.0 if entry_px >= 15 else 0.50)
+    if side == "SHORT":
+        rnd1 = round(np.floor((entry_px - min_tp1_dist) / step) * step, 2)
+        rnd2 = round(max(0.15, rnd1 - step), 2)
+        raw_cands = [
+            (lvls.get("phigh"), "pHigh"),
+            (lvls.get("prev_close"), "Gap Fill / Prev Close"),
+            (lvls.get("pvah"), "pVAH"),
+            (lvls.get("pval"), "pVAL"),
+            (lvls.get("plow"), "pLow"),
+            (lvls.get("sw5_low"), "5d Swing Low"),
+            (rnd1, f"Ψυχολογικό ${rnd1:.2f}"),
+            (rnd2, f"Ψυχολογικό ${rnd2:.2f}"),
+        ]
+        valid = []
+        for val, lbl in raw_cands:
+            if val is None:
+                continue
+            v = round(float(val), 2)
+            dist = entry_px - v
+            if v > 0.15 and dist >= min_tp1_dist and dist <= max_tp2_dist:
+                valid.append((dist, v, lbl))
+        # Deduplicate nearby levels (within 0.35% of each other), prioritizing structural over round
+        valid.sort(key=lambda x: (x[0], 1 if "Ψυχολογικό" in x[2] else 0))
+        cleaned = []
+        for item in valid:
+            if not cleaned or abs(item[1] - cleaned[-1][1]) / max(0.01, entry_px) >= 0.0035:
+                cleaned.append(item)
+
+        # Pick TP1 (first clean structural level >= 1.25R and <= max_tp1_dist)
+        tp1_item = next((c for c in cleaned if c[0] <= max_tp1_dist), None)
+        if tp1_item is None:
+            tp1_px = round(max(0.20, entry_px - 1.8 * risk_d), 2)
+            tp1_lbl = "Δομική Στήριξη Intraday"
+        else:
+            tp1_px, tp1_lbl = tp1_item[1], tp1_item[2]
+
+        # Pick TP2 (next deeper structural level at least min_tp2_gap below TP1)
+        tp2_item = next((c for c in cleaned if (tp1_px - c[1]) >= min_tp2_gap), None)
+        if tp2_item is None:
+            tp2_px = round(max(0.15, min(tp1_px - 1.2 * risk_d, entry_px - 3.0 * risk_d)), 2)
+            tp2_lbl = "Βαθύτερη Στήριξη / Επέκταση"
+        else:
+            tp2_px, tp2_lbl = tp2_item[1], tp2_item[2]
+
+        tp1_r = round((entry_px - tp1_px) / max(0.01, risk_d), 2)
+        tp2_r = round((entry_px - tp2_px) / max(0.01, risk_d), 2)
+        return tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r
+    else:  # LONG
+        rnd1 = round(np.ceil((entry_px + min_tp1_dist) / step) * step, 2)
+        rnd2 = round(rnd1 + step, 2)
+        raw_cands = [
+            (lvls.get("pvah"), "pVAH"),
+            (lvls.get("phigh"), "pHigh"),
+            (lvls.get("prev_close"), "Gap Fill / Prev Close"),
+            (lvls.get("sw5_high"), "5d Swing High"),
+            (rnd1, f"Ψυχολογικό ${rnd1:.2f}"),
+            (rnd2, f"Ψυχολογικό ${rnd2:.2f}"),
+        ]
+        valid = []
+        for val, lbl in raw_cands:
+            if val is None:
+                continue
+            v = round(float(val), 2)
+            dist = v - entry_px
+            if dist >= min_tp1_dist and dist <= max_tp2_dist:
+                valid.append((dist, v, lbl))
+        valid.sort(key=lambda x: (x[0], 1 if "Ψυχολογικό" in x[2] else 0))
+        cleaned = []
+        for item in valid:
+            if not cleaned or abs(item[1] - cleaned[-1][1]) / max(0.01, entry_px) >= 0.0035:
+                cleaned.append(item)
+
+        tp1_item = next((c for c in cleaned if c[0] <= max_tp1_dist), None)
+        if tp1_item is None:
+            tp1_px = round(entry_px + 1.8 * risk_d, 2)
+            tp1_lbl = "Δομική Αντίσταση Intraday"
+        else:
+            tp1_px, tp1_lbl = tp1_item[1], tp1_item[2]
+
+        tp2_item = next((c for c in cleaned if (c[1] - tp1_px) >= min_tp2_gap), None)
+        if tp2_item is None:
+            tp2_px = round(max(tp1_px + 1.2 * risk_d, entry_px + 3.0 * risk_d), 2)
+            tp2_lbl = "Υψηλότερη Αντίσταση / Επέκταση"
+        else:
+            tp2_px, tp2_lbl = tp2_item[1], tp2_item[2]
+
+        tp1_r = round((tp1_px - entry_px) / max(0.01, risk_d), 2)
+        tp2_r = round((tp2_px - entry_px) / max(0.01, risk_d), 2)
+        return tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r
+
+
 def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int, inspector_grade: str, spy_ctx: dict, lvls: dict, cur_px: float) -> dict:
     """
-    Meir Barak 5-Minute Structure & Market-Aligned Single-Direction Gap Engine (v7.2):
-      - Keeps Entry close to the opening/5m structure (never miles away at prior-day lows).
-      - Respects weak SPY regimes: avoids blind counter-trend LONGs when SPY is under pressure,
-        and for dip-then-rip names (like WULF) guides to wait for 5m reclaim/higher-low instead of catching the open flush.
-      - Outputs ONE decisive direction (SHORT or LONG) + exact WHY for Entry, Stop & Profit across 1m / 5m / 15m.
+    Meir Barak 5-Minute Structure & Structural-Level Take-Profit Gap Engine (v7.6):
+      - Anchors Entry near the opening/5m structure (never miles away).
+      - Anchors TP1 & TP2 to REAL structural levels (Gap Fill, pHigh, pLow, pVAH, pVAL, 5d Swing, Round Levels)
+        with guaranteed R:R > 1.2:1 (NO flat arbitrary 2R/3R!).
+      - Single decisive direction aligned with Market (SPY), Catalyst & Inspector Score.
     """
     scored_news = []
     net_cat = 0
@@ -1667,16 +1777,14 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
     pvah = float(lvls["pvah"])
     pval = float(lvls["pval"])
 
-    # Tight 5-minute risk bounds around cur_px (realistic intraday 5m stop, never huge!)
+    # Tight 5-minute risk bounds around cur_px
     min_risk = max(0.06, round(cur_px * 0.008, 2))
     max_risk = max(0.16, round(cur_px * 0.022, 2))
 
     # Decide ONE decisive direction aligned with Market (SPY), Catalyst & Inspector Score
     if not spy_bull:
-        # Weak market: prefer SHORT unless catalyst is super-bullish on a strong stock
         go_short = not (gap_pct > 0 and net_cat >= 2 and strong_fund)
     else:
-        # Bullish market: go SHORT on negative catalyst / trap / gap-down breakdown
         go_short = (net_cat <= -1) or weak_or_trap or (gap_pct < 0 and not strong_fund)
 
     if go_short:
@@ -1685,22 +1793,20 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         box_cls = "gap-short-box"
         css_accent = "#FF3355"
 
-        # Keep 5m SHORT entry tight near current/5m breakdown zone (within ~0.5% of cur_px, never distant prior lows!)
         near_short_candidates = [x for x in [pm_lo, cur_px * 0.996] if (cur_px * 0.985) <= x <= (cur_px * 1.003)]
         entry_px = round(min(near_short_candidates) if near_short_candidates else (cur_px * 0.996), 2)
         if entry_px >= cur_px:
             entry_px = round(cur_px * 0.996, 2)
 
-        # 5m Stop-Loss just above the 5m rejection / PM High zone
         sl_candidates = [x for x in [pm_hi, entry_px + min_risk * 1.4] if x > entry_px]
         raw_sl = min(sl_candidates) if sl_candidates else (entry_px + min_risk * 1.4)
         risk_d = max(min_risk, min(max_risk, raw_sl - entry_px))
         sl_px = round(entry_px + risk_d, 2)
-        tp1_px = round(max(0.20, entry_px - 2.0 * risk_d), 2)
-        tp2_px = round(max(0.15, entry_px - 3.0 * risk_d), 2)
+
+        tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r = _pick_structural_targets("SHORT", entry_px, risk_d, lvls)
 
         why_entry = (
-            f"5λεπτο **SHORT Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` και στο 5m breakdown/rejection zone, όχι μακριά): "
+            f"5λεπτο **SHORT Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` και στο 5m breakdown/rejection zone): "
             f"το **Gap {gap_pct:+.1f}%**, το **αγοραίο κλίμα ({spy_lbl})**, ο **καταλύτης** και το σκορ **Inspector ({inspector_score}/100)** "
             f"δείχνουν αδυναμία διατήρησης της κίνησης στο 5λεπτο."
         )
@@ -1709,20 +1815,21 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
             f"αν η τιμή κάνει καθαρό 5λεπτο κλείσιμο πάνω από `${sl_px:.2f}`, η πίεση ακυρώνεται και κλείνουμε άμεσα (-1R)."
         )
         why_profit = (
-            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` (+2R)** και **Πρόφιτ 2 στα `${tp2_px:.2f}` (+3R)**: "
-            f"κλειδώνουμε γρήγορα intraday R στο 5λεπτο/15λεπτο χωρίς να περιμένουμε ακραίους στόχους."
+            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` ({tp1_lbl} | +{tp1_r:.1f}R)** και "
+            f"**Πρόφιτ 2 στα `${tp2_px:.2f}` ({tp2_lbl} | +{tp2_r:.1f}R)**: "
+            f"στόχοι πάνω σε πραγματικά επίπεδα αγοράς (όχι flat R) με R:R πάνω από 1:1."
         )
         tf_guide = (
-            f"• <b>5m (Κύρια Δομή/Entry):</b> Κλείνουμε/εκτελούμε SHORT κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}`.<br>"
+            f"• <b>5m (Κύρια Δομή/Entry):</b> Εκτελούμε SHORT κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}` προς <b>{tp1_lbl} (${tp1_px:.2f})</b>.<br>"
             f"• <b>1m (Ακριβής Trigger):</b> Ψάχνουμε απόρριψη/lower high στο 1λεπτο πριν ή ακριβώς στο σπάσιμο των `${entry_px:.2f}`.<br>"
-            f"• <b>15m (Φίλτρο Αγοράς):</b> Ελέγχουμε αν ο <b>SPY</b> συνεχίζει να βαραίνει — αν γυρίσει έντονα ανοδικά σε 15m, προσέχουμε το ξεφούσκωμα."
+            f"• <b>15m (Φίλτρο Αγοράς):</b> Ελέγχουμε αν ο <b>SPY</b> συνεχίζει να βαραίνει — αν γυρίσει έντονα ανοδικά σε 15m, κλειδώνουμε στο TP1."
         )
         single_play_summary = (
             f"<b>🔴 ΜΟΝΟ ΣΟΡΤ ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
-            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 Πρόφιτ 1 <code>${tp1_px:.2f}</code> | 🏆 Πρόφιτ 2 <code>${tp2_px:.2f}</code><br>"
+            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl} • +{tp1_r:.1f}R) | 🏆 TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl} • +{tp2_r:.1f}R)<br>"
             f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
             f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
-            f"• <b>Γιατί αυτό το Profit:</b> {why_profit}"
+            f"• <b>Γιατί αυτά τα Profits (Επίπεδα):</b> {why_profit}"
         )
         logic_txt = (
             f"Σήμα **SHORT** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
@@ -1735,7 +1842,6 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         box_cls = "gap-long-box"
         css_accent = "#00FF9C"
 
-        # 5m LONG entry right near current/5m reclaim or breakout trigger (within ~0.6% of cur_px)
         near_long_candidates = [x for x in [pm_hi, cur_px * 1.004] if (cur_px * 0.996) <= x <= (cur_px * 1.015)]
         entry_px = round(min(near_long_candidates) if near_long_candidates else (cur_px * 1.004), 2)
         if entry_px <= cur_px * 0.995:
@@ -1745,10 +1851,10 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         raw_sl = max(sl_candidates) if sl_candidates else (entry_px - min_risk * 1.4)
         risk_d = max(min_risk, min(max_risk, entry_px - raw_sl))
         sl_px = round(max(0.05, entry_px - risk_d), 2)
-        tp1_px = round(entry_px + 2.0 * risk_d, 2)
-        tp2_px = round(entry_px + 3.0 * risk_d, 2)
 
-        dip_note = " (Αν ανοίξει πρώτα με βουτιά/flush στο άνοιγμα, περιμένουμε πρώτα 5λεπτο higher-low/reclaim πάνω από `${entry_px:.2f}` και ΔΕΝ πιάνουμε το μαχαίρι στο άνοιγμα!)" if gap_pct < 0 else ""
+        tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r = _pick_structural_targets("LONG", entry_px, risk_d, lvls)
+
+        dip_note = " (Αν ανοίξει πρώτα με βουτιά/flush, περιμένουμε 5λεπτο higher-low/reclaim πάνω από `${entry_px:.2f}`!)" if gap_pct < 0 else ""
         why_entry = (
             f"5λεπτο **LONG Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` / 5m reclaim level): "
             f"το **Gap {gap_pct:+.1f}%**, ο **καταλύτης**, το σκορ **Inspector ({inspector_score}/100)** και ο **SPY ({spy_lbl})** στηρίζουν την άνοδο.{dip_note}"
@@ -1758,20 +1864,21 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
             f"αν κλείσει 5λεπτο κάτω από `${sl_px:.2f}`, το 5m setup ακυρώνεται και βγαίνουμε (-1R)."
         )
         why_profit = (
-            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` (+2R)** και **Πρόφιτ 2 στα `${tp2_px:.2f}` (+3R)**: "
-            f"κλειδώνουμε κέρδη βήμα-βήμα στην ανοδική κίνηση."
+            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` ({tp1_lbl} | +{tp1_r:.1f}R)** και "
+            f"**Πρόφιτ 2 στα `${tp2_px:.2f}` ({tp2_lbl} | +{tp2_r:.1f}R)**: "
+            f"στόχοι πάνω σε πραγματικά επίπεδα αντίστασης (όχι flat R) με R:R πάνω από 1:1."
         )
         tf_guide = (
-            f"• <b>5m (Κύρια Δομή/Entry):</b> Κλείνουμε/εκτελούμε LONG κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}`.<br>"
-            f"• <b>1m (Ακριβής Trigger):</b> Περιμένουμε 1λεπτη απορρόφηση/reclaim πάνω από `${entry_px:.2f}` (όχι στο πρώτο κακό κερί αν πέφτει).<br>"
+            f"• <b>5m (Κύρια Δομή/Entry):</b> Εκτελούμε LONG κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}` προς <b>{tp1_lbl} (${tp1_px:.2f})</b>.<br>"
+            f"• <b>1m (Ακριβής Trigger):</b> Περιμένουμε 1λεπτη απορρόφηση/reclaim πάνω από `${entry_px:.2f}`.<br>"
             f"• <b>15m (Φίλτρο Αγοράς):</b> Επιβεβαιώνουμε ότι η 15λεπτη τάση & ο <b>SPY</b> κρατάνε θετικό momentum."
         )
         single_play_summary = (
             f"<b>🟢 ΜΟΝΟ LONG ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
-            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 Πρόφιτ 1 <code>${tp1_px:.2f}</code> | 🏆 Πρόφιτ 2 <code>${tp2_px:.2f}</code><br>"
+            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl} • +{tp1_r:.1f}R) | 🏆 TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl} • +{tp2_r:.1f}R)<br>"
             f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
             f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
-            f"• <b>Γιατί αυτό το Profit:</b> {why_profit}"
+            f"• <b>Γιατί αυτά τα Profits (Επίπεδα):</b> {why_profit}"
         )
         logic_txt = (
             f"Σήμα **LONG** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
@@ -1791,8 +1898,12 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         "entry": entry_px,
         "sl": sl_px,
         "tp1": tp1_px,
+        "tp1_lbl": tp1_lbl,
+        "tp1_r": tp1_r,
         "tp2": tp2_px,
-        "open_expectation": f"{direction} — Entry <code>${entry_px:.2f}</code> | Stop <code>${sl_px:.2f}</code> | TP1 <code>${tp1_px:.2f}</code> | TP2 <code>${tp2_px:.2f}</code>",
+        "tp2_lbl": tp2_lbl,
+        "tp2_r": tp2_r,
+        "open_expectation": f"{direction} — Entry <code>${entry_px:.2f}</code> | Stop <code>${sl_px:.2f}</code> | TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl}) | TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl})",
     }
 
 
@@ -2280,9 +2391,9 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
     fig.add_hline(y=sl_px, line_dash="dot", line_color="#F23645", line_width=1.5,
                   annotation_text=f"🛑 STOP ${sl_px:.2f} (-1R)", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1)
     fig.add_hline(y=tp1_px, line_dash="dash", line_color="#00D4FF", line_width=1.3,
-                  annotation_text=f"🎯 PROFIT 1 ${tp1_px:.2f} (+2R)", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
+                  annotation_text=f"🎯 PROFIT 1 ${tp1_px:.2f} (+{abs(tp1_px-entry_px)/max(0.01,abs(entry_px-sl_px)):.1f}R)", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
     fig.add_hline(y=tp2_px, line_dash="dash", line_color="#089981", line_width=1.3,
-                  annotation_text=f"🏆 PROFIT 2 ${tp2_px:.2f} (+3R)", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
+                  annotation_text=f"🏆 PROFIT 2 ${tp2_px:.2f} (+{abs(tp2_px-entry_px)/max(0.01,abs(entry_px-sl_px)):.1f}R)", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
 
     # Plot ONLY nearby Key Levels (pVAH, pVAL, pHigh, pLow, PM High, PM Low) so candles never squash!
     if key_levels:
@@ -2377,7 +2488,7 @@ def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, 
       - When market climate is BULLISH (`spy_bullish`):
           * Collects top LONG setups (up to 5) + top SHORT/fade setups (up to 2-3).
     """
-    cap_n = max(5, int(max_primary))
+    cap_n = max(1, int(max_primary))
     all_cands = list(gap_ups) + list(gap_downs)
     if sniper_mode:
         t1_cands = [g for g in all_cands if g.get("is_tier1")]
@@ -2735,7 +2846,7 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
     Finds catalyst-driven gappers ($10+, PM/Latest Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news),
     cross-checked against Inspector Score, SPY day trend, and pVAH/pVAL/pHigh/pLow/PM High-Low levels!
     """
-    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE))[:60]
+    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
     gap_ups, gap_downs = [], []
     eff_pm_vol = max(1_000_000, int(min_pm_vol))
     eff_avg_vol = max(500_000, int(min_avg_vol))
@@ -2755,13 +2866,12 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
             last = hist.iloc[-1]
             prev = hist.iloc[-2]
             prev_close = float(prev["Close"])
-            cur_px = float(last["Close"])
+            # Anchor gap to the true session OPEN (same as Backtest — prevents weekend/after-hours Close drift like NU $12.91 vs Open $13.57!)
+            open_px_last = float(last["Open"]) if pd.notna(last.get("Open")) and float(last["Open"]) > 0 else float(last["Close"])
+            cur_px = open_px_last
             pm_vol = float(last["Volume"])
             try:
                 fi = t_obj.fast_info
-                lp = getattr(fi, "last_price", None) or (fi.get("lastPrice") if isinstance(fi, dict) else None)
-                if lp and float(lp) > 0:
-                    cur_px = float(lp)
                 pv = getattr(fi, "last_volume", None) or (fi.get("lastVolume") if isinstance(fi, dict) else None)
                 if pv and float(pv) > pm_vol:
                     pm_vol = float(pv)
@@ -2826,7 +2936,11 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
                 "entry": plan["entry"],
                 "sl": plan["sl"],
                 "tp1": plan["tp1"],
+                "tp1_lbl": plan.get("tp1_lbl", "TP1"),
+                "tp1_r": plan.get("tp1_r", 2.0),
                 "tp2": plan["tp2"],
+                "tp2_lbl": plan.get("tp2_lbl", "TP2"),
+                "tp2_r": plan.get("tp2_r", 3.0),
             }
             if gap_pct > 0:
                 gap_ups.append(row_obj)
@@ -2916,7 +3030,7 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
     Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news) STRICTLY AS OF as_of_str,
     returning up to 5 Gap Ups & 5 Gap Downs with Inspector score, SPY trend, pVAH/pVAL/pHigh/pLow/PM High-Low & smart plan!
     """
-    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + SCREENER_UNIVERSE))[:50]
+    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
     ref_ts = pd.Timestamp(as_of_str)
     end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
     start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=110)).strftime("%Y-%m-%d")
@@ -3020,7 +3134,11 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
                 "entry": plan["entry"],
                 "sl": plan["sl"],
                 "tp1": plan["tp1"],
+                "tp1_lbl": plan.get("tp1_lbl", "TP1"),
+                "tp1_r": plan.get("tp1_r", 2.0),
                 "tp2": plan["tp2"],
+                "tp2_lbl": plan.get("tp2_lbl", "TP2"),
+                "tp2_r": plan.get("tp2_r", 3.0),
                 "ret_5d": ret_5d,
                 "ret_20d": ret_20d,
             }
@@ -4565,7 +4683,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.5 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5089,7 +5207,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.5")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.6")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5164,7 +5282,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.5</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.6</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5601,8 +5719,8 @@ with tab_scr:
                         🎯 ΠΛΑΝΟ ({g['side_code']}): &nbsp;
                         <span style="color:#C084FC;">ΕΝΤΡΥ: <code>${float(g.get('entry', g['price'])):.2f}</code></span> &nbsp;|&nbsp;
                         <span style="color:#FF5577;">ΣΤΟΠ: <code>${float(g.get('sl', g['price']*0.99)):.2f}</code></span> &nbsp;|&nbsp;
-                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 (2R): <code>${float(g.get('tp1', g['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
-                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 (3R): <code>${float(g.get('tp2', g['price']*1.03)):.2f}</code></span>
+                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 ({g.get('tp1_lbl', 'Επίπεδο')} • +{g.get('tp1_r', 2.0):.1f}R): <code>${float(g.get('tp1', g['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 ({g.get('tp2_lbl', 'Επίπεδο')} • +{g.get('tp2_r', 3.0):.1f}R): <code>${float(g.get('tp2', g['price']*1.03)):.2f}</code></span>
                     </div>
                     <div style="margin-top:6px; font-size:0.83rem; color:#F8FAFC; line-height:1.5;">
                         {_md_to_html_bold(g.get('single_play_summary') or '<b>Γιατί εδώ:</b> Συνδυασμός Gap, καταλύτη, Inspector &amp; SPY.')}
@@ -5901,8 +6019,8 @@ with tab_tm:
                         🎯 ΠΛΑΝΟ ({gbi.get('side_code', 'LONG')}): &nbsp;
                         <span style="color:#C084FC;">ΕΝΤΡΥ: <code>${float(gbi.get('entry', gbi['price'])):.2f}</code></span> &nbsp;|&nbsp;
                         <span style="color:#FF5577;">ΣΤΟΠ: <code>${float(gbi.get('sl', gbi['price']*0.99)):.2f}</code></span> &nbsp;|&nbsp;
-                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 (2R): <code>${float(gbi.get('tp1', gbi['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
-                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 (3R): <code>${float(gbi.get('tp2', gbi['price']*1.03)):.2f}</code></span>
+                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 ({gbi.get('tp1_lbl', 'Επίπεδο')} • +{gbi.get('tp1_r', 2.0):.1f}R): <code>${float(gbi.get('tp1', gbi['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 ({gbi.get('tp2_lbl', 'Επίπεδο')} • +{gbi.get('tp2_r', 3.0):.1f}R): <code>${float(gbi.get('tp2', gbi['price']*1.03)):.2f}</code></span>
                     </div>
                     <div style="margin-top:5px; font-size:0.82rem; color:#F8FAFC; line-height:1.5;">
                         {_md_to_html_bold(gbi.get('single_play_summary') or '<b>Γιατί εδώ:</b> Συνδυασμός Gap, καταλύτη, Inspector &amp; SPY.')}
