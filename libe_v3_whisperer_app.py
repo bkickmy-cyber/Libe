@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.8",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.9",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -202,6 +202,24 @@ st.markdown("""
         border-radius: 6px; padding: 10px 13px; margin-bottom: 8px;
     }
 
+    .cat-strip {
+        display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px 0;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.76rem;
+    }
+    .cat-pill {
+        background-color: #0B111E; color: #64748B; border: 1px solid #1E293B;
+        padding: 4px 9px; border-radius: 5px;
+    }
+    .cat-pill-active {
+        background: linear-gradient(135deg, #423206 0%, #2B2104 100%);
+        color: #FEF08A; border: 2px solid #FACC15; font-weight: 700;
+        padding: 4px 10px; border-radius: 5px;
+        box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+    }
+    .cap-alloc-box {
+        background-color: #0A1824; border: 1px solid #00D4FF; border-left: 5px solid #FACC15;
+        border-radius: 6px; padding: 12px 15px; margin-bottom: 12px; color: #E0F2FE; font-size: 0.86rem;
+    }
     .debt-intel-box {
         background-color: #161024; border: 1px solid #F59E0B; border-left: 5px solid #F59E0B;
         border-radius: 6px; padding: 12px 15px; margin-bottom: 12px; color: #FEF3C7; font-size: 0.86rem;
@@ -384,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.8 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.9 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1122,6 +1140,67 @@ def extract_debt_and_8k_intel(text: str) -> dict:
         "facilities": fac_hits,
         "years_found": sorted(list(years_set)),
     }
+
+
+def extract_capital_allocation_clues(text: str) -> dict:
+    """Extracts concrete clues from 10-K/10-Q/8-K on WHERE the company invests its cash (buildings, facilities, R&D, M&A, data centers, treasuries)."""
+    if not text:
+        return {"facilities_capex": [], "acquisitions_rd": [], "treasury_cash": []}
+    sents = re.split(r'(?<=[.!?])\s+', text)
+    fac_hits, ma_hits, cash_hits = [], [], []
+
+    fac_re = re.compile(
+        r'(?:square\s+feet|sq\.?\s*ft|headquarters|building|facility|facilities|manufacturing\s+plant|data\s+center|'
+        r'lease\s+agreement|capital\s+expenditures|capex|property\s+and\s+equipment|construction\s+of|campus|launch\s+complex)',
+        re.I
+    )
+    ma_re = re.compile(
+        r'(?:acqui(?:red|sition)|purchase\s+price|merger|strategic\s+investment|joint\s+venture|'
+        r'research\s+and\s+development|new\s+product|next[- ]generation|patent|intellectual\s+property)',
+        re.I
+    )
+    cash_re = re.compile(
+        r'(?:u\.s\.\s+treasury|marketable\s+securities|money\s+market|short[- ]term\s+investments|'
+        r'share\s+repurchase|buyback|cash\s+and\s+cash\s+equivalents)',
+        re.I
+    )
+
+    for s in sents:
+        sc = s.strip()
+        if len(sc) < 40 or len(sc) > 360:
+            continue
+        if fac_re.search(sc) and len(fac_hits) < 3:
+            fac_hits.append(sc)
+        elif ma_re.search(sc) and len(ma_hits) < 3:
+            ma_hits.append(sc)
+        elif cash_re.search(sc) and len(cash_hits) < 2:
+            cash_hits.append(sc)
+
+    return {"facilities_capex": fac_hits, "acquisitions_rd": ma_hits, "treasury_cash": cash_hits}
+
+
+def match_stock_to_category(ticker: str, sector: str, industry: str) -> str:
+    """Maps any ticker to its exact SECTOR_TREND_ETFS category name so it can be highlighted in yellow."""
+    tk = (ticker or "").upper().strip()
+    for name, etf, leaders, pool in SECTOR_TREND_ETFS:
+        if tk in pool:
+            return name
+    blob = f"{sector} {industry}".lower()
+    if any(k in blob for k in ("semiconductor", "chip", "software", "cloud", "ai", "technology", "hardware", "quantum")):
+        return "🤖 AI & Semiconductors"
+    if any(k in blob for k in ("uranium", "nuclear", "utilities")):
+        return "⚛️ Nuclear & Uranium"
+    if any(k in blob for k in ("aerospace", "defense", "space")):
+        return "🚀 Space & Defense"
+    if any(k in blob for k in ("bank", "fintech", "credit", "capital market", "financial", "crypto", "blockchain")):
+        return "🏦 Fintech & Crypto"
+    if any(k in blob for k in ("homebuild", "residential", "construction", "building", "real estate", "engineering")):
+        return "🏗️ Homebuilders & Infra"
+    if any(k in blob for k in ("biotech", "pharma", "drug", "health", "medical", "therapeut")):
+        return "🧬 Biotech & Healthcare"
+    if any(k in blob for k in ("oil", "gas", "energy", "drilling", "mining")):
+        return "⛽ Traditional Energy"
+    return "🛒 Consumer & Retail"
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -3898,7 +3977,8 @@ def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_lates
                     scanned_labels.append(f"{ev0['form']} ({ev0['date']})")
         res_scan = scan_filing_text_for_suspects(combined_text)
         debt_intel = extract_debt_and_8k_intel(combined_text)
-        filing_audit = {**res_scan, "debt_intel": debt_intel, "excerpt": combined_text[:14000], "scanned_doc": " + ".join(scanned_labels)}
+        cap_alloc = extract_capital_allocation_clues(combined_text)
+        filing_audit = {**res_scan, "debt_intel": debt_intel, "cap_alloc": cap_alloc, "excerpt": combined_text[:14000], "scanned_doc": " + ".join(scanned_labels)}
 
     us_gaap = facts.get("facts", {}).get("us-gaap", {})
     dei = facts.get("facts", {}).get("dei", {})
@@ -4728,7 +4808,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.8 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.9 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4754,8 +4834,8 @@ SEC FILING EXCERPT ({filing_doc}):
 
 DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thorough, concrete, and street-smart):
 1. **🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ»:** What they actually sell, business model, who pays them, real competitors, and pricing power.
-2. **🧪 ΚΑΙΝΟΤΟΜΑ ΠΡΟΪΟΝΤΑ & «ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ» (2–3 ΝΑΥΑΡΧΙΔΕΣ):** Pick **2 to 3 flagship / innovative products** of {ticker} (e.g., for PLTR: AIP, Foundry, Gotham; for HOOD: Robinhood Gold, Legend, Prediction Markets; for RKLB: Electron, Neutron, Space Systems — adapt to {ticker}!). For EACH product explicitly break down:
-   - **Τι ακριβώς είναι & τι κάνει στην πράξη.**
+2. **🧪 ΚΑΙΝΟΤΟΜΑ ΠΡΟΪΟΝΤΑ ΣΤΟ ΕΠΑΚΡΟ (ΑΚΡΙΒΗΣ ΤΕΧΝΙΚΗ ΡΟΗ) & «ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ» (2–3 ΝΑΥΑΡΧΙΔΕΣ):** Pick **2 to 3 flagship / innovative products** of {ticker} (e.g., for PLTR: AIP, Foundry, Gotham; for ASTS: BlueBird satellites; for RKLB: Electron, Neutron; for HOOD: Gold, Legend — adapt to {ticker}!). For EACH product explicitly break down:
+   - **⚙️ Πώς Δουλεύει Βήμα-Βήμα (Μηχανισμός στο Έπακρο):** Explain the exact technical chain from start to finish (e.g. «ο δορυφόρος/αισθητήρας παίρνει το σήμα -> περνάει από το Χ σύστημα -> το AI/λογισμικό κάνει Υ -> καταλήγει στον πελάτη ως Ζ»). Be super detailed and crystal clear!
    - **Ποιος το έχει αγοράσει:** Name specific countries, governments/agencies, or corporate clients — and **include the client's stock Ticker** whenever the buyer is a publicly traded company!
    - **🐒 ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ (3 κριτήρια):**
      * **Πωλήσεις / Ζήτηση:** Score `/10` + animal/monkey badge (e.g., 🚀 Γορίλας Πωλήσεων vs 🐒 Μαϊμού).
@@ -4767,10 +4847,11 @@ DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thor
 4. **📑 SEC FILING ({filing_doc}) ΠΙΣΩ ΑΠΟ ΤΙΣ ΛΕΞΕΙΣ & ΑΠΟΚΩΔΙΚΟΠΟΙΗΣΗ ΠΩΛΗΣΕΩΝ INSIDERS:**
    - Hidden traps (dilution, debt wall, margin erosion) or hidden treasures (backlog, RPO, buybacks).
    - **Γιατί Πουλάνε οι Insiders (εκτός & εντός 10b5-1):** Analyze the exact `% stake sold` and footnotes/excuses above. Are they selling just for taxes/options/liquidity or a specific timeframe to buy back cheaper, or are they genuinely abandoning ship? Explain why a stock can still rally even after insider sales.
-5. **🕵️ «INSIDE TRADING» — ΚΡΥΦΗ ΜΑΚΡΟΣΚΕΛΗΣ ΑΝΑΛΥΣΗ INSPECTOR (ΔΕΣΙΜΟ ΟΛΩΝ ΤΩΝ ΔΕΔΟΜΕΝΩΝ):** Write a **long-form, sharp, exhaustive hedge-fund intelligence memo** strictly synthesizing all public filings, product adoption, insider behavior, customer flows, and news (note briefly that it is a deep public-data synthesis):
+5. **🕵️ «INSIDE TRADING» — ΚΡΥΦΗ ΜΑΚΡΟΣΚΕΛΗΣ ΑΝΑΛΥΣΗ INSPECTOR, ΠΟΥ ΕΠΕΝΔΥΟΥΝ ΤΑ ΛΕΦΤΑ ΤΟΥΣ & ΠΟΤΕ ΜΠΑΙΝΟΥΜΕ:** Write a **long-form, sharp, exhaustive hedge-fund intelligence memo** strictly synthesizing all public filings (8-K/10-K/10-Q), product adoption, insider behavior, and market chatter (note briefly it is a deep public-data synthesis):
+   - **💰 Πού Επενδύουν Ακριβώς τα Χρήματά τους (από Ισολογισμό / 8-K / 10-K):** Are they letting cash sit/burn, or investing aggressively? Cite **exact** facilities, buildings, data centers, factories, R&D labs, or M&A mentioned in the filings/data — and read between the lines (e.g., «αν αγόρασαν/νοίκιασαν νέα μονάδα ή έριξαν τεράστιο CapEx/R&D εκεί, μάλλον ετοιμάζουν κρυφό υπερ-προϊόν ή μαζική κλιμάκωση!»).
    - **Τι ύποπτο βλέπει ο Inspector κάτω από το χαλί** (αν υπάρχει) που δεν έχει πάρει χαμπάρι ακόμα η αγορά.
-   - **Ποιο προϊόν, συμβόλαιο ή κρυφός καταλύτης θα δουλέψει εκρηκτικά** και μπορεί να στείλει τη μετοχή ψηλά ακόμα κι αν τα απλά μοντέλα (όπως το Monte Carlo) διστάζουν.
-   - **Δέσιμο του Παζλ:** Τελική κυνική εκτίμηση ρίσκου/ανταμοιβής.
+   - **Ποιο προϊόν, συμβόλαιο ή κρυφός καταλύτης θα δουλέψει εκρηκτικά** ακόμα κι αν το Monte Carlo διστάζει.
+   - **⏰ ΩΜΗ ΓΝΩΜΗ & TIMING INSPECTOR («Απ' ότι μαθαίνω από την αγορά / τα κουτσομπολιά...»):** Give a bold, concrete timing call grounded in the data & upcoming catalysts: **Αγοράζουμε εδώ ΣΗΜΕΡΑ, ΑΥΡΙΟ, σε 1 ΜΗΝΑ (π.χ. μετά τα earnings / pullback) ή ΜΑΚΡΥΑ;** Explain clearly WHY this exact timing!
 6. **📰 ΜΕΤΑΦΡΑΣΗ ΝΕΩΝ & ΚΥΝΙΚΗ ΑΠΟΨΗ ΤΟΥ INSPECTOR:** Top headlines + «🕵️ Άποψη Inspector: Real fuel or fluff/trap?».
 7. **⚖️ ΜΑΘΗΜΑΤΑ ΔΙΚΗΓΟΡΟΥ & ΟΙΚΟΝΟΜΟΛΟΓΟΥ:** Teach 3-4 key terms relevant to this exact stock in plain street-smart language.
 8. **🎭 ΜΕΣΑ ΑΠΟ ΚΛΕΙΣΤΕΣ ΠΟΡΤΕΣ (Διάλογος Δ.Σ. με Ύφος, Κουτσομπολιά & Ωμή Μετάφραση):** Use the real executive names & animal badges, show body language/tone in italics, make them debate the ACTUAL news, products, difficulties, and {filing_doc} findings, and add **⚖️ Μετάφραση Whisperer** underneath (mark as analytical simulation grounded in filings).
@@ -4961,6 +5042,16 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         else:
             st.markdown(f"<div class='intel-box mono' style='font-size:0.78rem;'>⏳ <b>TIME MACHINE</b><br>Ημερομηνία:<br><b>{mkt['last_bar_date']}</b></div>", unsafe_allow_html=True)
 
+    # 1B. CATEGORY LIST STRIP WITH YELLOW HIGHLIGHT FOR THIS STOCK (LIVE & BACKTEST!)
+    matched_cat = match_stock_to_category(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""))
+    cat_pills = []
+    for c_name, c_etf, _, _ in SECTOR_TREND_ETFS:
+        if c_name == matched_cat:
+            cat_pills.append(f"<span class='cat-pill-active'>⭐ {c_name} ({c_etf})</span>")
+        else:
+            cat_pills.append(f"<span class='cat-pill'>{c_name}</span>")
+    st.markdown("<div class='cat-strip'>" + "".join(cat_pills) + "</div>", unsafe_allow_html=True)
+
     # 2. TACTICAL EXECUTION BOX + SHORT PLAN (IF CORPSE > $7) + RED FLAG IMPACT!
     st.markdown(f"""
     <div class="execution-box">
@@ -5138,6 +5229,18 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
             parts.append(f"• <b>Τελευταία 8-K / 6-K:</b> {ev_list}")
         st.markdown("<div class='debt-intel-box'>" + "<br>".join(parts) + "</div>", unsafe_allow_html=True)
 
+    # 7C. CAPITAL ALLOCATION & HIDDEN CLUES FROM 10-K / 10-Q / 8-K (WHERE THEY INVEST THEIR CASH!)
+    c_alloc = f_audit.get("cap_alloc") or {}
+    if c_alloc.get("facilities_capex") or c_alloc.get("acquisitions_rd") or c_alloc.get("treasury_cash"):
+        c_parts = [f"<b>🏗️ ΠΟΥ ΕΠΕΝΔΥΟΥΝ ΤΑ ΧΡΗΜΑΤΑ ΤΟΥΣ (ΙΧΝΗ ΚΤΙΡΙΩΝ, CAPEX, R&amp;D &amp; ΕΞΑΓΟΡΩΝ ΑΠΟ {f_audit.get('scanned_doc', 'SEC')}):</b>"]
+        for fl in (c_alloc.get("facilities_capex") or [])[:2]:
+            c_parts.append(f"• <b>🏢 Κτίρια / Εγκαταστάσεις / CapEx:</b> {fl}")
+        for ml in (c_alloc.get("acquisitions_rd") or [])[:2]:
+            c_parts.append(f"• <b>🧪 R&amp;D / Εξαγορές / Νέα Προϊόντα:</b> {ml}")
+        for cl in (c_alloc.get("treasury_cash") or [])[:1]:
+            c_parts.append(f"• <b>💵 Τοποθέτηση Μετρητών / Ομόλογα:</b> {cl}")
+        st.markdown("<div class='cap-alloc-box'>" + "<br>".join(c_parts) + "</div>", unsafe_allow_html=True)
+
     # 8. FORM 4 INSIDER AUDIT — NOW WITH PERSONALITY CHARACTER BADGE FOR EVERY INSIDER!
     st.markdown("<div class='sec-hdr'>🔍 ΕΛΕΓΧΟΣ ΥΠΟΠΤΩΝ ΚΙΝΗΣΕΩΝ INSIDERS (SEC FORM 4 XML + ΧΑΡΑΚΤΗΡΕΣ)</div>", unsafe_allow_html=True)
     ist = ins_sum.get("status", "NEUTRAL")
@@ -5285,7 +5388,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.8")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.9")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5360,7 +5463,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.8</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.9</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
