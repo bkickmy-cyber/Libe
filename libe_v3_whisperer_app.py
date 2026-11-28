@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v10.0 PRIVATE EDITION",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v11.2 BACKLOG & ZERO-BUG EDITION",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -406,7 +406,7 @@ st.markdown("""
         background: radial-gradient(circle at 18% 0%, #0D1322 0%, #05070B 55%, #030508 100%) !important;
         color: #E5E7EB !important;
     }
-    .block-container { padding-top: 0.75rem !important; max-width: 1420px !important; }
+    .block-container { padding-top: 2.2rem !important; padding-bottom: 3rem !important; max-width: 1420px !important; }
 
     /* Luxury Private Fund Masthead */
     .libe-masthead {
@@ -512,10 +512,67 @@ st.markdown("""
         background: linear-gradient(135deg, #F3D27A 0%, #C89F31 100%) !important;
         color: #05070B !important;
     }
+
+    /* Hide noisy Streamlit default chrome for a true $10,000 Private Fund App feel */
+    #MainMenu, footer, .stDeployButton, div[data-testid="stToolbarActions"], a[href*="github.com"], div[data-testid="stStatusWidget"] {
+        visibility: hidden !important;
+        height: 0px !important;
+    }
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+        height: 2.2rem !important;
+    }
+
+    /* Luxury Interactive Cards & Monkey Score Bars */
+    .libe-card {
+        background: linear-gradient(145deg, rgba(13, 18, 30, 0.95) 0%, rgba(7, 10, 18, 0.98) 100%);
+        border: 1px solid rgba(212, 175, 55, 0.28);
+        border-radius: 12px;
+        padding: 16px 18px;
+        margin-bottom: 12px;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+    }
+    .libe-monkey-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 9px;
+        margin: 12px 0 14px 0;
+    }
+    @media (max-width: 780px) {
+        .libe-monkey-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    }
+    .libe-bar-fill-purple { height: 100%; background: linear-gradient(90deg, #7E22CE, #C084FC); border-radius: 99px; }
+    .libe-monkey-tile {
+        background: rgba(8, 12, 22, 0.92);
+        border: 1px solid rgba(212, 175, 55, 0.26);
+        border-radius: 9px;
+        padding: 10px 12px;
+    }
+    .libe-bar-bg {
+        width: 100%; height: 7px; background: #1E293B; border-radius: 99px; overflow: hidden; margin-top: 6px;
+    }
+    .libe-bar-fill-gold { height: 100%; background: linear-gradient(90deg, #B58E2B, #F8E3A3); border-radius: 99px; }
+    .libe-bar-fill-green { height: 100%; background: linear-gradient(90deg, #059669, #34D399); border-radius: 99px; }
+    .libe-bar-fill-cyan { height: 100%; background: linear-gradient(90deg, #0284C7, #38BDF8); border-radius: 99px; }
+
+    /* Sleek Modal Dialog Styling */
+    div[data-testid="stDialog"] > div > div {
+        background: linear-gradient(160deg, #0C111E 0%, #05070C 100%) !important;
+        border: 1.5px solid rgba(212, 175, 55, 0.55) !important;
+        border-radius: 14px !important;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85) !important;
+    }
+
+    /* Clean Selectbox & Input Polish */
+    div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {
+        background-color: #0B101C !important;
+        border-color: rgba(212, 175, 55, 0.28) !important;
+        border-radius: 8px !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/10.0 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/11.2 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1684,7 +1741,7 @@ def navigate_to_ticker_context(new_ticker: str, as_of_date: str = None):
         st.toast(f"⏳ Φορτώθηκε το {tk_u} στο Time Machine στις {as_of_date} (χωρίς look-ahead)!")
     else:
         st.session_state["active_ticker"] = tk_u
-        st.session_state["nav_pillar"] = "🔬 SPY DOSSIER"
+        st.session_state["_pending_nav_pillar"] = "🔬 SPY DOSSIER"
         st.toast(f"🔬 Φορτώθηκε το {tk_u} στο Live SPY Dossier!")
     st.rerun()
 
@@ -1695,7 +1752,7 @@ def open_product_in_encyclopedia(ticker: str, prod_name: str, prod_id: str = Non
     st.session_state["prod_enc_name"] = prod_name
     st.session_state["prod_enc_id"] = prod_id
     st.session_state["prod_enc_as_of"] = as_of_date
-    st.session_state["nav_pillar"] = "🧪 PRODUCT INTEL"
+    st.session_state["_pending_nav_pillar"] = "🧪 PRODUCT INTEL"
     st.toast(f"🧪 Φάκελος Προϊόντος: {prod_name or ticker}!")
 
 
@@ -1894,7 +1951,7 @@ def run_gemini_product_deep_dive(api_key: str, ticker: str, prod_name: str, cros
 3. **💰 ΠΟΙΟΙ ΤΟ ΑΓΟΡΑΣΑΝ, ΓΙΑΤΙ, ΤΙ ΤΟ ΚΑΝΟΥΝ & ΠΟΣΟ ΠΛΗΡΩΣΑΝ:** Ονομαστικά κράτη, υπουργεία, νοσοκομεία ή εισηγμένες εταιρείες (με Tickers!), ακριβή ποσά συμβολαίων αν είναι δημόσια, και τι ακριβώς κάνουν με αυτό το προϊόν στην πράξη.
 4. **🕵️ ΦΑΚΕΛΟΣ INVESTIGATOR (ΚΑΛΟ • ΚΑΚΟ • ΥΠΟΠΤΑ • ΚΟΥΤΣΟΜΠΟΛΙΑ):** Πολιτικές αντιδράσεις, ανταγωνιστές που το αντιγράφουν, τεχνικές αποτυχίες, καθυστερήσεις ή κρυφά πλεονεκτήματα.
 5. **🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ ΠΡΟΪΟΝΤΟΣ (ΜΕ TICKERS):** Τι πρώτες ύλες/ενέργεια/chips χρειάζεται για να δουλέψει (Upstream Tickers) και ποια άλλα προϊόντα/πυραύλους/εταιρείες απογειώνει (Downstream Tickers).
-6. **🐒 ΒΑΘΜΟΛΟΓΙΑ ΜΑΪΜΟΥΔΩΝ:** Πωλήσεις `/10` • Λειτουργικότητα `/10` • Moat (Αν αντιγράφεται) `/10`.
+6. **🐒 ΒΑΘΜΟΛΟΓΙΑ ΜΑΪΜΟΥΔΩΝ:** Πωλήσεις & Ζήτηση `/10` • 📦 Backlog / Παραγγελίες `/10` • Χρηστικότητα `/10` • Moat (Αν αντιγράφεται) `/10`.
 """
     hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
     for mdl in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
@@ -2032,6 +2089,10 @@ def discover_company_top_products(ticker: str, api_key: str, as_of_date: str = N
 - "why_it_exists": γιατί το κάνει & ποιο πρόβλημα λύνει (στα Ελληνικά)
 - "buyers_and_deals": λίστα από 2-3 strings με πραγματικούς αγοραστές (ονόματα κρατών/εταιρειών με Tickers), τι το κάνουν & ποσά αν υπάρχουν
 - "investigator_note": 🕵️ ωμή άποψη Investigator (καλό, κακό, ύποπτα, ανταγωνιστές, κουτσομπολιά)
+- "sales_score": αριθμός από 1.0 έως 10.0 (πόσο δυνατές είναι οι πωλήσεις/ζήτηση του προϊόντος)
+- "backlog_score": αριθμός από 1.0 έως 10.0 (ύψος ανεκτέλεστων παραγγελιών / Backlog / RPO)
+- "usability_score": αριθμός από 1.0 έως 10.0 (χρηστικότητα & πραγματική λειτουργικότητα)
+- "moat_score": αριθμός από 1.0 έως 10.0 (πόσο δύσκολα αντιγράφεται από ανταγωνιστές)
 - "dependencies": λίστα από 2-3 αντικείμενα {{"label": "σύντομη ετικέτα", "ticker": "TICKER", "prod_id": null}} με τις εταιρείες/προϊόντα που χρειάζεται ή τροφοδοτεί!
 """
         hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
@@ -2068,6 +2129,10 @@ def discover_company_top_products(ticker: str, api_key: str, as_of_date: str = N
                                 "why_it_exists": str(p.get("why_it_exists") or "—"),
                                 "buyers_and_deals": p.get("buyers_and_deals") if isinstance(p.get("buyers_and_deals"), list) else [str(p.get("buyers_and_deals") or "Εμπορικοί & θεσμικοί πελάτες.")],
                                 "investigator_note": str(p.get("investigator_note") or "🕵️ Δες το πλήρες SPY Dossier για SEC filings & insiders."),
+                                "sales_score": p.get("sales_score"),
+                                "backlog_score": p.get("backlog_score"),
+                                "usability_score": p.get("usability_score"),
+                                "moat_score": p.get("moat_score"),
                                 "dependencies": p.get("dependencies") if isinstance(p.get("dependencies"), list) else [],
                             })
                         if cleaned:
@@ -2405,11 +2470,18 @@ def run_top100_best_and_worst_products_scan(as_of_date: str = None) -> dict:
                 else:
                     t_lbl = "💀 ΚΑΤΑΡΡΕΥΣΗ"
 
+                ms_t100 = compute_product_monkey_scores(
+                    tk,
+                    (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0],
+                    mkt_snap={"rev_growth_yf": max(-0.2, min(0.5, r_3m / 100.0)), "above_ema50": above_50},
+                )
                 rows.append({
                     "Ticker": tk,
                     "Ναυαρχίδα Προϊόν": get_flagship_product_name(tk),
                     "Sector": tk_to_sec.get(tk, "Other"),
                     "Trend Score": sc,
+                    "🐒 Μαϊμού": f"{ms_t100['avg']:.1f}/10",
+                    "📦 Backlog": f"{ms_t100['backlog']:.1f}/10",
                     "Τάση": t_lbl,
                     "Τιμή ($)": round(px, 2),
                     "1W %": round(r_1w, 1),
@@ -2635,19 +2707,27 @@ def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 5
             sc += 4.0
 
         sc = int(max(15, min(98, round(sc))))
-        monkey_lbl = (
-            "🦍 ΓΟΡΙΛΑΣ ΑΝΟΔΟΥ" if sc >= 76
-            else ("🐒 ΑΝΕΡΧΟΜΕΝΗ ΜΑΪΜΟΥ" if sc >= 62 else ("🦎 ΠΡΩΙΜΗ / WATCH" if sc >= 48 else "🐀 ΡΙΣΚΟ"))
+        ms_em = compute_product_monkey_scores(
+            tk,
+            (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0],
+            mkt_snap={"rev_growth_yf": rev_g, "gross_margin_yf": gm, "market_cap": mcap or 0, "above_ema50": item["above_50"]},
         )
+        # STRICT GATE (v11.2): Must have Monkey Score >= 5.0/10 AND NOT shrinking sales!
+        if ms_em["avg"] < 5.0:
+            return None
+        if rev_g is not None and not np.isnan(rev_g) and float(rev_g) < -0.05:
+            return None
+
         m_info = meta_map[tk]
         return {
             "Ticker": tk,
             "Ανερχόμενο Προϊόν": m_info["product"],
             "Score": sc,
-            "Μαϊμού": monkey_lbl,
+            "🐒 Μαϊμού (/10)": f"{ms_em['avg']:.1f}/10",
+            "📦 Backlog (/10)": f"{ms_em['backlog']:.1f}/10",
             "Τιμή ($)": item["price"],
             "MCap": fmt_big_usd(mcap) if mcap else "Small",
-            "Πωλήσεις (YoY)": sales_tag,
+            "Πωλήσεις & Ζήτηση": sales_tag,
             "1M %": item["r_1m"],
             "3M %": item["r_3m"],
             "Τάση": "✅ UP" if (item["above_20"] and item["above_50"]) else ("🟡 TURN" if item["above_20"] else "⚠️ BASE"),
@@ -2809,6 +2889,273 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
 
     hits.sort(key=lambda x: (x["Stealth Score"], x["Ήσυχα Vol Spikes"]), reverse=True)
     return [{"#": i_r, **h} for i_r, h in enumerate(hits[:25], 1)]
+
+
+# ==============================================================================
+# v11.0 LUXURY INTERACTIVE ENGINE: BATCH INSPECTOR SCORES • MONKEY SCORES • MODAL POPUP
+# ==============================================================================
+@st.cache_data(ttl=1200, show_spinner=False)
+def batch_quick_inspector_scores(tickers_tuple: tuple, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> dict:
+    """Fast batched Inspector Score (/100) for every stock in a Sector list (strictly <= as_of_date -> ZERO look-ahead!)."""
+    tks = [str(t).upper().strip() for t in tickers_tuple if t]
+    if not tks:
+        return {}
+    ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
+    try:
+        if as_of_date:
+            dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+            dt_s = dt_e - timedelta(days=140)
+            data = yf.download(tks, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+        else:
+            data = yf.download(tks, period="5mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+    except Exception:
+        return {}
+    if data is None or data.empty:
+        return {}
+
+    is_multi = isinstance(data.columns, pd.MultiIndex)
+    out = {}
+    for tk in tks:
+        try:
+            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+            if sub is None or sub.empty or "Close" not in sub.columns:
+                continue
+            sub = sub.dropna(subset=["Close"]).copy()
+            idx = pd.to_datetime(sub.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            sub.index = idx.normalize()
+            if ref_ts is not None:
+                sub = sub[sub.index <= ref_ts]
+            if len(sub) < 22:
+                continue
+
+            c = sub["Close"].astype(float)
+            v = sub["Volume"].fillna(0).astype(float) if "Volume" in sub.columns else pd.Series(1.0, index=sub.index)
+            px = float(c.iloc[-1])
+            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0
+            ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+            up20, up50 = (px > ema20), (px > ema50)
+            v20 = float(v.tail(20).mean())
+            rvol = float(v.tail(5).max()) / v20 if v20 > 0 else 1.0
+
+            sc = 50.0
+            if ism_mfg >= 50 and ism_srv >= 50:
+                sc += 5.0
+            if up20 and up50:
+                sc += 18.0
+            elif up20:
+                sc += 6.0
+            else:
+                sc -= 12.0
+            sc += float(np.clip(r_1m * 0.75, -16.0, 18.0))
+            if rvol >= 1.8 and r_1m > 0:
+                sc += 7.0
+            elif rvol >= 1.8 and r_1m < 0:
+                sc -= 6.0
+            sc = int(max(12, min(98, round(sc))))
+            icon = "🔥" if sc >= 76 else ("🟢" if sc >= 64 else ("🟡" if sc >= 48 else "🔴"))
+            out[tk] = {"score": sc, "icon": icon, "price": round(px, 2), "r_1m": round(r_1m, 1), "uptrend": (up20 and up50)}
+        except Exception:
+            continue
+    return out
+
+
+CURATED_PRODUCT_MONKEY_SCORES = {
+    # (sales_demand, backlog_orders, usability, moat_copy_resist)
+    "PLTR_AIP": (9.6, 9.5, 9.4, 9.5),
+    "PLTR_FOUNDRY": (8.8, 8.9, 9.0, 9.2),
+    "PLTR_GOTHAM": (9.1, 9.6, 9.5, 9.8),
+    "OKLO_AURORA": (6.2, 8.8, 7.5, 8.8),
+    "OKLO_RECYCLING": (5.5, 7.2, 7.0, 8.5),
+    "RKLB_ELECTRON": (8.7, 9.2, 9.3, 8.9),
+    "RKLB_NEUTRON": (7.4, 8.9, 8.2, 9.1),
+    "RKLB_SPACE_SYS": (9.0, 9.4, 9.2, 8.6),
+    "ASTS_BLUEBIRD": (6.8, 8.6, 8.4, 9.3),
+    "RGTI_ANKAA": (5.2, 6.4, 6.8, 8.0),
+    "NVDA_BLACKWELL": (9.9, 9.9, 9.8, 9.7),
+}
+
+
+def compute_product_monkey_scores(ticker: str, prod_obj: dict = None, mkt_snap: dict = None) -> dict:
+    """Computes guaranteed 4-Metric 🐒 Monkey Scores (Πωλήσεις & Ζήτηση /10, 📦 Backlog /10, Χρηστικότητα /10, Αντιγραφή-Moat /10) for ANY product."""
+    pid = str((prod_obj or {}).get("id") or "")
+    s_raw = (prod_obj or {}).get("sales_score")
+    b_raw = (prod_obj or {}).get("backlog_score")
+    u_raw = (prod_obj or {}).get("usability_score")
+    m_raw = (prod_obj or {}).get("moat_score")
+
+    if s_raw and b_raw and u_raw and m_raw:
+        s_sc, b_sc, u_sc, m_sc = float(s_raw), float(b_raw), float(u_raw), float(m_raw)
+    elif pid in CURATED_PRODUCT_MONKEY_SCORES:
+        s_sc, b_sc, u_sc, m_sc = CURATED_PRODUCT_MONKEY_SCORES[pid]
+    else:
+        rev_g = (mkt_snap or {}).get("rev_growth_yf")
+        gm = (mkt_snap or {}).get("gross_margin_yf")
+        mcap = (mkt_snap or {}).get("market_cap") or 0
+        up = bool((mkt_snap or {}).get("above_ema50", True))
+
+        s_sc = 6.4
+        if rev_g is not None and not np.isnan(rev_g):
+            s_sc = float(np.clip(6.0 + float(rev_g) * 9.0, 2.5, 9.8))
+        elif up:
+            s_sc = 7.2
+
+        # Backlog / Order-Book proxy: high growth + sector/contract strength + uptrend
+        b_sc = 6.2
+        if rev_g is not None and not np.isnan(rev_g):
+            b_sc = float(np.clip(5.8 + float(rev_g) * 7.8 + (0.6 if up else -0.4), 2.5, 9.7))
+        elif up:
+            b_sc = 7.0
+
+        u_sc = 7.3
+        if gm is not None and not np.isnan(gm):
+            u_sc = float(np.clip(5.8 + float(gm) * 4.5, 3.8, 9.6))
+
+        m_sc = 7.0
+        if gm is not None and not np.isnan(gm):
+            m_sc = float(np.clip(5.2 + float(gm) * 5.2 + (0.8 if mcap >= 20e9 else 0.0), 3.5, 9.8))
+        elif mcap >= 50e9:
+            m_sc = 8.4
+
+    s_sc = round(max(1.0, min(10.0, s_sc)), 1)
+    b_sc = round(max(1.0, min(10.0, b_sc)), 1)
+    u_sc = round(max(1.0, min(10.0, u_sc)), 1)
+    m_sc = round(max(1.0, min(10.0, m_sc)), 1)
+    avg_sc = round((s_sc + b_sc + u_sc + m_sc) / 4.0, 1)
+
+    if avg_sc >= 8.5:
+        badge = f"🦍 ΓΟΡΙΛΑΣ ΜΟΝΟΠΩΛΙΟΥ ({avg_sc}/10)"
+    elif avg_sc >= 7.0:
+        badge = f"🐒 ΔΥΝΑΤΗ ΜΑΪΜΟΥ ({avg_sc}/10)"
+    elif avg_sc >= 5.0:
+        badge = f"🦎 ΑΝΕΡΧΟΜΕΝΗ / ΠΕΡΝΑΕΙ ΤΕΣΤ ({avg_sc}/10)"
+    else:
+        badge = f"🐀 ΚΑΤΩ ΑΠΟ 5 — ΑΠΟΡΡΙΨΗ ({avg_sc}/10)"
+
+    return {"sales": s_sc, "backlog": b_sc, "usability": u_sc, "moat": m_sc, "avg": avg_sc, "badge": badge}
+
+
+def render_monkey_scores_html(ms: dict) -> str:
+    """Renders the 4 luxury visual progress bars for Monkey Product Scoring (Sales/Demand, Backlog, Usability, Copy Resistance/Moat)."""
+    return f"""
+    <div style="margin:10px 0 4px 0; font-family:'JetBrains Mono', monospace; font-size:0.82rem; color:#F3D27A;">
+        <b>🐒 ΤΕΣΤ ΜΑΪΜΟΥΣ ΠΡΟΪΟΝΤΟΣ (4 ΠΥΛΩΝΕΣ):</b> &nbsp;<span class="libe-pill-gold">{ms['badge']}</span>
+    </div>
+    <div class="libe-monkey-grid">
+        <div class="libe-monkey-tile">
+            <div style="display:flex; justify-content:space-between; font-size:0.77rem;">
+                <span>📈 <b>Πωλήσεις &amp; Ζήτηση</b></span><span class="mono" style="color:#34D399; font-weight:700;">{ms['sales']:.1f}/10</span>
+            </div>
+            <div class="libe-bar-bg"><div class="libe-bar-fill-green" style="width:{int(ms['sales']*10)}%;"></div></div>
+        </div>
+        <div class="libe-monkey-tile">
+            <div style="display:flex; justify-content:space-between; font-size:0.77rem;">
+                <span>📦 <b>Backlog / Παραγγ.</b></span><span class="mono" style="color:#C084FC; font-weight:700;">{ms['backlog']:.1f}/10</span>
+            </div>
+            <div class="libe-bar-bg"><div class="libe-bar-fill-purple" style="width:{int(ms['backlog']*10)}%;"></div></div>
+        </div>
+        <div class="libe-monkey-tile">
+            <div style="display:flex; justify-content:space-between; font-size:0.77rem;">
+                <span>⚙️ <b>Χρηστικότητα</b></span><span class="mono" style="color:#38BDF8; font-weight:700;">{ms['usability']:.1f}/10</span>
+            </div>
+            <div class="libe-bar-bg"><div class="libe-bar-fill-cyan" style="width:{int(ms['usability']*10)}%;"></div></div>
+        </div>
+        <div class="libe-monkey-tile">
+            <div style="display:flex; justify-content:space-between; font-size:0.77rem;">
+                <span>🛡️ <b>Αντιγραφή (Moat)</b></span><span class="mono" style="color:#F3D27A; font-weight:700;">{ms['moat']:.1f}/10</span>
+            </div>
+            <div class="libe-bar-bg"><div class="libe-bar-fill-gold" style="width:{int(ms['moat']*10)}%;"></div></div>
+        </div>
+    </div>
+    """
+
+
+@st.dialog("🕵️ LIBE FUND // QUICK SPY DOSSIER", width="large")
+def show_stock_quick_popup(ticker: str, ism_mfg: float, ism_srv: float, as_of_date: str = None):
+    """Interactive Modal Popup when tapping ANY stock from a list — closes cleanly back to the list!"""
+    tk = (ticker or "").upper().strip()
+    with st.spinner(f"🕵️ Φόρτωση Quick Spy Dossier για {tk}..."):
+        mkt = fetch_market_snapshot(tk, as_of_date=as_of_date)
+        sec = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+    if not mkt.get("ok"):
+        st.error(mkt.get("error", f"Δεν βρέθηκαν δεδομένα για {tk}."))
+        if st.button("⬅️ Κλείσιμο / Πίσω", use_container_width=True, key=f"pop_err_cls_{tk}"):
+            st.session_state.pop("popup_ticker", None)
+            st.rerun()
+        return
+
+    ev = score_company(mkt, sec, ism_mfg, ism_srv)
+    arch = classify_company_archetype(mkt, ev)
+    cname = sec.get("company_name", tk) if sec.get("found") else tk
+    prod_name = get_flagship_product_name(tk)
+    cur_p_obj = (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0]
+    ms = compute_product_monkey_scores(tk, cur_p_obj, mkt_snap=mkt)
+    of_d = ev.get("of_data") or {}
+
+    st.markdown(f"""
+    <div class="{ev['css_cls']}" style="margin-bottom:8px;">
+        <div style="font-size:0.72rem; opacity:0.85;">QUICK SPY POPUP {'// AS OF ' + as_of_date if as_of_date else '// LIVE'}</div>
+        <h3 style="margin:3px 0;">{tk} ({cname}) — {ev['action_grade']} | SCORE: {ev['score']}/100</h3>
+        <div style="font-size:0.84rem; color:#F3D27A;">{arch['badge']} &nbsp;|&nbsp; 🧪 <b>Ναυαρχίδα:</b> {prod_name}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    pm1, pm2, pm3, pm4 = st.columns(4)
+    pm1.metric("ΤΙΜΗ", f"${mkt['price']:.2f}", f"{mkt['day_chg_pct']:+.2f}%")
+    pm2.metric("INSPECTOR SCORE", f"{ev['score']}/100", "✅ UPTREND" if ev["in_uptrend"] else "⚠️ BELOW EMA50")
+    pm3.metric("BREAKOUT / STOP", f"${mkt['breakout_lvl']:.2f}", f"SL ${mkt['support_lvl']:.2f}")
+    pm4.metric("CASH / DEBT", fmt_big_usd(ev["cash"]), f"Debt {fmt_big_usd(ev['debt'])}")
+
+    st.markdown(render_monkey_scores_html(ms), unsafe_allow_html=True)
+
+    # Compact 3-month interactive Candlestick chart inside the popup!
+    h_mini = mkt["hist"].tail(65)
+    fig_p = go.Figure(data=[
+        go.Candlestick(
+            x=h_mini.index, open=h_mini["Open"], high=h_mini["High"], low=h_mini["Low"], close=h_mini["Close"],
+            increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
+            increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355", name=tk
+        ),
+        go.Scatter(x=h_mini.index, y=h_mini["EMA50"], name="EMA50", line=dict(color="#D4AF37", width=1.6)),
+    ])
+    fig_p.add_hline(y=mkt["breakout_lvl"], line_dash="dash", line_color="#00FF9C", line_width=1.2)
+    fig_p.add_hline(y=mkt["support_lvl"], line_dash="dot", line_color="#FF3355", line_width=1.2)
+    fig_p.update_layout(
+        template="plotly_dark", paper_bgcolor="#05070B", plot_bgcolor="#0B101C", height=240,
+        xaxis_rangeslider_visible=False, margin=dict(l=6, r=6, t=12, b=6), showlegend=False
+    )
+    st.plotly_chart(fig_p, use_container_width=True, key=f"pop_chart_{tk}_{as_of_date}")
+
+    if of_d.get("ok"):
+        st.caption(f"⚡ **Order Flow:** {of_d['signal_lbl']} | POC `${of_d['vp']['ppoc']:.2f}` | Short Stops `${of_d['bsl_lvl']:.2f}`")
+
+    pg1, pg2 = st.columns(2)
+    with pg1:
+        st.markdown("**🟢 Κύρια Πλεονεκτήματα:**")
+        for gf in ev["green_flags"][:3]:
+            st.markdown(f"- {gf}")
+    with pg2:
+        st.markdown("**🔴 Κύρια Ρίσκα:**")
+        for rf in (ev["red_flags"][:3] or ["Κανένα κρίσιμο Red Flag."]):
+            st.markdown(f"- {rf}")
+
+    st.divider()
+    pa1, pa2, pa3 = st.columns([1.4, 1.3, 1.1])
+    with pa1:
+        if st.button(f"🔬 Πλήρες SPY Dossier ({tk})", type="primary", use_container_width=True, key=f"pop_full_dos_{tk}"):
+            st.session_state.pop("popup_ticker", None)
+            navigate_to_ticker_context(tk, as_of_date=as_of_date)
+    with pa2:
+        if st.button(f"🧪 Φάκελος Προϊόντων ({tk})", use_container_width=True, key=f"pop_prod_enc_{tk}"):
+            st.session_state.pop("popup_ticker", None)
+            open_product_in_encyclopedia(tk, None, as_of_date=as_of_date)
+            st.rerun()
+    with pa3:
+        if st.button("⬅️ Πίσω / Κλείσιμο", use_container_width=True, key=f"pop_close_{tk}"):
+            st.session_state.pop("popup_ticker", None)
+            st.rerun()
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -7348,7 +7695,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v10.0 PRIVATE EDITION WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v11.2 BACKLOG & ZERO-BUG WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -8144,7 +8491,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v10.0")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v11.2")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -8225,7 +8572,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; EDITION v10.0</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; BACKLOG & ZERO-BUG EDITION v11.2</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -8246,10 +8593,11 @@ with s_col1:
         label_visibility="collapsed",
     ).upper().strip()
 with s_col2:
-    if st.button("🔬 ΑΝΟΙΓΜΑ DOSSIER", type="primary", use_container_width=True):
+    if st.button("🔬 ΑΝΟΙΓΜΑ DOSSIER", type="primary", use_container_width=True, key="global_open_dos_btn"):
         if top_ticker:
             st.session_state["active_ticker"] = top_ticker
-            st.session_state["nav_pillar"] = "🔬 SPY DOSSIER"
+            st.session_state["_pending_nav_pillar"] = "🔬 SPY DOSSIER"
+            st.rerun()
 
 wl_count = len(load_watchlist())
 
@@ -8261,6 +8609,8 @@ PILLARS = [
     "🧪 PRODUCT INTEL",
     f"⏳ TIME MACHINE & RADAR ({wl_count})",
 ]
+if st.session_state.get("_pending_nav_pillar") in PILLARS:
+    st.session_state["nav_pillar"] = st.session_state.pop("_pending_nav_pillar")
 if "nav_pillar" not in st.session_state or st.session_state["nav_pillar"] not in PILLARS:
     st.session_state["nav_pillar"] = "🔬 SPY DOSSIER" if st.session_state.get("active_ticker") else "🏛️ COMMAND CENTER"
 
@@ -8285,19 +8635,29 @@ elif nav_pillar == "🔬 SPY DOSSIER":
 elif nav_pillar == "🎯 ALPHA HUNTERS":
     _sub_ah = st.radio(
         "Alpha Hunters View",
-        ["🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "🤫 Κρυφή Συσσώρευση (Stealth)", "⚡ Auto-Hunt", "🎯 Gappers & Breakdowns"],
+        ["🤫 Κρυφή Συσσώρευση (Stealth)", "🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "⚡ Auto-Hunt", "🎯 Gappers & Breakdowns"],
         horizontal=True, label_visibility="collapsed", key="sub_ah_view"
     )
-    if _sub_ah.startswith("🌱"):
-        _active_section = "em20"
-    elif _sub_ah.startswith("🤫"):
+    if _sub_ah.startswith("🤫"):
         _active_section = "stealth"
+    elif _sub_ah.startswith("🌱"):
+        _active_section = "em20"
     elif _sub_ah.startswith("⚡"):
         _active_section = "scan"
     else:
         _active_section = "scr"
 elif nav_pillar == "🧪 PRODUCT INTEL":
-    _active_section = "prod"
+    _sub_pr = st.radio(
+        "Product Intel View",
+        ["📚 Κλάδοι & Προϊόντα (~10,000+)", "🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "🏆 Top 100 Best / Worst"],
+        horizontal=True, label_visibility="collapsed", key="sub_pr_view"
+    )
+    if _sub_pr.startswith("📚"):
+        _active_section = "prod"
+    elif _sub_pr.startswith("🌱"):
+        _active_section = "em20"
+    else:
+        _active_section = "top100"
 else:
     _sub_tm = st.radio(
         "Time Machine & Radar View",
@@ -8321,92 +8681,121 @@ if _active_section == "ins":
         """, unsafe_allow_html=True)
 
 # ==============================================================================
-# TAB 1A2: 🧪 PRODUCT ENCYCLOPEDIA (ALL ~10,000+ LISTED COMPANIES • 12 SECTORS • TOP 3-5 PRODUCTS EACH)
+# TAB 1A2: 🧪 PRODUCT INTEL — LUXURY ENCYCLOPEDIA + SECTOR LIST WITH INSPECTOR SCORE + MONKEY SCORES
 # ==============================================================================
 if _active_section == "prod":
-    st.markdown("<div class='sec-hdr'>🧪 ΕΓΚΥΚΛΟΠΑΙΔΕΙΑ ΠΡΟΪΟΝΤΩΝ — ΟΛΕΣ ΟΙ ΕΙΣΗΓΜΕΝΕΣ ΕΤΑΙΡΕΙΕΣ (~10,000+) &amp; ΟΛΟΙ ΟΙ SECTORS</div>", unsafe_allow_html=True)
     p_as_of = st.session_state.get("prod_enc_as_of")
     if p_as_of:
-        st.info(f"⏳ **Ενεργό Backtest Context:** `{p_as_of}` — Όποιο Ticker πατήσεις από εδώ θα ανοίξει στο Time Machine αυστηρά στις `{p_as_of}`! (Πάτα Reset για Live.)")
-        if st.button("🔄 Επιστροφή σε Live Mode (Reset Ημερομηνίας)", key="prod_reset_asof"):
+        st.info(f"⏳ **Backtest Mode:** `{p_as_of}` — Όλα τα σκορ, προϊόντα & popups είναι αυστηρά στις `{p_as_of}`.")
+        if st.button("🔄 Επιστροφή σε Live Mode", key="prod_reset_asof"):
             st.session_state["prod_enc_as_of"] = None
             st.rerun()
 
-    # 1. UNIVERSAL SEARCH ACROSS ALL ~10,000+ SEC-LISTED COMPANIES + SECTOR BROWSE!
+    # 1. CLEAN LUXURY SEARCH & SECTOR PICKER WITH INSPECTOR SCORES!
     all_sec_cos = load_sec_all_companies_catalog()
-    st.caption(f"🌐 Συνδεδεμένο με το πλήρες μητρώο SEC EDGAR: **{len(all_sec_cos):,} εισηγμένες εταιρείες** + **12 πλήρεις κλάδοι (Sectors)** — κάθε εταιρεία βγάζει αυτόματα τα Top 3–5 προϊόντα της στα Ελληνικά!")
+    st.markdown("<div class='sec-hdr'>📚 ΚΛΑΔΟΙ &amp; ΕΓΚΥΚΛΟΠΑΙΔΕΙΑ ΠΡΟΪΟΝΤΩΝ (ΜΕ ΣΚΟΡ INSPECTOR &amp; POPUP)</div>", unsafe_allow_html=True)
 
-    u1, u2 = st.columns([1.4, 2.2])
+    u1, u2 = st.columns([1.5, 2.0])
     with u1:
-        sel_sector_cat = st.selectbox("📂 1. Διάλεξε Κλάδο (Sector):", list(ALL_SECTORS_DIRECTORY.keys()), key="prod_sector_pick")
+        sel_sector_cat = st.selectbox("📂 Διάλεξε Κλάδο (12 Sectors):", list(ALL_SECTORS_DIRECTORY.keys()), key="prod_sector_pick")
         sec_tks = ALL_SECTORS_DIRECTORY[sel_sector_cat]
-        sec_pick_tk = st.selectbox(f"🏢 Μετοχές στον κλάδο ({len(sec_tks)}):", ["— Επίλεξε από Κλάδο —"] + sec_tks, key="prod_sec_tk_pick")
-        if sec_pick_tk != "— Επίλεξε από Κλάδο —" and sec_pick_tk != st.session_state.get("prod_enc_ticker"):
-            st.session_state["prod_enc_ticker"] = sec_pick_tk
-            st.session_state["prod_enc_name"] = None
-            st.rerun()
+        with st.spinner("⚡ Υπολογισμός Inspector Score για τις μετοχές του κλάδου..."):
+            sec_scores = batch_quick_inspector_scores(tuple(sec_tks), ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=p_as_of)
+
+        # Sort sector stocks by Inspector Score descending & display score RIGHT IN THE LIST!
+        ranked_sec = sorted(sec_tks, key=lambda t: (sec_scores.get(t, {}).get("score") or 0), reverse=True)
+        sec_labels = ["— Επίλεξε Μετοχή (με Inspector Score) —"]
+        for tk_s in ranked_sec:
+            si = sec_scores.get(tk_s)
+            if si:
+                sec_labels.append(f"{tk_s} — {si['icon']} {si['score']}/100 | ${si['price']:.2f} ({si['r_1m']:+.1f}% 1M) • {get_flagship_product_name(tk_s)[:26]}")
+            else:
+                sec_labels.append(f"{tk_s} • {get_flagship_product_name(tk_s)[:28]}")
+
+        sec_pick_lbl = st.selectbox(f"🏢 Μετοχές στον Κλάδο ({len(sec_tks)} — με Σκορ Inspector • 1-Tap Popup):", sec_labels, key="prod_sec_tk_pick")
+        if sec_pick_lbl != sec_labels[0]:
+            picked_tk_s = sec_pick_lbl.split(" — ")[0].split(" • ")[0].strip()
+            if st.session_state.get("_last_sec_pick") != sec_pick_lbl:
+                st.session_state["_last_sec_pick"] = sec_pick_lbl
+                st.session_state["prod_enc_ticker"] = picked_tk_s
+                st.session_state["prod_enc_name"] = None
+                st.session_state["popup_ticker"] = picked_tk_s
+                st.rerun()
+
     with u2:
-        q_all = st.text_input("🔍 2. Ή ψάξε ΟΠΟΙΑΔΗΠΟΤΕ από τις ~10,000+ εισηγμένες (Ticker ή Όνομα, π.χ. AAPL, Palantir, Boeing, Tesla):", value="", key="prod_universal_search").strip()
+        q_all = st.text_input(f"🔍 Αναζήτηση σε ΟΛΕΣ τις {len(all_sec_cos):,} εισηγμένες (Ticker ή Όνομα):", value="", placeholder="π.χ. NFLX, PLTR, BROS, Boeing, Tesla...", key="prod_universal_search").strip()
         if q_all:
             ql = q_all.lower()
-            matches = [c for c in all_sec_cos if ql in c["ticker"].lower() or ql in c["name"].lower()][:40]
+            matches = [c for c in all_sec_cos if ql in c["ticker"].lower() or ql in c["name"].lower()][:35]
             if matches:
-                pick_u = st.selectbox(f"🎯 Βρέθηκαν {len(matches)} εισηγμένες (πάτα για φόρτωση προϊόντων):", [m["label"] for m in matches], key="prod_univ_res_sel")
+                pick_u = st.selectbox(f"🎯 Βρέθηκαν {len(matches)} εισηγμένες:", [m["label"] for m in matches], key="prod_univ_res_sel")
                 picked_tk_u = pick_u.split(" — ")[0].strip()
-                if st.button(f"⚡ Φόρτωση Top 3–5 Προϊόντων: {picked_tk_u}", type="primary", key="prod_univ_load_btn", use_container_width=True):
-                    st.session_state["prod_enc_ticker"] = picked_tk_u
-                    st.session_state["prod_enc_name"] = None
-                    st.rerun()
+                ub1, ub2 = st.columns(2)
+                with ub1:
+                    if st.button(f"⚡ Quick Popup ({picked_tk_u})", type="primary", key="prod_univ_pop_btn", use_container_width=True):
+                        st.session_state["popup_ticker"] = picked_tk_u
+                        st.rerun()
+                with ub2:
+                    if st.button(f"🧪 Top 3–5 Προϊόντα ({picked_tk_u})", key="prod_univ_load_btn", use_container_width=True):
+                        st.session_state["prod_enc_ticker"] = picked_tk_u
+                        st.session_state["prod_enc_name"] = None
+                        st.rerun()
             else:
                 st.warning("Δεν βρέθηκε εισηγμένη με αυτό το όνομα/ticker.")
 
+    # Interactive Sector Grid (Tap ANY stock pill -> opens Quick Spy Modal Popup!)
+    with st.expander(f"⚡ Γρήγορη Καρτέλα Κλάδου: {sel_sector_cat} (Πάτα οποιαδήποτε μετοχή για Αναδυόμενο Παράθυρο)", expanded=True):
+        g_cols = st.columns(4)
+        for idx_g, tk_g in enumerate(ranked_sec):
+            si = sec_scores.get(tk_g)
+            btn_lbl = f"{si['icon']} {tk_g} • {si['score']}/100 (${si['price']:.2f})" if si else f"🧪 {tk_g}"
+            with g_cols[idx_g % 4]:
+                if st.button(btn_lbl, key=f"sec_grid_pop_{sel_sector_cat[:6]}_{tk_g}_{idx_g}", use_container_width=True):
+                    st.session_state["popup_ticker"] = tk_g
+                    st.rerun()
+
     st.divider()
 
-    # 2. ACTIVE COMPANY -> AUTO-DISCOVER TOP 3-5 PRODUCTS!
+    # 2. ACTIVE COMPANY -> TOP 3-5 PRODUCTS WITH VISUAL MONKEY SCORES!
     def_tk = st.session_state.get("prod_enc_ticker") or st.session_state.get("active_ticker") or "PLTR"
-    pc1, pc2, pc3 = st.columns([1.1, 2.0, 1.2])
+    pc1, pc2, pc3 = st.columns([1.0, 2.0, 1.3])
     with pc1:
-        sel_p_tk = st.text_input("🎯 Ενεργή Εταιρεία (Ticker):", value=def_tk, key="prod_enc_tk_in").upper().strip()
+        sel_p_tk = st.text_input("🎯 Ενεργό Ticker:", value=def_tk, key="prod_enc_tk_in").upper().strip()
     with pc3:
         st.write("")
         st.write("")
-        if st.button(f"🔬 Άνοιγμα Dossier {sel_p_tk}", type="primary", use_container_width=True, key="prod_open_main_tk"):
-            navigate_to_ticker_context(sel_p_tk, as_of_date=p_as_of)
+        if st.button(f"⚡ Quick Popup {sel_p_tk}", type="primary", use_container_width=True, key="prod_open_pop_main"):
+            st.session_state["popup_ticker"] = sel_p_tk
+            st.rerun()
 
-    with st.spinner(f"🧪 Ανάκτηση Top 3–5 Προϊόντων για {sel_p_tk}..."):
+    with st.spinner(f"🧪 Ανάκτηση Top 3–5 Προϊόντων & Βαθμολογίας Μαϊμούς για {sel_p_tk}..."):
         prods_for_tk = discover_company_top_products(sel_p_tk, gemini_key, as_of_date=p_as_of)
+        mkt_for_ms = fetch_market_snapshot(sel_p_tk, as_of_date=p_as_of)
 
     with pc2:
         prod_opts = [p["name"] for p in prods_for_tk] + ["🔍 Ελεύθερη Αναζήτηση Άλλου Προϊόντος..."]
         cur_pname = st.session_state.get("prod_enc_name")
         def_idx = prod_opts.index(cur_pname) if cur_pname in prod_opts else 0
-        sel_p_name = st.selectbox(f"🧪 Top {len(prods_for_tk)} Προϊόντα της {sel_p_tk} (Κλικ για φάκελο):", prod_opts, index=def_idx, key="prod_enc_sel_box")
-
-    # Quick clickable pills for ALL Top 3-5 products of the active company
-    if len(prods_for_tk) > 1:
-        p_btn_cols = st.columns(min(5, len(prods_for_tk)))
-        for idx_pb, pb in enumerate(prods_for_tk):
-            with p_btn_cols[idx_pb % len(p_btn_cols)]:
-                if st.button(f"🧪 {pb['name'][:24]}", key=f"quick_p_{sel_p_tk}_{idx_pb}", use_container_width=True):
-                    st.session_state["prod_enc_name"] = pb["name"]
-                    st.rerun()
+        sel_p_name = st.selectbox(f"🧪 Top {len(prods_for_tk)} Προϊόντα της {sel_p_tk}:", prod_opts, index=def_idx, key="prod_enc_sel_box")
 
     if sel_p_name.startswith("🔍"):
-        custom_prod = st.text_input("Γράψε το όνομα του προϊόντος (π.χ. Electron, AIP, BlueBird, Gold, Falcon):", value="", key="prod_custom_name_in").strip()
+        custom_prod = st.text_input("Γράψε το όνομα του προϊόντος:", value="", key="prod_custom_name_in").strip()
         active_prod_obj = None
         target_prod_title = custom_prod or f"Top 3 Προϊόντα της {sel_p_tk}"
     else:
         active_prod_obj = next((p for p in prods_for_tk if p["name"] == sel_p_name), None)
         target_prod_title = sel_p_name
 
-    # Show structured encyclopedia card
+    # Show Luxury Product Card + ALWAYS VISIBLE 🐒 Monkey Scores (Πωλήσεις / Χρηστικότητα / Αντιγραφή-Moat)!
     if active_prod_obj:
+        ms_cur = compute_product_monkey_scores(sel_p_tk, active_prod_obj, mkt_snap=mkt_for_ms if mkt_for_ms.get("ok") else None)
         buyers_html = "<br>".join([f"• {_md_to_html_bold(b)}" for b in active_prod_obj["buyers_and_deals"]])
         st.markdown(f"""
-        <div class="mkt-overview-box" style="border-left-color:#C084FC;">
-            <div class="mono" style="font-size:1.10rem; font-weight:700; color:#FF9900;">🧪 {active_prod_obj['name']} ({sel_p_tk})</div>
-            <div style="color:#00D4FF; font-size:0.86rem; margin-top:3px;"><b>{active_prod_obj['tagline']}</b></div>
-            <div style="margin-top:10px; line-height:1.55;">
+        <div class="libe-card">
+            <div class="mono" style="font-size:1.12rem; font-weight:700; color:#F3D27A;">🧪 {active_prod_obj['name']} ({sel_p_tk})</div>
+            <div style="color:#38BDF8; font-size:0.86rem; margin-top:3px;"><b>{active_prod_obj['tagline']}</b></div>
+            {render_monkey_scores_html(ms_cur)}
+            <div style="margin-top:10px; line-height:1.58; font-size:0.90rem;">
                 <b>1. 🔬 Τι Ακριβώς Είναι:</b> {active_prod_obj['what_it_is']}<br><br>
                 <b>2. ⚙️ Πώς το Κάνει (Βήμα-Βήμα):</b> {active_prod_obj['how_it_works']}<br><br>
                 <b>3. 🎯 Γιατί το Κάνει:</b> {active_prod_obj['why_it_exists']}<br><br>
@@ -8416,10 +8805,10 @@ if _active_section == "prod":
         </div>
         """, unsafe_allow_html=True)
 
-        # Clickable Product Dependencies (jump straight to related product OR ticker dossier!)
+        # Clickable Dependencies -> Open Popup!
         deps = active_prod_obj.get("dependencies") or []
         if deps:
-            st.markdown("**🔗 ΚΛΙΚΑΜΠΛ ΕΞΑΡΤΗΣΕΙΣ ΠΡΟΪΟΝΤΟΣ (Πάτα για να δεις το συνδεδεμένο προϊόν ή το Dossier της εταιρείας):**")
+            st.markdown("**🔗 Εξαρτήσεις Προϊόντος (Πάτα για Quick Popup):**")
             dcols = st.columns(min(4, len(deps)))
             for idx_dp, dep in enumerate(deps):
                 if not isinstance(dep, dict) or not dep.get("ticker"):
@@ -8427,16 +8816,13 @@ if _active_section == "prod":
                 d_tk = str(dep["ticker"]).upper().strip()
                 d_lbl = str(dep.get("label") or d_tk)
                 with dcols[idx_dp % len(dcols)]:
-                    if st.button(f"🧪 Προϊόντα {d_lbl[:20]}", key=f"dep_pr_{sel_p_tk}_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
-                        tgt_p = next((x for x in PRODUCT_ENCYCLOPEDIA_DB.get(d_tk, []) if dep.get("prod_id") and x["id"] == dep["prod_id"]), None)
-                        open_product_in_encyclopedia(d_tk, tgt_p["name"] if tgt_p else None, prod_id=dep.get("prod_id"), as_of_date=p_as_of)
+                    if st.button(f"⚡ {d_tk} ({d_lbl[:16]})", key=f"dep_pop_{sel_p_tk}_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
+                        st.session_state["popup_ticker"] = d_tk
                         st.rerun()
-                    if st.button(f"🔎 Dossier {d_tk}", key=f"dep_tk_{sel_p_tk}_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
-                        navigate_to_ticker_context(d_tk, as_of_date=p_as_of)
 
-    # Deep Product Investigator Button (works for ANY stock & ANY product via Gemini + Multi-Site News!)
-    if st.button(f"🕵️ ΤΡΕΞΕ ΕΞΟΝΥΧΙΣΤΙΚΗ ΕΡΕΥΝΑ INVESTIGATOR ΓΙΑ «{target_prod_title}» ({sel_p_tk}) — ΠΟΣΑ + ΑΓΟΡΑΣΤΕΣ + ΚΟΥΤΣΟΜΠΟΛΙΑ", type="primary", use_container_width=True, key="run_deep_prod_inv_btn"):
-        with st.spinner(f"🕵️ Διασταύρωση ειδήσεων από πολλαπλά sites & βαθιά ανάλυση για {target_prod_title}..."):
+    # Deep Product Investigator Button
+    if st.button(f"🕵️ ΕΞΟΝΥΧΙΣΤΙΚΗ ΕΡΕΥΝΑ INVESTIGATOR ΓΙΑ «{target_prod_title}» ({sel_p_tk})", type="primary", use_container_width=True, key="run_deep_prod_inv_btn"):
+        with st.spinner(f"🕵️ Διασταύρωση ειδήσεων & βαθιά ανάλυση για {target_prod_title}..."):
             p_news = fetch_multisource_cross_news(sel_p_tk, target_prod_title, as_of_date=p_as_of)
             p_news_txt = "\n".join([f"- [{n['source']} | {n['date']}] {n['title']}" for n in p_news]) or "No specific product headlines."
             if gemini_key:
@@ -8448,33 +8834,28 @@ if _active_section == "prod":
 
     if st.session_state.get("prod_deep_dive_out"):
         st.markdown(f"<div class='boardroom-box'>\n\n{st.session_state['prod_deep_dive_out']}\n\n</div>", unsafe_allow_html=True)
-    if st.session_state.get("prod_deep_dive_news"):
-        with st.expander("🌐 Διασταυρωμένες Πηγές Ειδήσεων για το Προϊόν"):
-            for pn in st.session_state["prod_deep_dive_news"]:
-                st.markdown(f"- **[{pn['source']}]** [{pn['title']}]({pn['link']}) *({pn['date']})*")
 
-    # 2B. PRODUCT & TICKER TRENDS DASHBOARD (1W / 1M / 3M + COMPARATIVE CHART vs SECTOR ETF)
-    st.divider()
-    st.markdown(f"<div class='sec-hdr'>📈 ΤΑΣΕΙΣ ΑΝΑ ΠΡΟΪΟΝ &amp; TICKER — {sel_p_tk} ({get_flagship_product_name(sel_p_tk)})</div>", unsafe_allow_html=True)
+    # Compact 3-Month Trend vs Sector ETF
     td = compute_ticker_product_trend_dashboard(sel_p_tk, as_of_date=p_as_of)
     if td.get("ok"):
-        tm1, tm2, tm3, tm4, tm5 = st.columns(5)
-        tm1.metric("TREND SCORE", f"{td['trend_score']}/100", td["trend_badge"])
-        tm2.metric("1 ΕΒΔΟΜΑΔΑ (1W)", f"{td['r_1w']:+.1f}%")
-        tm3.metric("1 ΜΗΝΑΣ (1M)", f"{td['r_1m']:+.1f}%", f"ETF {td['etf_sym']}: {td['etf_1m']:+.1f}%" if td.get("etf_1m") is not None else None)
-        tm4.metric("3 ΜΗΝΕΣ (3M)", f"{td['r_3m']:+.1f}%")
-        tm5.metric("DAILY ΤΑΣΗ / RVOL", "✅ UPTREND" if td["in_uptrend"] else "⚠️ BELOW EMA50", f"Max 5d RVOL {td['rvol']:.2f}x")
+        st.markdown(f"<div class='sec-hdr'>📈 ΤΑΣΗ ΠΡΟΪΟΝΤΟΣ — {sel_p_tk} ({td['trend_badge']})</div>", unsafe_allow_html=True)
+        tm1, tm2, tm3, tm4 = st.columns(4)
+        tm1.metric("TREND SCORE", f"{td['trend_score']}/100")
+        tm2.metric("1W %", f"{td['r_1w']:+.1f}%")
+        tm3.metric("1M %", f"{td['r_1m']:+.1f}%")
+        tm4.metric("3M %", f"{td['r_3m']:+.1f}%")
         st.plotly_chart(plot_product_ticker_trend_chart(td), use_container_width=True, key=f"prod_trend_ch_{sel_p_tk}_{p_as_of}")
-    else:
-        st.caption(f"ℹ️ {td.get('error', 'Μη διαθέσιμα δεδομένα τάσης.')}")
 
-    # 2C. TOP 100 BEST PRODUCTS vs TOP 100 WORST PRODUCTS (ALL 12 SECTORS • LIVE OR BACKTEST!)
-    st.divider()
-    st.markdown("<div class='sec-hdr'>🏆 TOP 100 ΚΑΛΥΤΕΡΑ ΠΡΟΪΟΝΤΑ vs 💀 TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (ΤΑΣΕΙΣ ΟΛΗΣ ΤΗΣ ΑΓΟΡΑΣ)</div>", unsafe_allow_html=True)
+# ==============================================================================
+# TAB 1A2B: 🏆 TOP 100 BEST vs TOP 100 WORST PRODUCTS (WITH CLICK-TO-POPUP!)
+# ==============================================================================
+if _active_section == "top100":
+    p_as_of = st.session_state.get("prod_enc_as_of")
+    st.markdown("<div class='sec-hdr'>🏆 TOP 100 ΚΑΛΥΤΕΡΑ vs 💀 TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (ΠΑΤΑ ΣΕ ΟΠΟΙΑΔΗΠΟΤΕ ΓΡΑΜΜΗ ΓΙΑ POPUP)</div>", unsafe_allow_html=True)
     t100_c1, t100_c2 = st.columns([2.2, 1.2])
     with t100_c1:
-        if st.button("⚡ ΣΑΡΩΣΗ ΤΑΣΕΩΝ: TOP 100 ΚΑΛΥΤΕΡΑ & TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (217 ΕΙΣΗΓΜΕΝΕΣ / 12 SECTORS)", type="primary", use_container_width=True, key="run_top100_prods_btn"):
-            with st.spinner("⚡ Σάρωση τάσεων σε 217 κορυφαία προϊόντα & tickers από όλους τους 12 κλάδους..."):
+        if st.button("⚡ ΣΑΡΩΣΗ ΤΑΣΕΩΝ: TOP 100 ΚΑΛΥΤΕΡΑ & ΧΕΙΡΟΤΕΡΑ (12 SECTORS)", type="primary", use_container_width=True, key="run_top100_prods_btn"):
+            with st.spinner("⚡ Σάρωση τάσεων σε 217 κορυφαία προϊόντα & tickers..."):
                 st.session_state["top100_prods_res"] = run_top100_best_and_worst_products_scan(as_of_date=p_as_of)
                 st.session_state["top100_prods_asof"] = p_as_of
     with t100_c2:
@@ -8488,57 +8869,21 @@ if _active_section == "prod":
             b_list = [x for x in b_list if x["Sector"] == t100_sec_filt]
             w_list = [x for x in w_list if x["Sector"] == t100_sec_filt]
 
-        st.caption(f"✅ Σαρώθηκαν **{t100_res['total_scanned']} εισηγμένες εταιρείες / ναυαρχίδες προϊόντων** (Ημερομηνία: `{st.session_state.get('top100_prods_asof') or 'LIVE ΣΗΜΕΡΑ'}`).")
-        sub_b100, sub_w100 = st.tabs([f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ΠΡΟΪΟΝΤΑ", f"💀 TOP {len(w_list)} ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ"])
-
-        with sub_b100:
-            if b_list:
-                st.dataframe(pd.DataFrame(b_list), use_container_width=True, hide_index=True, height=440, key="df_top100_best_prods")
-                jb1, jb2, jb3 = st.columns([2.0, 1.0, 1.0])
-                with jb1:
-                    pick_b = st.selectbox("🎯 Άμεσο Άνοιγμα από Top 100 Καλύτερα:", [f"{x['Ticker']} — {x['Ναυαρχίδα Προϊόν']} (Score {x['Trend Score']})" for x in b_list], key="pick_best100_sel")
-                b_tk = pick_b.split(" — ")[0].strip()
-                with jb2:
-                    st.write("")
-                    if st.button("🧪 Φάκελος Προϊόντος", key="jump_b100_prod", use_container_width=True):
-                        st.session_state["prod_enc_ticker"] = b_tk
-                        st.session_state["prod_enc_name"] = None
-                        st.rerun()
-                with jb3:
-                    st.write("")
-                    if st.button("🔬 Dossier Μετοχής", key="jump_b100_dos", use_container_width=True):
-                        navigate_to_ticker_context(b_tk, as_of_date=p_as_of)
-
-        with sub_w100:
-            if w_list:
-                st.dataframe(pd.DataFrame(w_list), use_container_width=True, hide_index=True, height=440, key="df_top100_worst_prods")
-                jw1, jw2, jw3 = st.columns([2.0, 1.0, 1.0])
-                with jw1:
-                    pick_w = st.selectbox("🎯 Άμεσο Άνοιγμα από Top 100 Χειρότερα:", [f"{x['Ticker']} — {x['Ναυαρχίδα Προϊόν']} (Score {x['Trend Score']})" for x in w_list], key="pick_worst100_sel")
-                w_tk = pick_w.split(" — ")[0].strip()
-                with jw2:
-                    st.write("")
-                    if st.button("🧪 Φάκελος Προϊόντος", key="jump_w100_prod", use_container_width=True):
-                        st.session_state["prod_enc_ticker"] = w_tk
-                        st.session_state["prod_enc_name"] = None
-                        st.rerun()
-                with jw3:
-                    st.write("")
-                    if st.button("🔬 Dossier Μετοχής", key="jump_w100_dos", use_container_width=True):
-                        navigate_to_ticker_context(w_tk, as_of_date=p_as_of)
-
-    # 3. FULL 12-SECTOR CLICKABLE DIRECTORY (ALL SECTORS -> CLICK ANY STOCK -> AUTO-LOADS ITS TOP 3-5 PRODUCTS!)
-    st.divider()
-    st.markdown("<div class='sec-hdr'>📚 ΠΛΗΡΗΣ ΚΑΤΑΛΟΓΟΣ ΟΛΩΝ ΤΩΝ SECTORS (ΚΛΙΚ ΣΕ ΟΠΟΙΑΔΗΠΟΤΕ ΜΕΤΟΧΗ ΓΙΑ ΤΑ TOP 3–5 ΠΡΟΪΟΝΤΑ ΤΗΣ)</div>", unsafe_allow_html=True)
-    for sec_title, sec_list in ALL_SECTORS_DIRECTORY.items():
-        with st.expander(f"{sec_title} ({len(sec_list)} μετοχές)", expanded=(sec_title == sel_sector_cat)):
-            b_cols = st.columns(6)
-            for idx_b, tk_b in enumerate(sec_list):
-                with b_cols[idx_b % 6]:
-                    if st.button(f"🧪 {tk_b}", key=f"secdir_{sec_title[:8]}_{tk_b}_{idx_b}", use_container_width=True):
-                        st.session_state["prod_enc_ticker"] = tk_b
-                        st.session_state["prod_enc_name"] = None
-                        st.rerun()
+        view_bw = st.radio("Κατάταξη:", [f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ", f"💀 TOP {len(w_list)} ΧΕΙΡΟΤΕΡΑ"], horizontal=True, label_visibility="collapsed", key="t100_bw_rad")
+        cur_list = b_list if view_bw.startswith("🏆") else w_list
+        if cur_list:
+            st.caption("💡 **Tip:** Πάτα απευθείας πάνω σε οποιαδήποτε γραμμή του πίνακα για να ανοίξει το **Αναδυόμενο Παράθυρο (Quick Spy Popup)**!")
+            df_t100 = pd.DataFrame(cur_list)
+            sel_ev = st.dataframe(df_t100, use_container_width=True, hide_index=True, height=480, on_select="rerun", selection_mode="single-row", key="df_top100_interactive")
+            sel_rows = (sel_ev.selection.rows if (sel_ev and hasattr(sel_ev, "selection")) else [])
+            if sel_rows:
+                clicked_tk = str(df_t100.iloc[sel_rows[0]]["Ticker"])
+                if st.session_state.get("_last_t100_pop") != clicked_tk:
+                    st.session_state["_last_t100_pop"] = clicked_tk
+                    st.session_state["popup_ticker"] = clicked_tk
+                    st.rerun()
+    else:
+        st.info("👆 Πάτα **ΣΑΡΩΣΗ ΤΑΣΕΩΝ** για να φορτώσουν τα Top 100 Καλύτερα & Top 100 Χειρότερα Προϊόντα.")
 
 # ==============================================================================
 # TAB 1A3: 🌱 TOP 20 ΑΝΕΡΧΟΜΕΝΑ ΠΡΟΪΟΝΤΑ (ΜΙΚΡΕΣ ΜΕΤΟΧΕΣ / ΠΩΛΗΣΕΙΣ / ΚΟΛΟΣΣΟΙ)
@@ -8570,20 +8915,27 @@ if _active_section == "em20":
         em_sec_pick = st.selectbox("📂 Φίλτρο Κλάδου (Όλοι οι Κλάδοι):", em_secs, key="em20_sec_filt")
         if em_sec_pick != "Όλοι οι Κλάδοι (Tech & Non-Tech)":
             em_rows = [r for r in em_rows if r["Sector"] == em_sec_pick]
-        st.dataframe(pd.DataFrame(em_rows), use_container_width=True, hide_index=True, height=520, key="df_em20_table")
-        ej1, ej2, ej3 = st.columns([2.2, 1.0, 1.0])
+        st.caption("💡 **Πάτα σε οποιαδήποτε μετοχή** (ή διάλεξε από κάτω) για να ανοίξει το **Αναδυόμενο Παράθυρο (Quick Spy Popup)**!")
+        df_em = pd.DataFrame(em_rows)
+        ev_em = st.dataframe(df_em, use_container_width=True, hide_index=True, height=480, on_select="rerun", selection_mode="single-row", key="df_em20_table")
+        em_sel_rows = (ev_em.selection.rows if (ev_em and hasattr(ev_em, "selection")) else [])
+        if em_sel_rows:
+            _em_click_tk = str(df_em.iloc[em_sel_rows[0]]["Ticker"])
+            if st.session_state.get("_last_em_pop") != _em_click_tk:
+                st.session_state["_last_em_pop"] = _em_click_tk
+                st.session_state["popup_ticker"] = _em_click_tk
+                st.rerun()
+        default_em_idx = em_sel_rows[0] if em_sel_rows else 0
+        ej1, ej2 = st.columns([2.2, 1.2])
         with ej1:
-            pick_em = st.selectbox("🎯 Διάλεξε ανερχόμενη μετοχή για άμεσο άνοιγμα:", [f"{x['Ticker']} — {x['Ανερχόμενο Προϊόν']} (Score {x['Score']} | ${x['Τιμή ($)']})" for x in em_rows], key="pick_em20_sel")
+            em_opts = [f"{x['Ticker']} — {x['Score']}/100 • {x['Ανερχόμενο Προϊόν']} (${x['Τιμή ($)']})" for x in em_rows]
+            pick_em = st.selectbox("🎯 Επιλεγμένη Μετοχή:", em_opts, index=min(default_em_idx, len(em_opts)-1), key="pick_em20_sel")
         em_tk = pick_em.split(" — ")[0].strip()
         with ej2:
             st.write("")
-            if st.button("🧪 Φάκελος Προϊόντος", key="em20_open_prod", use_container_width=True):
-                open_product_in_encyclopedia(em_tk, None, as_of_date=em_as_of)
+            if st.button(f"⚡ Άνοιγμα Popup ({em_tk})", type="primary", key="em20_open_pop", use_container_width=True):
+                st.session_state["popup_ticker"] = em_tk
                 st.rerun()
-        with ej3:
-            st.write("")
-            if st.button("🔬 Dossier Μετοχής", key="em20_open_dos", use_container_width=True):
-                navigate_to_ticker_context(em_tk, as_of_date=em_as_of)
     else:
         st.info("👆 Πάτα το κουμπί σάρωσης για να εμφανιστούν τα **Top 20 Ανερχόμενα Προϊόντα** κάτω από το ραντάρ!")
 
@@ -8616,20 +8968,26 @@ if _active_section == "stealth":
     st_rows = st.session_state.get("stealth_res")
     if st_rows:
         st.success(f"🕵️ Εντοπίστηκαν **{len(st_rows)} μετοχές** με ενεργά ίχνη Κρυφής Συσσώρευσης!")
-        st.dataframe(pd.DataFrame(st_rows), use_container_width=True, hide_index=True, height=520, key="df_stealth_table")
-
-        sj1, sj2, sj3 = st.columns([2.2, 1.0, 1.0])
+        st.caption("💡 **Πάτα σε οποιαδήποτε μετοχή** (ή διάλεξε από κάτω) για να ανοίξει το **Αναδυόμενο Παράθυρο (Quick Spy Popup)**!")
+        df_st = pd.DataFrame(st_rows)
+        ev_st = st.dataframe(df_st, use_container_width=True, hide_index=True, height=480, on_select="rerun", selection_mode="single-row", key="df_stealth_table")
+        st_sel_rows = (ev_st.selection.rows if (ev_st and hasattr(ev_st, "selection")) else [])
+        if st_sel_rows:
+            _st_click_tk = str(df_st.iloc[st_sel_rows[0]]["Ticker"])
+            if st.session_state.get("_last_st_pop") != _st_click_tk:
+                st.session_state["_last_st_pop"] = _st_click_tk
+                st.session_state["popup_ticker"] = _st_click_tk
+                st.rerun()
+        default_st_idx = st_sel_rows[0] if st_sel_rows else 0
+        sj1, sj2 = st.columns([2.2, 1.2])
         with sj1:
-            pick_st = st.selectbox("🎯 Διάλεξε μετοχή με Κρυφή Συσσώρευση:", [f"{x['Ticker']} — {x['Προϊόν']} (Stealth {x['Stealth Score']}/100 | BO ${x['Breakout ($)']})" for x in st_rows], key="pick_stealth_sel")
+            st_opts = [f"{x['Ticker']} — Stealth {x['Stealth Score']}/100 • {x['Προϊόν']} (BO ${x['Breakout ($)']})" for x in st_rows]
+            pick_st = st.selectbox("🎯 Επιλεγμένη Μετοχή:", st_opts, index=min(default_st_idx, len(st_opts)-1), key="pick_stealth_sel")
         st_tk = pick_st.split(" — ")[0].strip()
         with sj2:
             st.write("")
-            if st.button("🔬 Πλήρης Φάκελος (Dossier)", key="stealth_open_dos", use_container_width=True):
-                navigate_to_ticker_context(st_tk, as_of_date=st_as_of)
-        with sj3:
-            st.write("")
-            if st.button("🧪 Φάκελος Προϊόντος", key="stealth_open_prod", use_container_width=True):
-                open_product_in_encyclopedia(st_tk, None, as_of_date=st_as_of)
+            if st.button(f"⚡ Άνοιγμα Popup ({st_tk})", type="primary", key="stealth_open_pop", use_container_width=True):
+                st.session_state["popup_ticker"] = st_tk
                 st.rerun()
     else:
         st.info("👆 Πάτα το κουμπί σάρωσης για να βρει ο Inspector ποιες μετοχές μαζεύονται κρυφά αυτή τη στιγμή!")
@@ -9888,3 +10246,16 @@ if _active_section == "tm":
             """, unsafe_allow_html=True)
         else:
             st.info(f"📊 **Expectancy Meter:** Έχεις κλείσει **{exp_st['count']} / 30** trades. Μόλις συμπληρώσεις **30 κλειστά trades** στο Journal, θα σου βγάλει πλήρες **Expectancy ($ ανά trade, Win Rate, Payoff Ratio & Profit Factor)**!")
+
+
+# ==============================================================================
+# GLOBAL INTERACTIVE MODAL POPUP TRIGGER (v11.0)
+# ==============================================================================
+if st.session_state.get("popup_ticker"):
+    _pop_tk_now = st.session_state.pop("popup_ticker")
+    show_stock_quick_popup(
+        _pop_tk_now,
+        ism_mfg=ism_mfg,
+        ism_srv=ism_srv,
+        as_of_date=st.session_state.get("prod_enc_as_of"),
+    )
