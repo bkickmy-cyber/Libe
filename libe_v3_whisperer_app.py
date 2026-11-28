@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.2",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.3",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -142,6 +142,21 @@ st.markdown("""
         background-color: #1F1707; border: 1.5px solid #FF9900; border-left: 6px solid #FF9900;
         border-radius: 6px; padding: 13px 18px; color: #FEF3C7; margin-bottom: 10px;
         font-family: 'JetBrains Mono', monospace;
+    }
+    .verdict-spike {
+        background: linear-gradient(135deg, #2A1903 0%, #1F0B1E 100%);
+        border: 2px solid #F59E0B; border-left: 6px solid #C084FC;
+        border-radius: 6px; padding: 13px 18px; color: #FEF3C7; margin-bottom: 10px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .shock-news-card {
+        background: linear-gradient(135deg, #210912 0%, #0D1322 100%);
+        border: 1.5px solid #FF3355; border-left: 5px solid #FF9900;
+        border-radius: 7px; padding: 12px 15px; margin-bottom: 10px; color: #F8FAFC;
+    }
+    .trend-sector-card {
+        background-color: #081526; border: 1px solid #1E3A5F; border-top: 3px solid #00FF9C;
+        border-radius: 7px; padding: 11px 13px; margin-bottom: 8px;
     }
     .verdict-avoid {
         background-color: #2B0A10; border: 1.5px solid #FF3355; border-left: 6px solid #FF3355;
@@ -369,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.2 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.3 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2067,7 +2082,7 @@ def run_financial_mc_and_monkey(mkt: dict, ev: dict, n_sims: int = 1000) -> dict
     }
 
 
-def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = None, horizon_days: int = 252, n_sims: int = 800) -> dict:
+def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = None, horizon_days: int = 252, n_sims: int = 800, has_spike_catalyst: bool = False) -> dict:
     """
     Computes Monte Carlo Ghost projections for 3M (63d), 6M (126d), 1Y (252d), plus 5Y & 10Y compounding bands,
     AND generates translucent synthetic "Ghost Candlesticks" (OHLC) along the expected direction combining:
@@ -2104,6 +2119,9 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
 
     rng = np.random.default_rng(123)
     dt_shocks = rng.normal(mu_daily - 0.5 * sigma * sigma, sigma, size=(n_sims, horizon_days))
+    # If there is an active short-term catalyst (Insider Cluster / Positive News), add a realistic 1-month spike impulse before long-term gravity!
+    if has_spike_catalyst and horizon_days >= 25:
+        dt_shocks[:, :20] += 0.0045
     paths = last_px * np.exp(np.cumsum(dt_shocks, axis=1))
     paths = np.hstack([np.full((n_sims, 1), last_px), paths])
 
@@ -2890,6 +2908,100 @@ HEATMAP_UNIVERSE = [
     ("Space & Quantum", "RKLB"), ("Space & Quantum", "ASTS"), ("Space & Quantum", "IONQ"), ("Space & Quantum", "RGTI"),
     ("Consumer & Health", "AMZN"), ("Consumer & Health", "UBER"), ("Consumer & Health", "HIMS"), ("Consumer & Health", "WMT"),
 ]
+
+
+# ==============================================================================
+# GLOBAL & US SECTOR MEGATRENDS + BREAKING SHOCK NEWS / SCANDALS ENGINE (v6.3)
+# ==============================================================================
+SECTOR_TREND_ETFS = [
+    ("🤖 AI & Semiconductors", "SMH", "NVDA, AMD, MRVL, MU, ARM"),
+    ("⚛️ Nuclear & Uranium", "URA", "CCJ, OKLO, SMR, VST"),
+    ("🚀 Space & Defense", "ITA", "RKLB, ASTS, LMT, PLTR"),
+    ("🏦 Fintech & Crypto", "FINX", "SOFI, HOOD, NU, COIN, MARA"),
+    ("🏗️ Homebuilders & Infra", "ITB", "DHI, LEN, KBH, TOL"),
+    ("🧬 Biotech & Healthcare", "XBI", "HIMS, VRTX, MRNA, AMGN"),
+    ("⛽ Traditional Energy", "XLE", "XOM, SLB, HAL, RIG"),
+    ("🛒 Consumer & Retail", "XLY", "AMZN, UBER, WMT, COST"),
+]
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_sector_megatrends_and_shocks() -> dict:
+    """Computes 1M & 3M relative strength across major US/Global sectors + pulls top breaking market/scandal news."""
+    def _get_sec(spec):
+        name, etf, leaders = spec
+        try:
+            h = yf.Ticker(etf).history(period="4mo", interval="1d", auto_adjust=False)
+            if h is not None and len(h) >= 22:
+                c = h["Close"].dropna()
+                r_1m = (float(c.iloc[-1]) / float(c.iloc[-21]) - 1.0) * 100.0
+                r_3m = (float(c.iloc[-1]) / float(c.iloc[0]) - 1.0) * 100.0
+                return {"sector": name, "etf": etf, "leaders": leaders, "ret_1m": round(r_1m, 2), "ret_3m": round(r_3m, 2)}
+        except Exception:
+            pass
+        return None
+
+    sectors = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for res in ex.map(_get_sec, SECTOR_TREND_ETFS):
+            if res:
+                sectors.append(res)
+    sectors.sort(key=lambda x: (x["ret_1m"] * 0.6 + x["ret_3m"] * 0.4), reverse=True)
+
+    # Pull breaking high-impact / shock / scandal / geopolitical market news from Google News RSS
+    shock_items = []
+    queries = [
+        "stock market breaking scandal OR investigation OR ban OR tariff OR Nvidia OR China OR Fed",
+        "Wall Street shock OR SEC probe OR earnings surprise OR merger",
+    ]
+    seen_t = set()
+    for q in queries:
+        try:
+            url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=en-US&gl=US&ceid=US:en"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            if r.status_code == 200:
+                root = ET.fromstring(r.content)
+                for it in root.findall(".//item")[:6]:
+                    title = (it.findtext("title") or "").strip()
+                    pub = (it.findtext("pubDate") or "")[:16]
+                    src_el = it.find("source")
+                    src = src_el.text.strip() if (src_el is not None and src_el.text) else "Market Wire"
+                    link = (it.findtext("link") or "").strip()
+                    if title and title not in seen_t:
+                        seen_t.add(title)
+                        shock_items.append({"title": title, "source": src, "date": pub, "link": link})
+        except Exception:
+            continue
+
+    return {"sectors": sectors, "shocks": shock_items[:10]}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_gemini_trends_and_shocks_brief(api_key: str, sectors_txt: str, shocks_txt: str, ism_mfg: float, ism_srv: float) -> str:
+    prompt = f"""Είσαι ο Chief Macro Strategist ενός κορυφαίου Hedge Fund. Γράψε σε κοφτερά, ζωντανά ΕΛΛΗΝΙΚΑ μια σύντομη στρατηγική ανάλυση (3 ενότητες):
+
+ΔΕΔΟΜΕΝΑ ΚΛΑΔΩΝ (1M / 3M αποδόσεις ETF) & ISM PMI ({ism_mfg:.1f} / {ism_srv:.1f}):
+{sectors_txt}
+
+ΤΡΑΝΤΑΧΤΑ ΝΕΑ / ΣΚΑΝΔΑΛΑ / ΓΕΩΠΟΛΙΤΙΚΑ ΣΗΜΕΡΑ:
+{shocks_txt}
+
+ΔΩΣΕ:
+1. **🔥 ΠΟΥ ΠΑΕΙ ΤΟ ΧΡΗΜΑ ΤΩΡΑ (ΚΛΑΔΟΙ ΠΟΥ ΑΝΑΖΗΤΑΜΕ):** Ποιοι 2-3 κλάδοι έχουν πραγματική ζήτηση & ούριο άνεμο τώρα (και γιατί).
+2. **⛔ ΤΙ ΑΠΟΚΛΕΙΟΥΜΕ / ΚΛΑΔΟΙ ΠΑΓΙΔΑ:** Ποιοι κλάδοι πιέζονται και θέλουν προσοχή ή μόνο Short.
+3. **🚨 ΑΠΟΚΩΔΙΚΟΠΟΙΗΣΗ ΤΩΝ ΠΙΟ ΤΡΑΝΤΑΧΤΩΝ ΝΕΩΝ / ΣΚΑΝΔΑΛΩΝ:** Ποια 3 νέα από τη λίστα έχουν πραγματική δύναμη να κουνήσουν την αγορά (και ποιες μετοχές επηρεάζουν άμεσα).
+"""
+    clean_key = api_key.strip()
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": clean_key}
+    for mdl in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            r = requests.post(url, headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
+            if r.status_code == 200:
+                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception:
+            continue
+    return ""
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -3750,6 +3862,41 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     if not wait_reasons:
         wait_reasons.append(f"Καθαρή διάσπαση πάνω από το Breakout (${mkt['breakout_lvl']:.2f}) με όγκο RVOL > 2x")
 
+    # UNIFIED BRAIN (v6.3): Integrate Financial Efficiency "Monkey" & Monte Carlo Ghost into Score & Verdict!
+    pre_ev = {"cash": cash, "debt": debt, "runway_months": runway_months, "score": score, "dilution_risk": dilution_risk}
+    fin_mc = run_financial_mc_and_monkey(mkt, pre_ev, n_sims=600)
+    # Check if there is a short-term spike catalyst (insider cluster buy or strong positive news)
+    has_spike_cat = (ins_st == "BULLISH_CLUSTER") or any(
+        any(kw in (n.get("title") or "").lower() for kw in POSITIVE_NEWS_KW)
+        for n in (mkt.get("news") or [])[:4]
+    )
+    px_ghost = compute_mc_price_ghost(mkt["hist"], score, fin_mc=fin_mc, horizon_days=252, n_sims=600, has_spike_catalyst=has_spike_cat)
+
+    ghost_is_bear = bool(px_ghost.get("ok") and "ΠΤΩΤΙΚΗ" in px_ghost.get("dir_lbl", ""))
+    monkey_is_trap = ("ΖΟΜΠΙ" in fin_mc["monkey"]) or ("ΒΑΜΠΙΡ" in fin_mc["monkey"])
+
+    if ghost_is_bear or monkey_is_trap:
+        pen = 16 if (ghost_is_bear and monkey_is_trap) else 10
+        score = int(max(0, score - pen))
+        red_flags.append(f"Σύγκρουση με Φάντασμα/Μαϊμού: {fin_mc['monkey']} | {px_ghost.get('dir_lbl', '')} (Πιθ. -15%: {px_ghost.get('prob_dn15', 0):.0f}%).")
+        red_impacts.append(f"(-{pen} πόντοι + ΦΡΕΝΟ ΜΑΚΡΟΧΡΟΝΙΟΥ BUY) {fin_mc['monkey']} & {px_ghost.get('dir_lbl', '')}")
+
+        # NEVER give clean long-term BUY when Ghost is falling / Debt Zombie!
+        if action_grade.startswith("🔥") or action_grade.startswith("🟢"):
+            if has_spike_cat and in_uptrend:
+                action_grade = "⚡ SHORT-TERM SPIKE ONLY (ΟΧΙ ΜΑΚΡΟΧΡΟΝΙΟ — ΠΤΩΤΙΚΟ ΦΑΝΤΑΣΜΑ!)"
+                css_cls = "verdict-spike"
+                buy_blocked_by = "Το Φάντασμα/Μαϊμού δείχνει πτωτική πορεία (χρέος/ρίσκο) — ΜΟΝΟ για γρήγορο swing/spike με σφιχτό Stop-Loss!"
+                exec_mode = (
+                    f"ΠΡΟΣΟΧΗ: Υπάρχει βραχυχρόνιος καταλύτης (Insiders/Νέα), ΑΛΛΑ το Φάντασμα είναι πτωτικό ({fin_mc['monkey']}). "
+                    f"ΜΟΝΟ μικρή θέση για γρήγορο spike με σφιχτό Stop-Loss (${mkt['support_lvl']:.2f}) — ΟΧΙ μακροχρόνια επένδυση!"
+                )
+            else:
+                action_grade = "🕶️ HOLD / WATCH (ΜΠΛΟΚΑΡΕ ΤΟ ΦΑΝΤΑΣΜΑ)"
+                css_cls = "verdict-hold"
+                buy_blocked_by = f"Μπλοκαρίστηκε το BUY γιατί το Φάντασμα & η Μαϊμού ({fin_mc['monkey']}) βλέπουν πτώση."
+                exec_mode = "ΜΗΝ ΑΓΟΡΑΣΕΙΣ — Το τεχνικό γράφημα διαφωνεί με το Monte Carlo Φάντασμα & τα οικονομικά της εταιρείας."
+
     out = {
         "score": score,
         "mcap_eff": mcap_eff,
@@ -3769,6 +3916,8 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         "red_flags": red_flags,
         "lessons": lessons,
         "default_wait_reason": " • ".join(dict.fromkeys(wait_reasons[:3])),
+        "fin_mc": fin_mc,
+        "px_ghost": px_ghost,
     }
     out["exec_profiles"] = profile_executives(mkt, sec, out)
     return out
@@ -3943,7 +4092,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.2 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.3 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4300,8 +4449,8 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 
     # 6B. MONTE CARLO FINANCIAL EFFICIENCY ("MONKEY") + GHOST FORECAST (3M/6M/1Y/5Y/10Y + BACKTEST VERIFICATION!)
     st.markdown("<div class='sec-hdr'>👻 MONTE CARLO ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ («ΜΑΪΜΟΥΔΕΣ» ΟΙΚΟΝΟΜΙΚΩΝ) &amp; ΚΕΡΙΑ ΦΑΝΤΑΣΜΑ (3Μ • 6Μ • 1Χ • 5Χ • 10Χ)</div>", unsafe_allow_html=True)
-    fin_mc = run_financial_mc_and_monkey(mkt, ev, n_sims=800)
-    px_ghost = compute_mc_price_ghost(mkt["hist"], ev["score"], fin_mc=fin_mc, horizon_days=252, n_sims=800)
+    fin_mc = ev.get("fin_mc") or run_financial_mc_and_monkey(mkt, ev, n_sims=600)
+    px_ghost = ev.get("px_ghost") or compute_mc_price_ghost(mkt["hist"], ev["score"], fin_mc=fin_mc, horizon_days=252, n_sims=600)
 
     mc_rows_html = (
         f"<div class='mc-ghost-box'>"
@@ -4464,7 +4613,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.2")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.3")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4539,7 +4688,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.2</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.3</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -4563,9 +4712,10 @@ with s_col2:
             st.session_state["active_ticker"] = top_ticker
 
 wl_count = len(load_watchlist())
-tab_ins, tab_ov, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
+tab_ins, tab_ov, tab_tr, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
     "🔬 SPY DOSSIER",
     "🗺️ MARKET OVERVIEW",
+    "🔥 TRENDS & SHOCK NEWS",
     "⚡ AUTO-HUNT",
     "🎯 SCREENER (GAPS & BREAKDOWNS)",
     "🌍 ΔΕΙΚΤΕΣ (MACRO)",
@@ -4662,6 +4812,53 @@ with tab_ov:
             template="plotly_dark", paper_bgcolor="#05080F", height=460, margin=dict(l=6, r=6, t=36, b=6)
         )
         st.plotly_chart(fig_hm, use_container_width=True, key="mkt_overview_heatmap_fig")
+
+
+
+# ==============================================================================
+# TAB 1C: 🔥 GLOBAL & US SECTOR MEGATRENDS + BREAKING SHOCK NEWS / SCANDALS
+# ==============================================================================
+with tab_tr:
+    st.markdown("<div class='sec-hdr'>🔥 ΤΑΣΕΙΣ ΑΓΟΡΑΣ (ΤΙ ΑΝΑΖΗΤΑΜΕ &amp; ΤΙ ΑΠΟΚΛΕΙΟΥΜΕ) + ΤΑ ΠΙΟ ΤΡΑΝΤΑΧΤΑ ΝΕΑ / ΣΚΑΝΔΑΛΑ</div>", unsafe_allow_html=True)
+    with st.spinner("🔥 Σάρωση κλαδικών τάσεων ΗΠΑ/Κόσμου & τρανταχτών ειδήσεων..."):
+        tr_data = fetch_sector_megatrends_and_shocks()
+
+    secs = tr_data.get("sectors") or []
+    if secs:
+        st.markdown("**📈 ΚΑΤΑΤΑΞΗ ΚΛΑΔΩΝ (1M & 3M ΡΟΗ ΚΕΦΑΛΑΙΩΝ — ΠΑΝΩ = ΖΗΤΗΣΗ, ΚΑΤΩ = ΑΠΟΚΛΕΙΣΜΟΣ):**")
+        scols = st.columns(4)
+        for i_s, sc_item in enumerate(secs):
+            col_acc = "#00FF9C" if sc_item["ret_1m"] >= 1.5 else ("#FF3355" if sc_item["ret_1m"] <= -1.5 else "#FF9900")
+            tag_act = "🟢 ΑΝΑΖΗΤΗΣΗ" if sc_item["ret_1m"] >= 1.5 else ("🔴 ΑΠΟΚΛΕΙΣΜΟΣ / SHORT" if sc_item["ret_1m"] <= -1.5 else "🟡 ΟΥΔΕΤΕΡΟΣ")
+            with scols[i_s % 4]:
+                st.markdown(f"""
+                <div class="trend-sector-card" style="border-top-color:{col_acc};">
+                    <div class="mono" style="font-size:0.86rem; font-weight:700; color:#F8FAFC;">{sc_item['sector']} ({sc_item['etf']})</div>
+                    <div class="mono" style="font-size:0.80rem; margin-top:4px; color:{col_acc};"><b>1M: {sc_item['ret_1m']:+.1f}%</b> | 3M: {sc_item['ret_3m']:+.1f}% — {tag_act}</div>
+                    <div style="font-size:0.75rem; color:#94A3B8; margin-top:4px;">Ηγέτες: {sc_item['leaders']}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+    shocks = tr_data.get("shocks") or []
+    if gemini_key and (secs or shocks):
+        secs_txt = "\n".join([f"- {x['sector']} ({x['etf']}): 1M {x['ret_1m']:+.1f}%, 3M {x['ret_3m']:+.1f}% (Leaders: {x['leaders']})" for x in secs])
+        shocks_txt = "\n".join([f"- [{s['date']}] {s['title']} ({s['source']})" for s in shocks[:8]])
+        with st.spinner("🧠 Το Gemini αποκωδικοποιεί τις τάσεις της περιόδου & τα πιο τρανταχτά νέα..."):
+            ai_tr = run_gemini_trends_and_shocks_brief(gemini_key, secs_txt, shocks_txt, ism_mfg, ism_srv)
+        if ai_tr:
+            st.markdown(f"<div class='boardroom-box'>\n\n{ai_tr}\n\n</div>", unsafe_allow_html=True)
+
+    st.markdown("<div class='sec-hdr'>🚨 ΤΑ ΠΙΟ ΤΡΑΝΤΑΧΤΑ ΝΕΑ, ΣΚΑΝΔΑΛΑ &amp; SHOCKS ΤΗΣ ΑΓΟΡΑΣ (LIVE WIRE)</div>", unsafe_allow_html=True)
+    if shocks:
+        for sk in shocks:
+            st.markdown(f"""
+            <div class="shock-news-card">
+                <div style="font-size:0.92rem; font-weight:700; color:#FF9900;">🚨 {sk['title']}</div>
+                <div class="mono" style="font-size:0.76rem; color:#94A3B8; margin-top:4px;">Πηγή: {sk['source']} &nbsp;|&nbsp; {sk['date']} &nbsp;|&nbsp; <a href="{sk['link']}" target="_blank" style="color:#00D4FF;">Άνοιγμα Είδησης ↗</a></div>
+            </div>
+            """, unsafe_allow_html=True)
+    else:
+        st.info("Δεν βρέθηκαν έκτακτα shock news αυτή τη στιγμή.")
 
 
 
