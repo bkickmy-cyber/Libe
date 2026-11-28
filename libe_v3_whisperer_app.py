@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.8",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v10.0 PRIVATE EDITION",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -32,7 +32,7 @@ st.set_page_config(
 # ==============================================================================
 # MOBILE APP (PWA) MANIFEST & ICON INJECTOR — INSTALLS LIKE A REAL PHONE APP!
 # ==============================================================================
-_PWA_SVG = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><rect width='128' height='128' rx='24' fill='#05080F'/><rect x='6' y='6' width='116' height='116' rx='20' fill='none' stroke='#FF9900' stroke-width='4'/><text x='64' y='78' font-size='56' text-anchor='middle' fill='#00FF9C'>🕵️</text></svg>"""
+_PWA_SVG = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='g1' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#F3D27A'/><stop offset='50%' stop-color='#D4AF37'/><stop offset='100%' stop-color='#9A7B2C'/></linearGradient></defs><rect width='128' height='128' rx='26' fill='#05070B'/><path d='M64 14 L108 32 L102 82 C98 102 64 116 64 116 C64 116 30 102 26 82 L20 32 Z' fill='#0B0F19' stroke='url(#g1)' stroke-width='4'/><path d='M42 46 L42 84 L74 84' fill='none' stroke='url(#g1)' stroke-width='7' stroke-linecap='square'/><path d='M58 44 L86 44 M58 62 L80 62' fill='none' stroke='#E2E8F0' stroke-width='4.5' stroke-linecap='square'/><circle cx='88' cy='82' r='5' fill='#10B981'/></svg>"""
 _PWA_MANIFEST = json.dumps({
     "name": "LIBE FUND // Bloomberg Spy Terminal",
     "short_name": "LibeSpy v5",
@@ -399,10 +399,123 @@ st.markdown("""
         .block-container { padding-left: 0.5rem; padding-right: 0.5rem; }
         .spy-title { font-size: 0.88rem; }
     }
+
+    @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Playfair+Display:wght@600;700&display=swap');
+
+    .stApp {
+        background: radial-gradient(circle at 18% 0%, #0D1322 0%, #05070B 55%, #030508 100%) !important;
+        color: #E5E7EB !important;
+    }
+    .block-container { padding-top: 0.75rem !important; max-width: 1420px !important; }
+
+    /* Luxury Private Fund Masthead */
+    .libe-masthead {
+        background: linear-gradient(135deg, rgba(14, 19, 32, 0.96) 0%, rgba(8, 11, 18, 0.98) 65%, rgba(22, 18, 10, 0.95) 100%);
+        border: 1px solid rgba(212, 175, 55, 0.38);
+        border-top: 2px solid #D4AF37;
+        border-radius: 10px;
+        padding: 12px 20px;
+        margin-bottom: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(243, 210, 122, 0.14);
+    }
+    .libe-brand-wrap { display: flex; align-items: center; gap: 14px; }
+    .libe-brand-name {
+        font-family: 'Cinzel', 'Playfair Display', serif;
+        font-size: 1.30rem;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        background: linear-gradient(90deg, #F8E3A3 0%, #D4AF37 52%, #B58E2B 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        line-height: 1.15;
+    }
+    .libe-brand-sub {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.68rem;
+        color: #94A3B8;
+        letter-spacing: 2.2px;
+        text-transform: uppercase;
+        margin-top: 2px;
+    }
+    .libe-pill-gold {
+        background: rgba(212, 175, 55, 0.11);
+        color: #F3D27A;
+        border: 1px solid rgba(212, 175, 55, 0.45);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 600;
+    }
+    .libe-pill-emerald {
+        background: rgba(16, 185, 129, 0.12);
+        color: #34D399;
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 600;
+    }
+
+    /* Section Headers — Champagne Gold */
+    .sec-hdr {
+        color: #E5C158 !important;
+        border-bottom: 1px solid rgba(212, 175, 55, 0.25) !important;
+        letter-spacing: 1.2px !important;
+    }
+
+    /* Glassmorphic Obsidian Metric Cards */
+    div[data-testid="stMetric"] {
+        background: linear-gradient(180deg, #0C111D 0%, #080B13 100%) !important;
+        border: 1px solid rgba(212, 175, 55, 0.20) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Sleek Luxury Segmented Navigation Bar */
+    div[role="radiogroup"] {
+        gap: 8px !important;
+    }
+    div[role="radiogroup"] > label {
+        background: rgba(12, 17, 29, 0.88) !important;
+        border: 1px solid rgba(212, 175, 55, 0.24) !important;
+        border-radius: 8px !important;
+        padding: 6px 14px !important;
+        transition: all 0.18s ease;
+    }
+    div[role="radiogroup"] > label:hover {
+        border-color: #D4AF37 !important;
+        background: rgba(212, 175, 55, 0.10) !important;
+    }
+    div[role="radiogroup"] > label[data-checked="true"],
+    div[role="radiogroup"] > label:has(input:checked) {
+        background: linear-gradient(135deg, rgba(212, 175, 55, 0.22) 0%, rgba(160, 124, 34, 0.14) 100%) !important;
+        border: 1.5px solid #D4AF37 !important;
+        box-shadow: 0 0 14px rgba(212, 175, 55, 0.22);
+    }
+
+    /* Refined Primary Buttons */
+    button[kind="primary"] {
+        background: linear-gradient(135deg, #D4AF37 0%, #A98324 100%) !important;
+        color: #05070B !important;
+        font-weight: 700 !important;
+        border: none !important;
+        border-radius: 7px !important;
+    }
+    button[kind="primary"]:hover {
+        background: linear-gradient(135deg, #F3D27A 0%, #C89F31 100%) !important;
+        color: #05070B !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.8 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/10.0 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1571,6 +1684,7 @@ def navigate_to_ticker_context(new_ticker: str, as_of_date: str = None):
         st.toast(f"⏳ Φορτώθηκε το {tk_u} στο Time Machine στις {as_of_date} (χωρίς look-ahead)!")
     else:
         st.session_state["active_ticker"] = tk_u
+        st.session_state["nav_pillar"] = "🔬 SPY DOSSIER"
         st.toast(f"🔬 Φορτώθηκε το {tk_u} στο Live SPY Dossier!")
     st.rerun()
 
@@ -1581,7 +1695,8 @@ def open_product_in_encyclopedia(ticker: str, prod_name: str, prod_id: str = Non
     st.session_state["prod_enc_name"] = prod_name
     st.session_state["prod_enc_id"] = prod_id
     st.session_state["prod_enc_as_of"] = as_of_date
-    st.toast(f"🧪 Άνοιξε το Tab «🧪 ΠΡΟΪΟΝΤΑ» για πλήρη φάκελο: {prod_name} ({ticker})!")
+    st.session_state["nav_pillar"] = "🧪 PRODUCT INTEL"
+    st.toast(f"🧪 Φάκελος Προϊόντος: {prod_name or ticker}!")
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -1793,6 +1908,907 @@ def run_gemini_product_deep_dive(api_key: str, ticker: str, prod_name: str, cros
         except Exception:
             continue
     return ""
+
+
+# ==============================================================================
+# v8.9 ALL-LISTED SEC DIRECTORY (~10,000+ STOCKS) • 12 SECTORS • DYNAMIC TOP 3-5 PRODUCTS
+# ==============================================================================
+ALL_SECTORS_DIRECTORY = {
+    "🤖 AI, Semiconductors & Chips": [
+        "NVDA", "AMD", "AVGO", "TSM", "ASML", "INTC", "MRVL", "MU", "ARM", "SMCI",
+        "QCOM", "TXN", "ON", "ANET", "AMAT", "LRCX", "KLAC", "VRT", "CRWV", "SNPS", "CDNS"
+    ],
+    "💻 AI Software, Cloud & Cybersecurity": [
+        "PLTR", "MSFT", "GOOGL", "META", "AMZN", "ORCL", "CRM", "NOW", "SNOW", "CRWD",
+        "PANW", "ZS", "DDOG", "NET", "APP", "PATH", "BBAI", "AI", "MDB", "S", "ADBE", "TTD"
+    ],
+    "⚛️ Quantum Computing": [
+        "RGTI", "IONQ", "QBTS", "QUBT", "IBM", "HON", "ARQQ"
+    ],
+    "🚀 Space, Satellites & Defense": [
+        "RKLB", "ASTS", "LUNR", "LMT", "RTX", "NOC", "GD", "LHX", "KTOS", "AVAV",
+        "BA", "HWM", "GSAT", "IRDM", "BKSY", "SPIR", "RDW", "PL", "ACHR", "JOBY"
+    ],
+    "☢️ Nuclear, Uranium & Power Grid": [
+        "OKLO", "SMR", "CCJ", "LEU", "BWXT", "VST", "CEG", "NRG", "UEC", "UUUU",
+        "DNN", "NXE", "NEE", "GEV", "ETN", "PWR"
+    ],
+    "🏦 Fintech, Banks & Crypto": [
+        "SOFI", "HOOD", "NU", "PYPL", "XYZ", "AFRM", "UPST", "COIN", "MSTR", "MARA",
+        "CLSK", "RIOT", "BITF", "IREN", "WULF", "JPM", "BAC", "GS", "MS", "V", "MA", "XP"
+    ],
+    "🧬 Biotech, Pharma & Healthcare": [
+        "HIMS", "LLY", "NVO", "VRTX", "AMGN", "GILD", "MRNA", "REGN", "BIIB", "UNH",
+        "CVS", "ISRG", "TMO", "DHR", "DNA", "CRSP", "NTLA", "BEAM", "RXRX", "TEM", "OSCR"
+    ],
+    "⛽ Oil, Gas, Energy & Mining": [
+        "XOM", "CVX", "OXY", "SLB", "HAL", "BKR", "RIG", "COP", "EOG", "VLO",
+        "MPC", "FCX", "NEM", "GOLD", "ALB", "MP", "LAC", "PLUG", "FSLR", "ENPH"
+    ],
+    "🏗️ Homebuilders, Materials & Infra": [
+        "DHI", "LEN", "KBH", "TOL", "PHM", "NVR", "HD", "LOW", "CAT", "DE",
+        "URI", "VMC", "MLM", "APD", "LIN", "SHW", "BLDR", "OPEN"
+    ],
+    "🚗 EV, Auto, Robotics & Mobility": [
+        "TSLA", "RIVN", "LCID", "F", "GM", "TM", "UBER", "LYFT", "DASH", "GRAB",
+        "AUR", "OUST", "LAZR", "SYM", "SERV"
+    ],
+    "🛒 Consumer, Retail & E-Commerce": [
+        "AAPL", "WMT", "COST", "TGT", "SHOP", "MELI", "BABA", "JD", "PDD", "CVNA",
+        "CELH", "NKE", "SBUX", "MCD", "CMG", "CAVA", "BROS", "LULU", "ONON", "ELF"
+    ],
+    "🎬 Media, Gaming & Telecom": [
+        "NFLX", "DIS", "SPOT", "RDDT", "SNAP", "PINS", "RBLX", "DKNG", "U", "ROKU",
+        "T", "VZ", "TMUS", "EGHT", "RNG"
+    ],
+}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_sec_all_companies_catalog() -> list:
+    """Loads ALL ~10,000+ SEC-listed public companies (Ticker + Company Name + CIK) for universal search."""
+    try:
+        url = "https://www.sec.gov/files/company_tickers.json"
+        r = requests.get(url, headers=SEC_HEADERS, timeout=15)
+        r.raise_for_status()
+        raw = r.json()
+        out = []
+        for v in raw.values():
+            tk = str(v.get("ticker", "")).upper().strip()
+            nm = str(v.get("title", "")).strip()
+            if tk and nm:
+                out.append({"ticker": tk, "name": nm, "label": f"{tk} — {nm}"})
+        out.sort(key=lambda x: x["ticker"])
+        return out
+    except Exception:
+        # Fallback to all tickers in ALL_SECTORS_DIRECTORY
+        flat = sorted(list(dict.fromkeys([t for lst in ALL_SECTORS_DIRECTORY.values() for t in lst])))
+        return [{"ticker": t, "name": t, "label": t} for t in flat]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def discover_company_top_products(ticker: str, api_key: str, as_of_date: str = None) -> list:
+    """
+    Returns Top 3-5 flagship products for ANY listed company in the world!
+      1) If already in PRODUCT_ENCYCLOPEDIA_DB, returns the rich curated entries immediately.
+      2) Otherwise, fetches the company's real Yahoo Finance description + multi-site news (strictly <= as_of_date)
+         and uses Gemini JSON mode to generate 3-5 full clickable product cards in Greek!
+    """
+    tk = (ticker or "").upper().strip()
+    if tk in PRODUCT_ENCYCLOPEDIA_DB:
+        return PRODUCT_ENCYCLOPEDIA_DB[tk]
+
+    # Gather real company info & news
+    summary_txt, cname, sector_s, ind_s = "", tk, "", ""
+    try:
+        inf = yf.Ticker(tk).info or {}
+        summary_txt = str(inf.get("longBusinessSummary") or "")[:2400]
+        cname = str(inf.get("shortName") or inf.get("longName") or tk)
+        sector_s = str(inf.get("sector") or "")
+        ind_s = str(inf.get("industry") or "")
+    except Exception:
+        pass
+
+    c_news = fetch_multisource_cross_news(tk, "product OR contract OR deal OR launch OR customer", as_of_date=as_of_date)
+    news_str = "\n".join([f"- [{n['source']} | {n['date']}] {n['title']}" for n in c_news[:5]]) or "No specific headlines."
+
+    if api_key and api_key.strip():
+        time_r = f" ΚΡΙΣΙΜΟ: Η ημερομηνία είναι αυστηρά {as_of_date} — ΜΗΝ αναφέρεις τίποτα μετά τις {as_of_date}!" if as_of_date else ""
+        prompt = f"""Είσαι ο LIBE FUND Product Investigator. Για την εισηγμένη εταιρεία **{tk} ({cname})** (Κλάδος: {sector_s} / {ind_s}),
+επίστρεψε ΜΟΝΟ ένα έγκυρο JSON array με τα **3 έως 5 κορυφαία/σημαντικότερα προϊόντα ή υπηρεσίες** της στα ΕΛΛΗΝΙΚΑ.{time_r}
+
+ΠΕΡΙΓΡΑΦΗ ΕΤΑΙΡΕΙΑΣ:
+{summary_txt}
+
+ΠΡΟΣΦΑΤΑ ΝΕΑ:
+{news_str}
+
+Κάθε αντικείμενο στο JSON array ΠΡΕΠΕΙ να έχει ΑΚΡΙΒΩΣ αυτά τα πεδία:
+- "id": μοναδικό string (π.χ. "{tk}_PROD1")
+- "name": ακριβές όνομα προϊόντος/υπηρεσίας
+- "tagline": 1 σύντομη δυνατή φράση στα Ελληνικά
+- "what_it_is": τι ακριβώς είναι (λέξη προς λέξη, στα Ελληνικά)
+- "how_it_works": πώς το κάνει βήμα-βήμα (στα Ελληνικά)
+- "why_it_exists": γιατί το κάνει & ποιο πρόβλημα λύνει (στα Ελληνικά)
+- "buyers_and_deals": λίστα από 2-3 strings με πραγματικούς αγοραστές (ονόματα κρατών/εταιρειών με Tickers), τι το κάνουν & ποσά αν υπάρχουν
+- "investigator_note": 🕵️ ωμή άποψη Investigator (καλό, κακό, ύποπτα, ανταγωνιστές, κουτσομπολιά)
+- "dependencies": λίστα από 2-3 αντικείμενα {{"label": "σύντομη ετικέτα", "ticker": "TICKER", "prod_id": null}} με τις εταιρείες/προϊόντα που χρειάζεται ή τροφοδοτεί!
+"""
+        hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"}
+        }
+        for mdl in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
+                    headers=hdrs, json=payload, timeout=50
+                )
+                if r.status_code == 200:
+                    raw_t = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    raw_t = re.sub(r"^```json\s*|\s*```$", "", raw_t, flags=re.I).strip()
+                    parsed = json.loads(raw_t)
+                    if isinstance(parsed, dict):
+                        for v in parsed.values():
+                            if isinstance(v, list):
+                                parsed = v
+                                break
+                    if isinstance(parsed, list) and len(parsed) > 0:
+                        cleaned = []
+                        for i_p, p in enumerate(parsed[:5]):
+                            if not isinstance(p, dict):
+                                continue
+                            cleaned.append({
+                                "id": str(p.get("id") or f"{tk}_P{i_p+1}"),
+                                "name": str(p.get("name") or f"{tk} Product {i_p+1}"),
+                                "tagline": str(p.get("tagline") or f"Κύριο προϊόν της {cname}"),
+                                "what_it_is": str(p.get("what_it_is") or summary_txt[:300]),
+                                "how_it_works": str(p.get("how_it_works") or "—"),
+                                "why_it_exists": str(p.get("why_it_exists") or "—"),
+                                "buyers_and_deals": p.get("buyers_and_deals") if isinstance(p.get("buyers_and_deals"), list) else [str(p.get("buyers_and_deals") or "Εμπορικοί & θεσμικοί πελάτες.")],
+                                "investigator_note": str(p.get("investigator_note") or "🕵️ Δες το πλήρες SPY Dossier για SEC filings & insiders."),
+                                "dependencies": p.get("dependencies") if isinstance(p.get("dependencies"), list) else [],
+                            })
+                        if cleaned:
+                            return cleaned
+            except Exception:
+                continue
+
+    # Clean local fallback if no Gemini key is provided
+    return [{
+        "id": f"{tk}_CORE",
+        "name": f"Κύρια Προϊόντα & Υπηρεσίες {cname} ({tk})",
+        "tagline": f"{sector_s} — {ind_s}" if sector_s else f"Εισηγμένη Εταιρεία {tk}",
+        "what_it_is": summary_txt[:500] or f"Εισηγμένη εταιρεία {tk}. Βάλε το δωρεάν Gemini API Key για αυτόματη εξαγωγή των Top 3–5 προϊόντων στα Ελληνικά!",
+        "how_it_works": "Αυτόματη εξαγωγή από την περιγραφή της εταιρείας & SEC filings (ενεργοποίησε Gemini Key για πλήρη ανάλυση βήμα-βήμα).",
+        "why_it_exists": f"Δραστηριοποιείται στον κλάδο {ind_s or sector_s or 'της αγοράς'}.",
+        "buyers_and_deals": [f"Πρόσφατο νέο: {c_news[0]['title']}" if c_news else "Πελάτες στον κλάδο της εταιρείας."],
+        "investigator_note": "🕵️ Πάτα το κουμπί «🕵️ ΤΡΕΞΕ ΒΑΘΙΑ ΕΡΕΥΝΑ INVESTIGATOR» παρακάτω ή βάλε το δωρεάν Gemini API Key για πλήρη ανάλυση Top 3–5 προϊόντων!",
+        "dependencies": [],
+    }]
+
+
+# ==============================================================================
+# v9.0 PRODUCT & TICKER TRENDS + TOP 100 BEST vs TOP 100 WORST PRODUCTS ENGINE
+# ==============================================================================
+FLAGSHIP_PRODUCT_BY_TICKER = {
+    # AI, Semiconductors & Chips
+    "NVDA": "Blackwell GPUs & CUDA AI", "AMD": "Instinct MI325X & EPYC CPUs", "AVGO": "Custom AI ASICs & VMware",
+    "TSM": "3nm / 2nm AI Foundry", "ASML": "High-NA EUV Lithography", "INTC": "Gaudi AI & 18A Foundry",
+    "MRVL": "Custom AI Silicon & Optics", "MU": "HBM3E AI Memory", "ARM": "Armv9 CPU Architecture",
+    "SMCI": "Liquid-Cooled AI Racks", "QCOM": "Snapdragon X Elite & 5G", "TXN": "Analog & Embedded Chips",
+    "ON": "SiC Power Chips (EV/AI)", "ANET": "800G AI Ethernet Switches", "AMAT": "Wafer Fab Equipment",
+    "LRCX": "Etch & Deposition Tools", "KLAC": "Wafer Inspection Systems", "VRT": "AI Data Center Liquid Cooling",
+    "CRWV": "CoreWeave AI GPU Cloud", "SNPS": "AI Chip Design EDA", "CDNS": "Electronic Design Automation",
+    # AI Software, Cloud & Cybersecurity
+    "PLTR": "Palantir AIP & Foundry", "MSFT": "Azure Cloud & Copilot AI", "GOOGL": "Gemini AI, Search & Cloud",
+    "META": "Llama AI & Reels Ads", "AMZN": "AWS Cloud & Prime Logistics", "ORCL": "OCI AI Cloud & Autonomous DB",
+    "CRM": "Agentforce AI & Sales Cloud", "NOW": "Now Assist AI Workflows", "SNOW": "AI Data Cloud",
+    "CRWD": "Falcon AI Cybersecurity", "PANW": "Strata & Cortex XSIAM", "ZS": "Zero Trust Exchange",
+    "DDOG": "Cloud Observability & APM", "NET": "Cloudflare Edge & Workers AI", "APP": "AXON 2.0 Ad-Tech AI",
+    "PATH": "Agentic RPA Automation", "BBAI": "Defense Decision AI", "AI": "C3 Enterprise AI Suite",
+    "MDB": "Atlas Developer Database", "S": "Singularity AI Endpoint Sec", "ADBE": "Firefly GenAI & Creative Cloud",
+    "TTD": "Kokai Programmatic Ad AI",
+    # Quantum Computing
+    "RGTI": "Ankaa-3 & Novera QPU", "IONQ": "Forte / Tempo Trapped-Ion QPU", "QBTS": "Advantage Quantum Annealing",
+    "QUBT": "Photonic Quantum Chips", "IBM": "Quantum Heron & watsonx", "HON": "Quantinuum & Aerospace",
+    "ARQQ": "QuantumCloud Encryption",
+    # Space, Satellites & Defense
+    "RKLB": "Electron / Neutron & Space Sys", "ASTS": "BlueBird 5G Direct-to-Cell", "LUNR": "Nova-C Lunar Landers",
+    "LMT": "F-35 Fighter & Missile Defense", "RTX": "Patriot & Pratt Engines", "NOC": "B-21 Stealth Bomber & Space",
+    "GD": "Gulfstream & Submarines", "LHX": "Aerojet Rocket Motors & Comms", "KTOS": "Valkyrie Combat Drones",
+    "AVAV": "Switchblade Loitering Drones", "BA": "737 MAX / 787 & Defense", "HWM": "Jet & Rocket Superalloys",
+    "GSAT": "Apple iPhone Satellite SOS", "IRDM": "L-Band Global Satellite Net", "BKSY": "Real-Time Spy Satellites",
+    "SPIR": "RF Weather & Maritime Sats", "RDW": "Space Solar Arrays & Bio-Fab", "PL": "Daily Earth-Scan Satellites",
+    "ACHR": "Midnight eVTOL Air Taxi", "JOBY": "Joby S4 Electric Air Taxi",
+    # Nuclear, Uranium & Power Grid
+    "OKLO": "Aurora SMR Fast Reactor", "SMR": "NuScale VOYGR SMR", "CCJ": "Uranium Mining & Westinghouse",
+    "LEU": "HALEU Enriched Nuclear Fuel", "BWXT": "Naval Nuclear Reactors & SMR", "VST": "Nuclear & Gas AI Power Plants",
+    "CEG": "24/7 Carbon-Free Nuclear Fleet", "NRG": "Retail Power & Smart Home", "UEC": "US ISR Uranium Extraction",
+    "UUUU": "Uranium & Rare Earth Mill", "DNN": "Wheeler River Uranium", "NXE": "Rook I Uranium Deposit",
+    "NEE": "NextEra Renewables & Grid", "GEV": "Gas Turbines & Grid Electr.", "ETN": "Data Center Electrical Gear",
+    "PWR": "High-Voltage Grid Construction",
+    # Fintech, Banks & Crypto
+    "SOFI": "SoFi Digital Bank & Galileo", "HOOD": "Robinhood Gold & Legend", "NU": "Nubank LatAm Super-App",
+    "PYPL": "PayPal Checkout & Venmo", "XYZ": "Square POS & Cash App", "AFRM": "Affirm BNPL Credit Network",
+    "UPST": "AI Loan Underwriting", "COIN": "Coinbase Exchange & Base L2", "MSTR": "Bitcoin Treasury & BI",
+    "MARA": "Bitcoin Mining & AI Power", "CLSK": "Low-Cost Bitcoin Mining", "RIOT": "Texas Bitcoin Mining",
+    "BITF": "Hydro Bitcoin Mining", "IREN": "AI Cloud & Renewable Mining", "WULF": "Nuclear-Powered BTC/AI Compute",
+    "JPM": "Chase Retail & Investment Bank", "BAC": "Consumer Banking & Merrill", "GS": "M&A Advisory & Trading",
+    "MS": "Wealth Management & E*TRADE", "V": "Visa Global Payment Rails", "MA": "Mastercard Payment Network",
+    "XP": "Brazil Wealth & Brokerage",
+    # Biotech, Pharma & Healthcare
+    "HIMS": "GLP-1 Telehealth & Personal Rx", "LLY": "Mounjaro / Zepbound GLP-1", "NVO": "Ozempic / Wegovy GLP-1",
+    "VRTX": "Trikafta & Non-Opioid Pain", "AMGN": "MariTide Obesity & Biologics", "GILD": "Lenacapavir HIV Prevention",
+    "MRNA": "mRNA Vaccines & Cancer Tx", "REGN": "Dupixent & Eylea Biologics", "BIIB": "Leqembi Alzheimer's Therapy",
+    "UNH": "UnitedHealthcare & Optum", "CVS": "CVS Pharmacy & Aetna", "ISRG": "da Vinci 5 Surgical Robots",
+    "TMO": "Lab Instruments & Biopharma", "DHR": "Bioprocessing & Diagnostics", "DNA": "Cell Programming Foundry",
+    "CRSP": "Casgevy CRISPR Gene Editing", "NTLA": "In-Vivo CRISPR Therapies", "BEAM": "Base Editing Gene Therapy",
+    "RXRX": "AI Drug Discovery OS", "TEM": "Tempus AI Precision Oncology", "OSCR": "Tech-First ACA Health Plans",
+    # Oil, Gas, Energy & Mining
+    "XOM": "Permian Oil & Guyana Offshore", "CVX": "Upstream Oil & LNG Export", "OXY": "Permian Oil & Carbon Capture",
+    "SLB": "Digital Oilfield Services", "HAL": "Hydraulic Fracking & Drilling", "BKR": "LNG Turbines & Oil Tech",
+    "RIG": "Ultra-Deepwater Drillships", "COP": "Low-Cost Crude & Willow", "EOG": "Shale Oil & Natural Gas",
+    "VLO": "Refining & Renewable Diesel", "MPC": "US Fuel Refining & Midstream", "FCX": "Grasberg Copper & Gold Mines",
+    "NEM": "Tier-1 Gold Mining", "GOLD": "Barrick Gold & Copper Mines", "ALB": "Battery-Grade Lithium",
+    "MP": "Mountain Pass Rare Earths", "LAC": "Thacker Pass US Lithium", "PLUG": "Green Hydrogen Electrolyzers",
+    "FSLR": "US Thin-Film Solar Panels", "ENPH": "IQ8 Solar Microinverters",
+    # Homebuilders, Materials & Infra
+    "DHI": "Entry-Level US Homes", "LEN": "Lennar Residential Communities", "KBH": "Built-to-Order Homes",
+    "TOL": "Luxury Custom Homes", "PHM": "Pulte & Del Webb Homes", "NVR": "Asset-Light Homebuilding",
+    "HD": "Home Improvement & Pro Supply", "LOW": "Retail DIY & Appliances", "CAT": "Heavy Mining & AI Gen-Sets",
+    "DE": "Precision Ag Autonomous Tractors", "URI": "Heavy Equipment Rentals", "VMC": "Crushed Stone & Aggregates",
+    "MLM": "Building Materials & Cement", "APD": "Rocket Liquid H2 & Ind. Gases", "LIN": "Ultra-Pure Fab & Space Gases",
+    "SHW": "Architectural & Ind. Coatings", "BLDR": "Prefab Structural Lumber", "OPEN": "iBuying Home Marketplace",
+    # EV, Auto, Robotics & Mobility
+    "TSLA": "FSD Autonomy, Optimus & Megapack", "RIVN": "R1S/R2 Electric SUVs & Vans", "LCID": "Lucid Air / Gravity Luxury EV",
+    "F": "F-150 Pro & Ford Commercial", "GM": "Silverado & Ultium EVs", "TM": "Hybrid Powertrains & Toyota",
+    "UBER": "Global Rideshare & Eats", "LYFT": "North America Rideshare", "DASH": "DoorDash Local Delivery",
+    "GRAB": "SE Asia Mobility Super-App", "AUR": "Aurora Driver Autonomous Trucks", "OUST": "OS Digital LiDAR Sensors",
+    "LAZR": "Iris Automotive LiDAR", "SYM": "AI Warehouse Robotics", "SERV": "Sidewalk Delivery Robots",
+    # Consumer, Retail & E-Commerce
+    "AAPL": "iPhone, Apple Silicon & Services", "WMT": "Walmart Omnichannel & Ads", "COST": "Membership Wholesale Clubs",
+    "TGT": "Target Owned Brands & Drive-Up", "SHOP": "Shopify Merchant E-Commerce", "MELI": "MercadoLibre & MercadoPago",
+    "BABA": "Taobao, Tmall & AliCloud", "JD": "JD Logistics & E-Commerce", "PDD": "Temu & Pinduoduo Commerce",
+    "CVNA": "Online Used Car Vending", "CELH": "Celsius Fitness Energy Drinks", "NKE": "Nike Footwear & Jordan Brand",
+    "SBUX": "Global Coffeehouse Chain", "MCD": "McDonald's QSR Franchises", "CMG": "Chipotle Fast-Casual",
+    "CAVA": "Mediterranean Fast-Casual", "BROS": "Dutch Bros Drive-Thru Coffee", "LULU": "Athleisure Apparel",
+    "ONON": "CloudTec Running Shoes", "ELF": "Viral Prestige-Dupe Cosmetics",
+    # Media, Gaming & Telecom
+    "NFLX": "Global Streaming & Live Ads", "DIS": "Disney+, Parks & ESPN", "SPOT": "Audio Streaming & Podcasts",
+    "RDDT": "Reddit Communities & AI Data", "SNAP": "Snapchat AR & Messaging", "PINS": "Visual Shopping Pins",
+    "RBLX": "User-Generated 3D Gaming", "DKNG": "Online Sportsbook & iGaming", "U": "Unity 3D Game Engine",
+    "ROKU": "Roku TV OS & Streaming Ads", "T": "AT&T 5G Fiber & ASTS Partner", "VZ": "Verizon 5G Ultra Wideband",
+    "TMUS": "T-Mobile 5G & Starlink Direct", "EGHT": "8x8 Cloud Contact Center", "RNG": "RingCentral Cloud UCaaS",
+}
+
+
+def get_flagship_product_name(ticker: str) -> str:
+    tk = (ticker or "").upper().strip()
+    if tk in FLAGSHIP_PRODUCT_BY_TICKER:
+        return FLAGSHIP_PRODUCT_BY_TICKER[tk]
+    if tk in PRODUCT_ENCYCLOPEDIA_DB and PRODUCT_ENCYCLOPEDIA_DB[tk]:
+        return PRODUCT_ENCYCLOPEDIA_DB[tk][0]["name"]
+    return f"Core Products ({tk})"
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def compute_ticker_product_trend_dashboard(ticker: str, as_of_date: str = None) -> dict:
+    """Computes 1W, 1M, 3M trend metrics, EMA status, RVOL & normalized comparison vs Sector ETF (strictly <= as_of_date!)."""
+    tk = (ticker or "").upper().strip()
+    m = fetch_market_snapshot(tk, as_of_date=as_of_date)
+    if not m.get("ok"):
+        return {"ok": False, "error": m.get("error", "Μη διαθέσιμα δεδομένα.")}
+
+    hist = m["hist"].copy()
+    closes = hist["Close"].dropna()
+    if len(closes) < 10:
+        return {"ok": False, "error": "Ανεπαρκές ιστορικό τιμών."}
+
+    px = float(closes.iloc[-1])
+    r_1w = round((px / float(closes.iloc[-6]) - 1.0) * 100.0, 2) if len(closes) >= 6 else 0.0
+    r_1m = round((px / float(closes.iloc[-22]) - 1.0) * 100.0, 2) if len(closes) >= 22 else 0.0
+    r_3m = round((px / float(closes.iloc[-64]) - 1.0) * 100.0, 2) if len(closes) >= 64 else round((px / float(closes.iloc[0]) - 1.0) * 100.0, 2)
+
+    # Match Sector ETF
+    cat_name = match_stock_to_category(tk, m.get("sector", ""), m.get("industry", ""))
+    etf_sym = next((etf for nm, etf, _, _ in SECTOR_TREND_ETFS if nm == cat_name), "SPY")
+
+    etf_ser = pd.Series(dtype=float)
+    etf_1m = None
+    try:
+        if as_of_date:
+            dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+            dt_s = dt_e - timedelta(days=150)
+            eh = yf.Ticker(etf_sym).history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
+        else:
+            eh = yf.Ticker(etf_sym).history(period="6mo", interval="1d", auto_adjust=False)
+        if eh is not None and not eh.empty:
+            ec = eh["Close"].dropna().copy()
+            idx = pd.to_datetime(ec.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            ec.index = idx.normalize()
+            if as_of_date:
+                ec = ec[ec.index <= pd.Timestamp(as_of_date)]
+            etf_ser = ec.tail(65)
+            if len(ec) >= 22:
+                etf_1m = round((float(ec.iloc[-1]) / float(ec.iloc[-22]) - 1.0) * 100.0, 2)
+    except Exception:
+        pass
+
+    # Product Trend Score (0-100)
+    t_sc = 50.0
+    t_sc += float(np.clip(r_1m * 1.1, -24, 24))
+    t_sc += float(np.clip(r_3m * 0.45, -18, 18))
+    if m["above_ema20"] and m["above_ema50"]:
+        t_sc += 10.0
+    elif not m["above_ema50"]:
+        t_sc -= 10.0
+    if m["rvol_5d_max"] >= 1.8 and r_1w > 0:
+        t_sc += 6.0
+    t_sc = int(max(1, min(99, round(t_sc))))
+
+    if t_sc >= 78:
+        badge = "🔥 ΕΚΡΗΚΤΙΚΗ ΑΝΟΔΟΣ ΠΡΟΪΟΝΤΟΣ"
+    elif t_sc >= 62:
+        badge = "🟢 ΑΝΟΔΙΚΗ ΤΑΣΗ"
+    elif t_sc >= 45:
+        badge = "🟡 ΠΛΑΓΙΑ / ΙΣΟΡΡΟΠΙΑ"
+    elif t_sc >= 30:
+        badge = "🔴 ΠΤΩΤΙΚΗ ΠΙΕΣΗ"
+    else:
+        badge = "💀 ΚΑΤΑΡΡΕΥΣΗ / ΠΑΓΙΔΑ"
+
+    return {
+        "ok": True,
+        "ticker": tk,
+        "product": get_flagship_product_name(tk),
+        "price": round(px, 2),
+        "r_1w": r_1w,
+        "r_1m": r_1m,
+        "r_3m": r_3m,
+        "rvol": round(float(m["rvol_5d_max"]), 2),
+        "in_uptrend": bool(m["above_ema20"] and m["above_ema50"]),
+        "trend_score": t_sc,
+        "trend_badge": badge,
+        "cat_name": cat_name,
+        "etf_sym": etf_sym,
+        "etf_1m": etf_1m,
+        "tk_series": closes.tail(65),
+        "etf_series": etf_ser,
+    }
+
+
+def plot_product_ticker_trend_chart(td: dict):
+    """Plots normalized 3-month % performance of Ticker/Product vs its Sector ETF."""
+    fig = go.Figure()
+    s_tk = td["tk_series"]
+    if len(s_tk) >= 2:
+        norm_tk = (s_tk / float(s_tk.iloc[0]) - 1.0) * 100.0
+        fig.add_trace(go.Scatter(
+            x=norm_tk.index, y=norm_tk.values,
+            name=f"🧪 {td['ticker']} — {td['product'][:26]}",
+            line=dict(color="#00FF9C" if td["r_3m"] >= 0 else "#FF3355", width=2.6)
+        ))
+    s_etf = td.get("etf_series")
+    if s_etf is not None and len(s_etf) >= 2:
+        # Align start to s_tk start
+        s_etf_al = s_etf[s_etf.index >= s_tk.index[0]] if len(s_tk) >= 2 else s_etf
+        if len(s_etf_al) >= 2:
+            norm_etf = (s_etf_al / float(s_etf_al.iloc[0]) - 1.0) * 100.0
+            fig.add_trace(go.Scatter(
+                x=norm_etf.index, y=norm_etf.values,
+                name=f"📂 Sector ETF ({td['etf_sym']})",
+                line=dict(color="#38BDF8", width=1.8, dash="dash")
+            ))
+    fig.add_hline(y=0, line_dash="dot", line_color="#475569", line_width=1)
+    fig.update_layout(
+        title=dict(text=f"📈 ΤΑΣΗ 3 ΜΗΝΩΝ: {td['ticker']} ({td['product']}) vs {td['etf_sym']}", font=dict(family="JetBrains Mono, monospace", size=11, color="#FF9900"), x=0.01),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=290,
+        margin=dict(l=8, r=8, t=34, b=8), yaxis_title="Απόδοση %",
+        legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=10))
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    return fig
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_top100_best_and_worst_products_scan(as_of_date: str = None) -> dict:
+    """
+    Fast batched scanner across ALL 217 flagship products/tickers in all 12 sectors (strictly <= as_of_date -> ZERO look-ahead!).
+    Produces:
+      - TOP 100 ΚΑΛΥΤΕΡΑ ΠΡΟΪΟΝΤΑ (ranked by Product Trend Score descending)
+      - TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (ranked by Product Trend Score ascending)
+    """
+    tk_to_sec = {}
+    all_tks = []
+    for sec_name, lst in ALL_SECTORS_DIRECTORY.items():
+        for tk in lst:
+            if tk not in tk_to_sec:
+                tk_to_sec[tk] = sec_name
+                all_tks.append(tk)
+
+    ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
+    if as_of_date:
+        dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+        dt_s = dt_e - timedelta(days=150)
+        s_str, e_str = dt_s.strftime("%Y-%m-%d"), dt_e.strftime("%Y-%m-%d")
+
+    rows = []
+    chunk_size = 55
+    for i in range(0, len(all_tks), chunk_size):
+        chunk = all_tks[i:i + chunk_size]
+        try:
+            if as_of_date:
+                data = yf.download(chunk, start=s_str, end=e_str, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+            else:
+                data = yf.download(chunk, period="5mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+        except Exception:
+            continue
+        if data is None or data.empty:
+            continue
+
+        is_multi = isinstance(data.columns, pd.MultiIndex)
+        for tk in chunk:
+            try:
+                sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
+                sub = sub.dropna(subset=["Close"]).copy()
+                idx = pd.to_datetime(sub.index)
+                if getattr(idx, "tz", None) is not None:
+                    idx = idx.tz_convert(None)
+                sub.index = idx.normalize()
+                if ref_ts is not None:
+                    sub = sub[sub.index <= ref_ts]
+                if len(sub) < 25:
+                    continue
+
+                c = sub["Close"].astype(float)
+                v = sub["Volume"].fillna(0).astype(float) if "Volume" in sub.columns else pd.Series(1.0, index=sub.index)
+                px = float(c.iloc[-1])
+                if px <= 0 or np.isnan(px):
+                    continue
+                r_1w = (px / float(c.iloc[-6]) - 1.0) * 100.0 if len(c) >= 6 else 0.0
+                r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
+                r_3m = (px / float(c.iloc[-64]) - 1.0) * 100.0 if len(c) >= 64 else (px / float(c.iloc[0]) - 1.0) * 100.0
+
+                ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+                ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+                above_20 = px > ema20
+                above_50 = px > ema50
+                v20 = float(v.tail(20).mean())
+                rvol = float(v.tail(5).max()) / v20 if v20 > 0 else 1.0
+
+                sc = 50.0 + float(np.clip(r_1m * 1.15, -24, 24)) + float(np.clip(r_3m * 0.45, -18, 18))
+                if above_20 and above_50:
+                    sc += 10.0
+                elif not above_50:
+                    sc -= 10.0
+                if rvol >= 1.8 and r_1w > 0:
+                    sc += 5.0
+                elif rvol >= 1.8 and r_1w < 0:
+                    sc -= 5.0
+                sc = int(max(1, min(99, round(sc))))
+
+                if sc >= 78:
+                    t_lbl = "🔥 ΕΚΡΗΚΤΙΚΗ ΑΝΟΔΟΣ"
+                elif sc >= 62:
+                    t_lbl = "🟢 ΑΝΟΔΙΚΗ ΤΑΣΗ"
+                elif sc >= 45:
+                    t_lbl = "🟡 ΠΛΑΓΙΑ"
+                elif sc >= 30:
+                    t_lbl = "🔴 ΠΤΩΤΙΚΗ ΠΙΕΣΗ"
+                else:
+                    t_lbl = "💀 ΚΑΤΑΡΡΕΥΣΗ"
+
+                rows.append({
+                    "Ticker": tk,
+                    "Ναυαρχίδα Προϊόν": get_flagship_product_name(tk),
+                    "Sector": tk_to_sec.get(tk, "Other"),
+                    "Trend Score": sc,
+                    "Τάση": t_lbl,
+                    "Τιμή ($)": round(px, 2),
+                    "1W %": round(r_1w, 1),
+                    "1M %": round(r_1m, 1),
+                    "3M %": round(r_3m, 1),
+                    "EMA50": "✅ UP" if above_50 else "⚠️ DOWN",
+                })
+            except Exception:
+                continue
+
+    best_100 = sorted(rows, key=lambda x: (x["Trend Score"], x["1M %"], x["3M %"]), reverse=True)[:100]
+    worst_100 = sorted(rows, key=lambda x: (x["Trend Score"], x["1M %"], x["3M %"]))[:100]
+    for i_r, r_item in enumerate(best_100, 1):
+        r_item = {**r_item}
+    best_ranked = [{"#": i_r, **r_item} for i_r, r_item in enumerate(best_100, 1)]
+    worst_ranked = [{"#": i_r, **r_item} for i_r, r_item in enumerate(worst_100, 1)]
+    return {"best_100": best_ranked, "worst_100": worst_ranked, "total_scanned": len(rows)}
+
+
+# ==============================================================================
+# v9.1 TOP 20 EMERGING UNDER-THE-RADAR PRODUCTS + STEALTH ACCUMULATION RADAR
+# ==============================================================================
+EMERGING_GEMS_CATALOG = [
+    {"ticker": "BKSY", "product": "Spectra Real-Time Spy Satellites", "sector": "🚀 Space & Defense", "colossus": "Πεντάγωνο / NRO / PLTR (δορυφορικές εικόνες AI σε πραγματικό χρόνο)"},
+    {"ticker": "RDW",  "product": "Space Solar Arrays & In-Space Mfg", "sector": "🚀 Space & Defense", "colossus": "NASA / LMT / RKLB (ηλιακά πάνελ & κατασκευές τροχιάς)"},
+    {"ticker": "PL",   "product": "Daily Earth-Scan Satellite Data", "sector": "🚀 Space & Defense", "colossus": "GOOGL / MSFT / Άμυνα (καθημερινή χαρτογράφηση πλανήτη για AI)"},
+    {"ticker": "SPIR", "product": "RF Weather & Maritime Satellites", "sector": "🚀 Space & Defense", "colossus": "Ναυτιλία / NASA / Αεροπορία (κρίσιμα δεδομένα καιρού & πλοίων)"},
+    {"ticker": "LUNR", "product": "Nova-C Lunar Landers & Comms", "sector": "🚀 Space & Defense", "colossus": "NASA Artemis ($4.8B συμβόλαιο σεληνιακών επικοινωνιών)"},
+    {"ticker": "GSAT", "product": "Satellite-to-Phone SOS Network", "sector": "🚀 Space & Defense", "colossus": "Apple (AAPL) — δισεκατομμύρια iPhones με δορυφορικό SOS"},
+    {"ticker": "ACHR", "product": "Midnight eVTOL Electric Air Taxi", "sector": "🚀 Space & Defense", "colossus": "United Airlines (UAL) / Stellantis / US Air Force"},
+    {"ticker": "JOBY", "product": "Joby S4 Electric Air Taxi", "sector": "🚀 Space & Defense", "colossus": "Toyota (TM) / Delta Air Lines (DAL) / Uber (UBER)"},
+    {"ticker": "KULR", "product": "Thermal Battery Safety & Space Shields", "sector": "🤖 AI & Hardware", "colossus": "NASA / SpaceX / EV & AI Data Center Battery Makers"},
+    {"ticker": "OUST", "product": "OS Digital LiDAR Sensors", "sector": "🚗 Robotics & Mobility", "colossus": "Ρομποτική, Drones & Έξυπνες Πόλεις (αυτόνομα οχήματα)"},
+    {"ticker": "ARBE", "product": "4D Imaging Radar Chips", "sector": "🚗 Robotics & Mobility", "colossus": "NVDA DRIVE / Μεγάλες Αυτοκινητοβιομηχανίες (AD/ADAS)"},
+    {"ticker": "SERV", "product": "Autonomous Sidewalk Delivery Robots", "sector": "🚗 Robotics & Mobility", "colossus": "Uber Eats (UBER) / NVIDIA (NVDA) — μαζικές παραδόσεις φαγητού"},
+    {"ticker": "AUR",  "product": "Aurora Driver Autonomous Trucks", "sector": "🚗 Robotics & Mobility", "colossus": "FedEx / Uber Freight / Paccar — αυτόνομες μεταφορές φορτηγών"},
+    {"ticker": "BBAI", "product": "Defense & Airport Decision AI", "sector": "💻 AI Software", "colossus": "US Army / Palantir (PLTR) / Αεροδρόμια (βιομετρικά & άμυνα)"},
+    {"ticker": "SOUN", "product": "Conversational Voice AI Platform", "sector": "💻 AI Software", "colossus": "NVDA / Stellantis / Αλυσίδες Fast-Food & Drive-Thru"},
+    {"ticker": "POET", "product": "Optical Interposer AI Photonics", "sector": "🤖 AI & Chips", "colossus": "Hyperscalers / NVDA / Foxconn (οπτικές συνδέσεις 800G/1.6T AI)"},
+    {"ticker": "QSI",  "product": "Next-Gen Protein Sequencing Chip", "sector": "🧬 Biotech & MedTech", "colossus": "Big Pharma (LLY, PFE, AMGN) — ανακάλυψη νέων φαρμάκων"},
+    {"ticker": "NNOX", "product": "Nanox.ARC Digital X-Ray Cloud", "sector": "🧬 Biotech & MedTech", "colossus": "Νοσοκομεία & Διαγνωστικά Κέντρα (φθηνή 3D ακτινογραφία + AI)"},
+    {"ticker": "RXRX", "product": "AI Drug Discovery OS & Supercomputer", "sector": "🧬 Biotech & MedTech", "colossus": "NVIDIA (NVDA) / Roche / Sanofi — AI ανακάλυψη φαρμάκων"},
+    {"ticker": "TEM",  "product": "Tempus AI Precision Oncology Data", "sector": "🧬 Biotech & MedTech", "colossus": "Big Pharma (AZN, GSK) & Νοσοκομεία ΗΠΑ (δεδομένα καρκίνου)"},
+    {"ticker": "CRSP", "product": "Casgevy CRISPR Gene Editing", "sector": "🧬 Biotech & MedTech", "colossus": "Vertex (VRTX) & Big Pharma (πρώτη εγκεκριμένη γονιδιακή θεραπεία)"},
+    {"ticker": "BEAM", "product": "Precision Base-Editing Therapeutics", "sector": "🧬 Biotech & MedTech", "colossus": "Eli Lilly (LLY) / Pfizer (PFE) — επεξεργασία DNA χωρίς κόψιμο"},
+    {"ticker": "RGTI", "product": "Ankaa-3 & Novera Quantum QPU", "sector": "⚛️ Quantum Computing", "colossus": "AWS (AMZN) / Azure (MSFT) / DARPA / Quanta Computer"},
+    {"ticker": "QBTS", "product": "Advantage Quantum Annealing Cloud", "sector": "⚛️ Quantum Computing", "colossus": "Logistics / Άμυνα / Big Tech (εμπορική βελτιστοποίηση σήμερα)"},
+    {"ticker": "IONQ", "product": "Forte / Tempo Trapped-Ion Quantum", "sector": "⚛️ Quantum Computing", "colossus": "US Air Force / AWS / Google Cloud / AstraZeneca"},
+    {"ticker": "OKLO", "product": "Aurora SMR Fast Nuclear Reactor", "sector": "☢️ Nuclear & Power", "colossus": "OpenAI / Equinix (EQIX) / Hyperscalers (24/7 ρεύμα AI)"},
+    {"ticker": "SMR",  "product": "NuScale VOYGR Modular Reactor", "sector": "☢️ Nuclear & Power", "colossus": "AI Data Centers & Κρατικά Δίκτυα Ενέργειας (έγκριση NRC)"},
+    {"ticker": "UEC",  "product": "US ISR Uranium Extraction", "sector": "☢️ Nuclear & Power", "colossus": "Αμερικανικοί Πυρηνικοί Σταθμοί / DOE (απεξάρτηση από Ρωσία)"},
+    {"ticker": "UUUU", "product": "US Uranium & Rare Earth Mill", "sector": "☢️ Nuclear & Power", "colossus": "Πυρηνική Ενέργεια & Σπάνιες Γαίες για EV/Άμυνα ΗΠΑ"},
+    {"ticker": "DNN",  "product": "Wheeler River High-Grade Uranium", "sector": "☢️ Nuclear & Power", "colossus": "Παγκόσμιοι Αντιδραστήρες & Utilities (χαμηλό κόστος εξόρυξης)"},
+    {"ticker": "NXE",  "product": "Rook I Tier-1 Uranium Deposit", "sector": "☢️ Nuclear & Power", "colossus": "Δυτικά Utilities & AI Power Grid (τεράστιο κοίτασμα ουρανίου)"},
+    {"ticker": "WULF", "product": "Zero-Carbon Nuclear AI/BTC Compute", "sector": "🏦 Fintech & AI Power", "colossus": "AI Cloud / G42 / Hyperscalers (φθηνό πυρηνικό ρεύμα για GPUs)"},
+    {"ticker": "IREN", "product": "Renewable AI Cloud & HPC Centers", "sector": "🏦 Fintech & AI Power", "colossus": "NVIDIA (NVDA) Partners & AI Startups (έτοιμα MW για GPU clusters)"},
+    {"ticker": "CLSK", "product": "Low-Cost Institutional BTC Mining", "sector": "🏦 Fintech & Crypto", "colossus": "Θεσμικό Bitcoin / Energy Grid Balancing"},
+    {"ticker": "BITF", "product": "Hydro-Powered Crypto & HPC", "sector": "🏦 Fintech & Crypto", "colossus": "AI HPC Hosting & Bitcoin Infrastructure"},
+    {"ticker": "EGHT", "product": "8x8 AI Cloud Contact Center", "sector": "💻 AI Software", "colossus": "Μεγάλες Επιχειρήσεις (B2B τηλεφωνικά κέντρα με AI)"},
+    {"ticker": "PATH", "product": "UiPath Agentic RPA Automation", "sector": "💻 AI Software", "colossus": "Fortune 500 / MSFT / SAP (αυτοματοποίηση εταιρικών ροών)"},
+    {"ticker": "OSCR", "product": "Tech-First ACA Health Insurance", "sector": "🧬 Healthcare Tech", "colossus": "Ασφαλιστική Υγείας ΗΠΑ (ταχεία κερδοφόρα ανάπτυξη)"},
+    {"ticker": "SOFI", "product": "SoFi Digital Bank & Galileo API", "sector": "🏦 Fintech", "colossus": "Τράπεζες & Fintechs (Galileo/Technisys τραπεζική υποδομή)"},
+    {"ticker": "NU",   "product": "Nubank LatAm Digital Super-App", "sector": "🏦 Fintech", "colossus": "100M+ πελάτες σε Βραζιλία/Μεξικό (στήριξη Berkshire Hathaway)"},
+    {"ticker": "RKLB", "product": "Electron / Neutron & Space Systems", "sector": "🚀 Space & Defense", "colossus": "NASA / Πεντάγωνο / Apple-GSAT (#2 παγκοσμίως μετά SpaceX)"},
+    {"ticker": "ASTS", "product": "BlueBird 5G Direct-to-Cell Sats", "sector": "🚀 Space & Defense", "colossus": "AT&T (T) / Verizon (VZ) / Vodafone / Google (GOOGL)"},
+    {"ticker": "MVST", "product": "High-Energy Commercial EV Batteries", "sector": "⛽ Energy Storage", "colossus": "Εμπορικά Οχήματα & Grid Battery Storage"},
+    {"ticker": "LAC",  "product": "Thacker Pass US Lithium Mine", "sector": "⛽ Energy & Metals", "colossus": "General Motors (GM) — επένδυση $650M+ & δάνειο DOE $2.26B"},
+    {"ticker": "MP",   "product": "Mountain Pass US Rare Earths", "sector": "⛽ Energy & Metals", "colossus": "GM / Πεντάγωνο / Apple (μοναδικό ορυχείο σπάνιων γαιών ΗΠΑ)"},
+    # --- NON-TECH SECTORS: FOOD, RETAIL, ENERGY, SHIPPING, INDUSTRIALS, HOMEBUILDERS, FINANCE ---
+    {"ticker": "BROS", "product": "Dutch Bros Drive-Thru Coffee Chain", "sector": "🛒 Food & Consumer", "colossus": "Ταχέως αναπτυσσόμενος ανταγωνιστής Starbucks (SBUX) στις ΗΠΑ"},
+    {"ticker": "CAVA", "product": "CAVA Mediterranean Fast-Casual", "sector": "🛒 Food & Consumer", "colossus": "Το «νέο Chipotle (CMG)» με εκρηκτικό άνοιγμα καταστημάτων"},
+    {"ticker": "SG",   "product": "Sweetgreen Automated Salad Kitchens", "sector": "🛒 Food & Consumer", "colossus": "Αυτοματοποιημένα εστιατόρια υγιεινής διατροφής (Infinite Kitchen)"},
+    {"ticker": "CELH", "product": "Celsius Fitness Energy Drinks", "sector": "🛒 Food & Consumer", "colossus": "PepsiCo (PEP) — στρατηγικός διανομέας & μέτοχος"},
+    {"ticker": "VITL", "product": "Vital Farms Pasture-Raised Eggs/Butter", "sector": "🛒 Food & Consumer", "colossus": "Whole Foods (AMZN) / Kroger / Target — premium αγροδιατροφή"},
+    {"ticker": "ONON", "product": "On Running CloudTec Athletic Shoes", "sector": "🛒 Retail & Apparel", "colossus": "Παίρνει μερίδιο από Nike (NKE) & Adidas σε παγκόσμιο retail"},
+    {"ticker": "ELF",  "product": "e.l.f. Prestige-Dupe Cosmetics", "sector": "🛒 Retail & Apparel", "colossus": "Target (TGT) / Ulta Beauty (ULTA) — viral ανάπτυξη καλλυντικών"},
+    {"ticker": "RIG",  "product": "Ultra-Deepwater Offshore Drillships", "sector": "⛽ Energy & Shipping", "colossus": "ExxonMobil (XOM) / Chevron (CVX) / Shell — υπεράκτιες γεωτρήσεις"},
+    {"ticker": "VAL",  "product": "Valaris Offshore Drilling Fleet", "sector": "⛽ Energy & Shipping", "colossus": "Saudi Aramco / BP / Petrobras — συμβόλαια γεωτρήσεων"},
+    {"ticker": "TDW",  "product": "Tidewater Offshore Support Vessels", "sector": "⛽ Energy & Shipping", "colossus": "Πετρελαϊκοί Κολοσσοί & Offshore Wind — στόλος υποστήριξης"},
+    {"ticker": "ZIM",  "product": "ZIM Global Container Shipping", "sector": "🚢 Shipping & Logistics", "colossus": "Παγκόσμιο Εμπόριο / E-Commerce (ναύλοι containers & μερίσματα)"},
+    {"ticker": "STNG", "product": "Scorpio Refined Product Tankers", "sector": "🚢 Shipping & Logistics", "colossus": "Διυλιστήρια (VLO, MPC) — μεταφορά καυσίμων παγκοσμίως"},
+    {"ticker": "CENX", "product": "Century Aluminum US Smelters", "sector": "🏗️ Industrials & Metals", "colossus": "Αυτοκινητοβιομηχανία & Κατασκευές ΗΠΑ (δασμοί αλουμινίου)"},
+    {"ticker": "BLDR", "product": "Builders FirstSource Prefab Lumber", "sector": "🏗️ Homebuilders & Infra", "colossus": "DHI / LEN / KBH — #1 προμηθευτής δομικών υλικών στις ΗΠΑ"},
+    {"ticker": "KBH",  "product": "KB Home Built-to-Order Residences", "sector": "🏗️ Homebuilders & Infra", "colossus": "Αγορά Κατοικίας ΗΠΑ — άμεσος ωφελούμενος από Building Permits"},
+    {"ticker": "POWL", "product": "Powell High-Voltage Switchgear", "sector": "🏗️ Industrials & Grid", "colossus": "Ενεργειακοί Κολοσσοί & AI Data Centers (ηλεκτρικοί πίνακες ισχύος)"},
+    {"ticker": "PRIM", "product": "Primoris Utility & Pipeline Infra", "sector": "🏗️ Industrials & Grid", "colossus": "Utilities & Ηλιακά Πάρκα ΗΠΑ (κατασκευή δικτύων & αγωγών)"},
+    {"ticker": "TMDX", "product": "TransMedics Organ Care System (OCS)", "sector": "🧬 Biotech & MedTech", "colossus": "Μεγάλα Νοσοκομεία ΗΠΑ — μεταφορά ζωντανών οργάνων (μονοπώλιο)"},
+    {"ticker": "HALO", "product": "ENHANZE Drug-Delivery Enzyme", "sector": "🧬 Biotech & MedTech", "colossus": "Roche / J&J / Pfizer — εισπράττει royalties από blockbuster φάρμακα"},
+    {"ticker": "ROOT", "product": "Root AI Telematics Auto Insurance", "sector": "🏦 Finance & Insurance", "colossus": "Carvana (CVNA) & ψηφιακή ασφάλιση αυτοκινήτου"},
+    {"ticker": "LMND", "product": "Lemonade AI Digital Insurance", "sector": "🏦 Finance & Insurance", "colossus": "Ψηφιακή ασφάλιση κατοικίας/κατοικιδίων/αυτοκινήτου (Gen-Z/Millennials)"},
+]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> list:
+    """
+    Scans under-the-radar small/emerging stocks (even $1-$3+) whose flagship product is needed by a Giant/Colossus,
+    combining Revenue/Sales Growth (Monkey efficiency) + Price Trend + Order-Flow Absorption (ZERO look-ahead in Backtest!).
+    Returns Top 20 Emerging Products.
+    """
+    tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
+    meta_map = {x["ticker"]: x for x in EMERGING_GEMS_CATALOG}
+    ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
+
+    if as_of_date:
+        dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+        dt_s = dt_e - timedelta(days=150)
+        data = yf.download(tks, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+    else:
+        data = yf.download(tks, period="5mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+
+    if data is None or data.empty:
+        return []
+
+    is_multi = isinstance(data.columns, pd.MultiIndex)
+    prelim = []
+    for tk in tks:
+        try:
+            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+            if sub is None or sub.empty or "Close" not in sub.columns:
+                continue
+            sub = sub.dropna(subset=["Close", "High", "Low"]).copy()
+            idx = pd.to_datetime(sub.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            sub.index = idx.normalize()
+            if ref_ts is not None:
+                sub = sub[sub.index <= ref_ts]
+            if len(sub) < 25:
+                continue
+
+            c = sub["Close"].astype(float)
+            v = sub["Volume"].fillna(0).astype(float) if "Volume" in sub.columns else pd.Series(1.0, index=sub.index)
+            px = float(c.iloc[-1])
+            if px <= 0.20 or px > float(max_price) or np.isnan(px):
+                continue
+
+            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
+            r_3m = (px / float(c.iloc[-64]) - 1.0) * 100.0 if len(c) >= 64 else (px / float(c.iloc[0]) - 1.0) * 100.0
+            ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+            above_20 = px > ema20
+            above_50 = px > ema50
+            v20 = float(v.tail(20).mean())
+            rvol_5d = float(v.tail(5).max()) / v20 if v20 > 0 else 1.0
+
+            of_d = compute_orderflow_and_liquidity(sub.tail(55))
+            of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
+
+            prelim.append({
+                "ticker": tk, "price": round(px, 2), "r_1m": round(r_1m, 1), "r_3m": round(r_3m, 1),
+                "above_20": above_20, "above_50": above_50, "rvol_5d": round(rvol_5d, 2), "of_bias": of_bias
+            })
+        except Exception:
+            continue
+
+    # Fetch sales growth & cash/mcap in parallel (Live via yfinance.info; Backtest via SEC XBRL -> ZERO look-ahead!)
+    def _enrich_sales(item):
+        tk = item["ticker"]
+        rev_g, gm, mcap, cash, debt = None, None, None, 0.0, 0.0
+        if as_of_date is None:
+            try:
+                inf = yf.Ticker(tk).info or {}
+                rev_g = inf.get("revenueGrowth")
+                gm = inf.get("grossMargins")
+                mcap = inf.get("marketCap")
+                cash = float(inf.get("totalCash") or 0.0)
+                debt = float(inf.get("totalDebt") or 0.0)
+            except Exception:
+                pass
+        else:
+            try:
+                s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+                if s.get("found"):
+                    xb = s.get("xbrl") or {}
+                    rev_g = (xb["rev_yoy_pct"] / 100.0) if xb.get("rev_yoy_pct") is not None else None
+                    cash = float(xb.get("cash") or 0.0)
+                    debt = float(xb.get("debt") or 0.0)
+                    sh = xb.get("shares_latest")
+                    mcap = (item["price"] * float(sh)) if sh else None
+            except Exception:
+                pass
+
+        # Score: Sales/Monkey Momentum + Price Trend + Under-the-Radar Small Size + Order Flow!
+        sc = 46.0
+        sales_tag = "🌱 Πρώιμο Στάδιο / R&D"
+        if rev_g is not None and not np.isnan(rev_g):
+            rgp = float(rev_g) * 100.0
+            if rgp >= 35.0:
+                sc += 22.0
+                sales_tag = f"🚀 Έκρηξη Πωλήσεων (+{rgp:.0f}% YoY)"
+            elif rgp >= 12.0:
+                sc += 15.0
+                sales_tag = f"🟢 Ανερχόμενες Πωλήσεις (+{rgp:.0f}% YoY)"
+            elif rgp > 0.0:
+                sc += 8.0
+                sales_tag = f"🟡 Ξεκινάνε Πωλήσεις (+{rgp:.0f}% YoY)"
+            else:
+                sc -= 6.0
+                sales_tag = f"🔴 Πίεση Πωλήσεων ({rgp:.0f}% YoY)"
+
+        if gm is not None and float(gm) >= 0.40:
+            sc += 6.0
+        if cash > debt and cash > 0:
+            sc += 6.0
+        elif debt > cash * 3.0 and cash > 0:
+            sc -= 6.0
+
+        # Trend & Order Flow
+        if item["above_20"] and item["above_50"]:
+            sc += 12.0
+        elif item["above_20"]:
+            sc += 5.0
+        else:
+            sc -= 5.0
+
+        sc += float(np.clip(item["r_1m"] * 0.45, -10.0, 12.0))
+        if item["of_bias"] == "BULLISH_OF":
+            sc += 7.0
+        elif item["of_bias"] == "BEARISH_OF":
+            sc -= 5.0
+        if item["rvol_5d"] >= 1.8:
+            sc += 4.0
+
+        sc = int(max(15, min(98, round(sc))))
+        monkey_lbl = (
+            "🦍 ΓΟΡΙΛΑΣ ΑΝΟΔΟΥ" if sc >= 76
+            else ("🐒 ΑΝΕΡΧΟΜΕΝΗ ΜΑΪΜΟΥ" if sc >= 62 else ("🦎 ΠΡΩΙΜΗ / WATCH" if sc >= 48 else "🐀 ΡΙΣΚΟ"))
+        )
+        m_info = meta_map[tk]
+        return {
+            "Ticker": tk,
+            "Ανερχόμενο Προϊόν": m_info["product"],
+            "Score": sc,
+            "Μαϊμού": monkey_lbl,
+            "Τιμή ($)": item["price"],
+            "MCap": fmt_big_usd(mcap) if mcap else "Small",
+            "Πωλήσεις (YoY)": sales_tag,
+            "1M %": item["r_1m"],
+            "3M %": item["r_3m"],
+            "Τάση": "✅ UP" if (item["above_20"] and item["above_50"]) else ("🟡 TURN" if item["above_20"] else "⚠️ BASE"),
+            "Order Flow": "🟢 BUY/ABS" if item["of_bias"] == "BULLISH_OF" else ("🔴 SELL" if item["of_bias"] == "BEARISH_OF" else "🟡 NEUT"),
+            "Ποιος Κολοσσός το Χρειάζεται": m_info["colossus"],
+            "Sector": m_info["sector"],
+        }
+
+    results = []
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for res in ex.map(_enrich_sales, prelim):
+            if res:
+                results.append(res)
+
+    results.sort(key=lambda x: (x["Score"], x["1M %"]), reverse=True)
+    return [{"#": i_r, **r} for i_r, r in enumerate(results[:20], 1)]
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as_of_date: str = None) -> list:
+    """
+    Inspector Stealth Accumulation Radar (Κρυφή Συσσώρευση — ZERO look-ahead in Backtest!):
+    Detects under-the-radar stocks showing quiet institutional buying BEFORE the big breakout:
+      1) Tight Base / Bollinger Squeeze (price compressed, NOT already +60% parabolic!)
+      2) Quiet Abnormal Volume Footprints (days with RVOL >= 1.7x while daily move is controlled <= 9%)
+      3) Rising CVD / Bullish Order-Flow Absorption (CVD climbing while price stays flat or dips)
+      4) Price holding constructively near POC/VAL or reclaiming EMA20
+    """
+    em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
+    pool = list(dict.fromkeys(em_tks + PENNY_UNIVERSE + MID_LARGE_UNIVERSE))[:85]
+    ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
+
+    if as_of_date:
+        dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+        dt_s = dt_e - timedelta(days=150)
+        data = yf.download(pool, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+    else:
+        data = yf.download(pool, period="5mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+
+    if data is None or data.empty:
+        return []
+
+    is_multi = isinstance(data.columns, pd.MultiIndex)
+    hits = []
+    for tk in pool:
+        try:
+            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+            if sub is None or sub.empty or "Close" not in sub.columns:
+                continue
+            sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            idx = pd.to_datetime(sub.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            sub.index = idx.normalize()
+            if ref_ts is not None:
+                sub = sub[sub.index <= ref_ts]
+            if len(sub) < 35:
+                continue
+
+            c = sub["Close"].astype(float)
+            h = sub["High"].astype(float)
+            l = sub["Low"].astype(float)
+            v = sub["Volume"].astype(float)
+            px = float(c.iloc[-1])
+            avg_v20 = float(v.tail(20).mean())
+            if not (min_px <= px <= max_px) or avg_v20 < 80_000:
+                continue
+
+            # 1. Tight Base / Squeeze check (not already parabolic!)
+            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
+            if r_1m > 42.0:
+                continue  # Already exploded — not stealth anymore!
+
+            sma20 = c.rolling(20).mean()
+            std20 = c.rolling(20).std()
+            bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
+            bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 50.0
+            bb_med = float(bb_w.tail(55).median()) if bb_w.tail(55).notna().any() else 50.0
+            is_sq = bb_now < (bb_med * 0.92)
+
+            rng20_pct = (float(h.tail(20).max()) - float(l.tail(20).min())) / max(0.01, px) * 100.0
+            tight_base = rng20_pct <= 24.0
+
+            # 2. Quiet Institutional Volume Footprints in last 15 bars
+            vol_ma = v.rolling(20, min_periods=10).mean().replace(0, np.nan)
+            rvol_s = (v / vol_ma).fillna(1.0)
+            pct_abs = c.pct_change().abs().fillna(0.0)
+            quiet_vol_days = int(((rvol_s.tail(15) >= 1.65) & (pct_abs.tail(15) <= 0.09)).sum())
+            max_rvol_10 = float(rvol_s.tail(10).max())
+
+            # 3. Order Flow / CVD Absorption check
+            of_d = compute_orderflow_and_liquidity(sub.tail(60))
+            if not of_d.get("ok"):
+                continue
+            cvd_up = bool(of_d["cvd_rising"])
+            of_bias = of_d["bias"]
+            buy_imbs = int(of_d["recent_buy_imbs"])
+            sell_imbs = int(of_d["recent_sell_imbs"])
+            poc = float(of_d["vp"]["ppoc"])
+            bo_lvl = round(float(h.tail(21).iloc[:-1].max()), 2)
+            sl_pool = float(of_d["ssl_lvl"])
+
+            # Compute Stealth Accumulation Score (0-100)
+            st_sc = 32
+            reasons = []
+            if of_bias == "BULLISH_OF":
+                st_sc += 24
+                reasons.append("Ανοδικό CVD / Bullish Absorption")
+            elif cvd_up:
+                st_sc += 12
+                reasons.append("Θετική κλίση CVD")
+            else:
+                st_sc -= 10
+
+            if is_sq:
+                st_sc += 18
+                reasons.append(f"Bollinger Squeeze (BB {bb_now:.1f}% < {bb_med:.1f}%)")
+            elif tight_base:
+                st_sc += 10
+                reasons.append(f"Σφιχτή Βάση 20ημ ({rng20_pct:.0f}% εύρος)")
+
+            if quiet_vol_days >= 2:
+                st_sc += 18
+                reasons.append(f"{quiet_vol_days} μέρες ήσυχου θεσμικού όγκου (RVOL≥1.65x)")
+            elif quiet_vol_days == 1 or max_rvol_10 >= 1.8:
+                st_sc += 9
+                reasons.append(f"Ίχνος όγκου (Max 10d RVOL {max_rvol_10:.1f}x)")
+
+            if buy_imbs > sell_imbs:
+                st_sc += 8
+                reasons.append(f"{buy_imbs} Buy Imbalances vs {sell_imbs} Sell")
+
+            if px >= poc * 0.97:
+                st_sc += 5
+
+            st_sc = int(max(10, min(99, st_sc)))
+            if st_sc < 58:
+                continue
+
+            verdict_st = (
+                "🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 78
+                else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 68 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ")
+            )
+            hits.append({
+                "Ticker": tk,
+                "Προϊόν": get_flagship_product_name(tk),
+                "Stealth Score": st_sc,
+                "Σήμα Inspector": verdict_st,
+                "Τιμή ($)": round(px, 2),
+                "Breakout ($)": bo_lvl,
+                "Long Stops ($)": sl_pool,
+                "1M %": round(r_1m, 1),
+                "Ήσυχα Vol Spikes": quiet_vol_days,
+                "Order Flow": "🟢 ABS/BUY" if of_bias == "BULLISH_OF" else "🟡 CVD+",
+                "Γιατί βλέπει Κρυφή Συσσώρευση ο Inspector": " • ".join(reasons[:3]),
+            })
+        except Exception:
+            continue
+
+    hits.sort(key=lambda x: (x["Stealth Score"], x["Ήσυχα Vol Spikes"]), reverse=True)
+    return [{"#": i_r, **h} for i_r, h in enumerate(hits[:25], 1)]
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -6332,7 +7348,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.8 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v10.0 PRIVATE EDITION WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -7128,7 +8144,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.8")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v10.0")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -7198,51 +8214,102 @@ with st.sidebar:
 
 
 # ==============================================================================
-# TOP BAR & 4 MAIN TABS (INCLUDING ⏳ TIME MACHINE BACKTEST!)
+# LUXURY PRIVATE HEDGE FUND MASTHEAD + BESPOKE LOGO + 5-PILLAR NAVIGATION (v10.0)
 # ==============================================================================
-ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
+_LOGO_SVG_INLINE = """<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 128 128'><defs><linearGradient id='lg' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#F8E3A3'/><stop offset='50%' stop-color='#D4AF37'/><stop offset='100%' stop-color='#9A7B2C'/></linearGradient></defs><path d='M64 8 L114 28 L107 84 C102 106 64 120 64 120 C64 120 26 106 21 84 L14 28 Z' fill='#090D16' stroke='url(#lg)' stroke-width='5'/><path d='M40 42 L40 86 L74 86' fill='none' stroke='url(#lg)' stroke-width='8' stroke-linecap='square'/><path d='M58 42 L88 42 M58 62 L81 62' fill='none' stroke='#F1F5F9' stroke-width='5' stroke-linecap='square'/><circle cx='90' cy='84' r='6' fill='#10B981'/></svg>"""
+ai_pill = "<span class='libe-pill-emerald'>● AI BRAIN ONLINE</span>" if gemini_key else "<span class='libe-pill-gold'>○ INSERT GEMINI KEY</span>"
+
 st.markdown(f"""
-<div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.8</div>
-    <div>
-        {ai_badge}
-        <span class="spy-badge-purple">TIME MACHINE: READY</span>
-        <span class="spy-badge-amber">ISM PMI: {ism_mfg:.1f} / {ism_srv:.1f}</span>
-        <span class="spy-badge">SEC EDGAR: LIVE</span>
+<div class="libe-masthead">
+    <div class="libe-brand-wrap">
+        <div>{_LOGO_SVG_INLINE}</div>
+        <div>
+            <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; EDITION v10.0</div>
+        </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        {ai_pill}
+        <span class="libe-pill-gold">ISM PMI {ism_mfg:.1f} / {ism_srv:.1f}</span>
+        <span class="libe-pill-emerald">SEC EDGAR LIVE</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
-s_col1, s_col2 = st.columns([3.3, 1.1])
+# Clean Global Ticker Bar
+s_col1, s_col2 = st.columns([3.6, 1.1])
 with s_col1:
     top_ticker = st.text_input(
         "Ticker",
         value=st.session_state.get("active_ticker", ""),
-        placeholder="🔍 Γράψε οποιοδήποτε Ticker ($0.20–$120+) π.χ. SOFI, RKLB, KBH, EGHT, XP...",
+        placeholder="🔍 Αναζήτηση Οποιασδήποτε Μετοχής ($0.20–$500+) π.χ. PLTR, RKLB, BROS, RIG, CAVA, OKLO...",
         label_visibility="collapsed",
     ).upper().strip()
 with s_col2:
-    if st.button("🔬 ΕΛΕΓΧΟΣ TICKER", type="primary", use_container_width=True):
+    if st.button("🔬 ΑΝΟΙΓΜΑ DOSSIER", type="primary", use_container_width=True):
         if top_ticker:
             st.session_state["active_ticker"] = top_ticker
+            st.session_state["nav_pillar"] = "🔬 SPY DOSSIER"
 
 wl_count = len(load_watchlist())
-tab_ins, tab_prod, tab_ov, tab_tr, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
+
+# 5-PILLAR CLEAN PRIVATE FUND NAVIGATION (NO MORE 11 SCATTERED TABS!)
+PILLARS = [
+    "🏛️ COMMAND CENTER",
     "🔬 SPY DOSSIER",
-    "🧪 ΠΡΟΪΟΝΤΑ (ENCYCLOPEDIA)",
-    "🗺️ MARKET OVERVIEW",
-    "🔥 TRENDS & SHOCK NEWS",
-    "⚡ AUTO-HUNT",
-    "🎯 SCREENER (GAPS & BREAKDOWNS)",
-    "🌍 ΔΕΙΚΤΕΣ (MACRO)",
-    f"🕶️ RADAR / HOLD ({wl_count})",
-    "⏳ TIME MACHINE"
-])
+    "🎯 ALPHA HUNTERS",
+    "🧪 PRODUCT INTEL",
+    f"⏳ TIME MACHINE & RADAR ({wl_count})",
+]
+if "nav_pillar" not in st.session_state or st.session_state["nav_pillar"] not in PILLARS:
+    st.session_state["nav_pillar"] = "🔬 SPY DOSSIER" if st.session_state.get("active_ticker") else "🏛️ COMMAND CENTER"
+
+nav_pillar = st.radio(
+    "Workspace",
+    PILLARS,
+    horizontal=True,
+    label_visibility="collapsed",
+    key="nav_pillar"
+)
+
+_active_section = None
+if nav_pillar == "🏛️ COMMAND CENTER":
+    _sub_cc = st.radio(
+        "Command Center View",
+        ["🗺️ Market Overview & Intraday Desk (ES / BTC)", "🔥 Trends, Cycle & Shock News", "🌍 Macro Indicators"],
+        horizontal=True, label_visibility="collapsed", key="sub_cc_view"
+    )
+    _active_section = "ov" if _sub_cc.startswith("🗺️") else ("tr" if _sub_cc.startswith("🔥") else "mac")
+elif nav_pillar == "🔬 SPY DOSSIER":
+    _active_section = "ins"
+elif nav_pillar == "🎯 ALPHA HUNTERS":
+    _sub_ah = st.radio(
+        "Alpha Hunters View",
+        ["🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "🤫 Κρυφή Συσσώρευση (Stealth)", "⚡ Auto-Hunt", "🎯 Gappers & Breakdowns"],
+        horizontal=True, label_visibility="collapsed", key="sub_ah_view"
+    )
+    if _sub_ah.startswith("🌱"):
+        _active_section = "em20"
+    elif _sub_ah.startswith("🤫"):
+        _active_section = "stealth"
+    elif _sub_ah.startswith("⚡"):
+        _active_section = "scan"
+    else:
+        _active_section = "scr"
+elif nav_pillar == "🧪 PRODUCT INTEL":
+    _active_section = "prod"
+else:
+    _sub_tm = st.radio(
+        "Time Machine & Radar View",
+        ["⏳ Time Machine Backtest", f"🕶️ Watchlist / HOLD Radar ({wl_count})"],
+        horizontal=True, label_visibility="collapsed", key="sub_tm_view"
+    )
+    _active_section = "tm" if _sub_tm.startswith("⏳") else "hold"
 
 # ==============================================================================
 # TAB 1: LIVE SPY DOSSIER
 # ==============================================================================
-with tab_ins:
+if _active_section == "ins":
     act = st.session_state.get("active_ticker", "")
     if act:
         render_full_inspection(act, ism_mfg, ism_srv, gemini_key, lang_mode, key_prefix="tab1")
@@ -7254,10 +8321,10 @@ with tab_ins:
         """, unsafe_allow_html=True)
 
 # ==============================================================================
-# TAB 1A2: 🧪 PRODUCT ENCYCLOPEDIA (TOP 3-5 PRODUCTS PER COMPANY • CLICKABLE DEPENDENCIES • INVESTIGATOR)
+# TAB 1A2: 🧪 PRODUCT ENCYCLOPEDIA (ALL ~10,000+ LISTED COMPANIES • 12 SECTORS • TOP 3-5 PRODUCTS EACH)
 # ==============================================================================
-with tab_prod:
-    st.markdown("<div class='sec-hdr'>🧪 ΕΓΚΥΚΛΟΠΑΙΔΕΙΑ ΠΡΟΪΟΝΤΩΝ — ΑΝΑΛΥΣΗ ΛΕΞΗ-ΠΡΟΣ-ΛΕΞΗ, ΑΓΟΡΑΣΤΕΣ, ΠΟΣΑ &amp; INVESTIGATOR</div>", unsafe_allow_html=True)
+if _active_section == "prod":
+    st.markdown("<div class='sec-hdr'>🧪 ΕΓΚΥΚΛΟΠΑΙΔΕΙΑ ΠΡΟΪΟΝΤΩΝ — ΟΛΕΣ ΟΙ ΕΙΣΗΓΜΕΝΕΣ ΕΤΑΙΡΕΙΕΣ (~10,000+) &amp; ΟΛΟΙ ΟΙ SECTORS</div>", unsafe_allow_html=True)
     p_as_of = st.session_state.get("prod_enc_as_of")
     if p_as_of:
         st.info(f"⏳ **Ενεργό Backtest Context:** `{p_as_of}` — Όποιο Ticker πατήσεις από εδώ θα ανοίξει στο Time Machine αυστηρά στις `{p_as_of}`! (Πάτα Reset για Live.)")
@@ -7265,23 +8332,64 @@ with tab_prod:
             st.session_state["prod_enc_as_of"] = None
             st.rerun()
 
-    # Selector bar: choose from catalog OR type ANY ticker + product name
-    cat_tks = sorted(list(PRODUCT_ENCYCLOPEDIA_DB.keys()))
+    # 1. UNIVERSAL SEARCH ACROSS ALL ~10,000+ SEC-LISTED COMPANIES + SECTOR BROWSE!
+    all_sec_cos = load_sec_all_companies_catalog()
+    st.caption(f"🌐 Συνδεδεμένο με το πλήρες μητρώο SEC EDGAR: **{len(all_sec_cos):,} εισηγμένες εταιρείες** + **12 πλήρεις κλάδοι (Sectors)** — κάθε εταιρεία βγάζει αυτόματα τα Top 3–5 προϊόντα της στα Ελληνικά!")
+
+    u1, u2 = st.columns([1.4, 2.2])
+    with u1:
+        sel_sector_cat = st.selectbox("📂 1. Διάλεξε Κλάδο (Sector):", list(ALL_SECTORS_DIRECTORY.keys()), key="prod_sector_pick")
+        sec_tks = ALL_SECTORS_DIRECTORY[sel_sector_cat]
+        sec_pick_tk = st.selectbox(f"🏢 Μετοχές στον κλάδο ({len(sec_tks)}):", ["— Επίλεξε από Κλάδο —"] + sec_tks, key="prod_sec_tk_pick")
+        if sec_pick_tk != "— Επίλεξε από Κλάδο —" and sec_pick_tk != st.session_state.get("prod_enc_ticker"):
+            st.session_state["prod_enc_ticker"] = sec_pick_tk
+            st.session_state["prod_enc_name"] = None
+            st.rerun()
+    with u2:
+        q_all = st.text_input("🔍 2. Ή ψάξε ΟΠΟΙΑΔΗΠΟΤΕ από τις ~10,000+ εισηγμένες (Ticker ή Όνομα, π.χ. AAPL, Palantir, Boeing, Tesla):", value="", key="prod_universal_search").strip()
+        if q_all:
+            ql = q_all.lower()
+            matches = [c for c in all_sec_cos if ql in c["ticker"].lower() or ql in c["name"].lower()][:40]
+            if matches:
+                pick_u = st.selectbox(f"🎯 Βρέθηκαν {len(matches)} εισηγμένες (πάτα για φόρτωση προϊόντων):", [m["label"] for m in matches], key="prod_univ_res_sel")
+                picked_tk_u = pick_u.split(" — ")[0].strip()
+                if st.button(f"⚡ Φόρτωση Top 3–5 Προϊόντων: {picked_tk_u}", type="primary", key="prod_univ_load_btn", use_container_width=True):
+                    st.session_state["prod_enc_ticker"] = picked_tk_u
+                    st.session_state["prod_enc_name"] = None
+                    st.rerun()
+            else:
+                st.warning("Δεν βρέθηκε εισηγμένη με αυτό το όνομα/ticker.")
+
+    st.divider()
+
+    # 2. ACTIVE COMPANY -> AUTO-DISCOVER TOP 3-5 PRODUCTS!
     def_tk = st.session_state.get("prod_enc_ticker") or st.session_state.get("active_ticker") or "PLTR"
-    pc1, pc2, pc3 = st.columns([1.2, 1.8, 1.2])
+    pc1, pc2, pc3 = st.columns([1.1, 2.0, 1.2])
     with pc1:
-        sel_p_tk = st.text_input("🎯 Εταιρεία (Ticker):", value=def_tk, key="prod_enc_tk_in").upper().strip()
-    with pc2:
-        prods_for_tk = PRODUCT_ENCYCLOPEDIA_DB.get(sel_p_tk) or []
-        prod_opts = [p["name"] for p in prods_for_tk] + ["🔍 Ελεύθερη Αναζήτηση Άλλου Προϊόντος..."]
-        cur_pname = st.session_state.get("prod_enc_name")
-        def_idx = prod_opts.index(cur_pname) if cur_pname in prod_opts else 0
-        sel_p_name = st.selectbox("🧪 Επίλεξε Προϊόν:", prod_opts, index=def_idx, key="prod_enc_sel_box")
+        sel_p_tk = st.text_input("🎯 Ενεργή Εταιρεία (Ticker):", value=def_tk, key="prod_enc_tk_in").upper().strip()
     with pc3:
         st.write("")
         st.write("")
         if st.button(f"🔬 Άνοιγμα Dossier {sel_p_tk}", type="primary", use_container_width=True, key="prod_open_main_tk"):
             navigate_to_ticker_context(sel_p_tk, as_of_date=p_as_of)
+
+    with st.spinner(f"🧪 Ανάκτηση Top 3–5 Προϊόντων για {sel_p_tk}..."):
+        prods_for_tk = discover_company_top_products(sel_p_tk, gemini_key, as_of_date=p_as_of)
+
+    with pc2:
+        prod_opts = [p["name"] for p in prods_for_tk] + ["🔍 Ελεύθερη Αναζήτηση Άλλου Προϊόντος..."]
+        cur_pname = st.session_state.get("prod_enc_name")
+        def_idx = prod_opts.index(cur_pname) if cur_pname in prod_opts else 0
+        sel_p_name = st.selectbox(f"🧪 Top {len(prods_for_tk)} Προϊόντα της {sel_p_tk} (Κλικ για φάκελο):", prod_opts, index=def_idx, key="prod_enc_sel_box")
+
+    # Quick clickable pills for ALL Top 3-5 products of the active company
+    if len(prods_for_tk) > 1:
+        p_btn_cols = st.columns(min(5, len(prods_for_tk)))
+        for idx_pb, pb in enumerate(prods_for_tk):
+            with p_btn_cols[idx_pb % len(p_btn_cols)]:
+                if st.button(f"🧪 {pb['name'][:24]}", key=f"quick_p_{sel_p_tk}_{idx_pb}", use_container_width=True):
+                    st.session_state["prod_enc_name"] = pb["name"]
+                    st.rerun()
 
     if sel_p_name.startswith("🔍"):
         custom_prod = st.text_input("Γράψε το όνομα του προϊόντος (π.χ. Electron, AIP, BlueBird, Gold, Falcon):", value="", key="prod_custom_name_in").strip()
@@ -7291,7 +8399,7 @@ with tab_prod:
         active_prod_obj = next((p for p in prods_for_tk if p["name"] == sel_p_name), None)
         target_prod_title = sel_p_name
 
-    # Show structured encyclopedia card if in DB
+    # Show structured encyclopedia card
     if active_prod_obj:
         buyers_html = "<br>".join([f"• {_md_to_html_bold(b)}" for b in active_prod_obj["buyers_and_deals"]])
         st.markdown(f"""
@@ -7314,18 +8422,20 @@ with tab_prod:
             st.markdown("**🔗 ΚΛΙΚΑΜΠΛ ΕΞΑΡΤΗΣΕΙΣ ΠΡΟΪΟΝΤΟΣ (Πάτα για να δεις το συνδεδεμένο προϊόν ή το Dossier της εταιρείας):**")
             dcols = st.columns(min(4, len(deps)))
             for idx_dp, dep in enumerate(deps):
+                if not isinstance(dep, dict) or not dep.get("ticker"):
+                    continue
+                d_tk = str(dep["ticker"]).upper().strip()
+                d_lbl = str(dep.get("label") or d_tk)
                 with dcols[idx_dp % len(dcols)]:
-                    if dep.get("prod_id"):
-                        if st.button(f"🧪 {dep['label']}", key=f"dep_pr_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
-                            # Find target product in DB
-                            tgt_p = next((x for x in PRODUCT_ENCYCLOPEDIA_DB.get(dep["ticker"], []) if x["id"] == dep["prod_id"]), None)
-                            open_product_in_encyclopedia(dep["ticker"], tgt_p["name"] if tgt_p else dep["label"], prod_id=dep["prod_id"], as_of_date=p_as_of)
-                            st.rerun()
-                    if st.button(f"🔎 Dossier {dep['ticker']}", key=f"dep_tk_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
-                        navigate_to_ticker_context(dep["ticker"], as_of_date=p_as_of)
+                    if st.button(f"🧪 Προϊόντα {d_lbl[:20]}", key=f"dep_pr_{sel_p_tk}_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
+                        tgt_p = next((x for x in PRODUCT_ENCYCLOPEDIA_DB.get(d_tk, []) if dep.get("prod_id") and x["id"] == dep["prod_id"]), None)
+                        open_product_in_encyclopedia(d_tk, tgt_p["name"] if tgt_p else None, prod_id=dep.get("prod_id"), as_of_date=p_as_of)
+                        st.rerun()
+                    if st.button(f"🔎 Dossier {d_tk}", key=f"dep_tk_{sel_p_tk}_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
+                        navigate_to_ticker_context(d_tk, as_of_date=p_as_of)
 
-    # Live / Historical Deep Product Investigator Button (works for ANY stock & ANY product via Gemini + Multi-Site News!)
-    if st.button(f"🕵️ ΤΡΕΞΕ ΒΑΘΙΑ ΕΡΕΥΝΑ INVESTIGATOR ΓΙΑ «{target_prod_title}» ({sel_p_tk}) — ΝΕΑ + ΠΟΣΑ + ΚΟΥΤΣΟΜΠΟΛΙΑ", type="primary", use_container_width=True, key="run_deep_prod_inv_btn"):
+    # Deep Product Investigator Button (works for ANY stock & ANY product via Gemini + Multi-Site News!)
+    if st.button(f"🕵️ ΤΡΕΞΕ ΕΞΟΝΥΧΙΣΤΙΚΗ ΕΡΕΥΝΑ INVESTIGATOR ΓΙΑ «{target_prod_title}» ({sel_p_tk}) — ΠΟΣΑ + ΑΓΟΡΑΣΤΕΣ + ΚΟΥΤΣΟΜΠΟΛΙΑ", type="primary", use_container_width=True, key="run_deep_prod_inv_btn"):
         with st.spinner(f"🕵️ Διασταύρωση ειδήσεων από πολλαπλά sites & βαθιά ανάλυση για {target_prod_title}..."):
             p_news = fetch_multisource_cross_news(sel_p_tk, target_prod_title, as_of_date=p_as_of)
             p_news_txt = "\n".join([f"- [{n['source']} | {n['date']}] {n['title']}" for n in p_news]) or "No specific product headlines."
@@ -7343,22 +8453,191 @@ with tab_prod:
             for pn in st.session_state["prod_deep_dive_news"]:
                 st.markdown(f"- **[{pn['source']}]** [{pn['title']}]({pn['link']}) *({pn['date']})*")
 
-    # Browse ALL cataloged companies & products in clean lists
+    # 2B. PRODUCT & TICKER TRENDS DASHBOARD (1W / 1M / 3M + COMPARATIVE CHART vs SECTOR ETF)
     st.divider()
-    st.markdown("<div class='sec-hdr'>📚 ΚΑΤΑΛΟΓΟΣ ΟΛΩΝ ΤΩΝ ΠΡΟΪΟΝΤΩΝ ΑΝΑ ΕΤΑΙΡΕΙΑ (ΚΛΙΚ ΓΙΑ ΑΜΕΣΟ ΑΝΟΙΓΜΑ)</div>", unsafe_allow_html=True)
-    cat_cols = st.columns(3)
-    for idx_cat, tk_cat in enumerate(cat_tks):
-        with cat_cols[idx_cat % 3]:
-            st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#FF9900;'>🏢 {tk_cat}</div></div>", unsafe_allow_html=True)
-            for pr_item in PRODUCT_ENCYCLOPEDIA_DB[tk_cat]:
-                if st.button(f"🧪 {pr_item['name'][:30]}", key=f"cat_btn_{pr_item['id']}", use_container_width=True):
-                    open_product_in_encyclopedia(tk_cat, pr_item["name"], prod_id=pr_item["id"], as_of_date=p_as_of)
-                    st.rerun()
+    st.markdown(f"<div class='sec-hdr'>📈 ΤΑΣΕΙΣ ΑΝΑ ΠΡΟΪΟΝ &amp; TICKER — {sel_p_tk} ({get_flagship_product_name(sel_p_tk)})</div>", unsafe_allow_html=True)
+    td = compute_ticker_product_trend_dashboard(sel_p_tk, as_of_date=p_as_of)
+    if td.get("ok"):
+        tm1, tm2, tm3, tm4, tm5 = st.columns(5)
+        tm1.metric("TREND SCORE", f"{td['trend_score']}/100", td["trend_badge"])
+        tm2.metric("1 ΕΒΔΟΜΑΔΑ (1W)", f"{td['r_1w']:+.1f}%")
+        tm3.metric("1 ΜΗΝΑΣ (1M)", f"{td['r_1m']:+.1f}%", f"ETF {td['etf_sym']}: {td['etf_1m']:+.1f}%" if td.get("etf_1m") is not None else None)
+        tm4.metric("3 ΜΗΝΕΣ (3M)", f"{td['r_3m']:+.1f}%")
+        tm5.metric("DAILY ΤΑΣΗ / RVOL", "✅ UPTREND" if td["in_uptrend"] else "⚠️ BELOW EMA50", f"Max 5d RVOL {td['rvol']:.2f}x")
+        st.plotly_chart(plot_product_ticker_trend_chart(td), use_container_width=True, key=f"prod_trend_ch_{sel_p_tk}_{p_as_of}")
+    else:
+        st.caption(f"ℹ️ {td.get('error', 'Μη διαθέσιμα δεδομένα τάσης.')}")
+
+    # 2C. TOP 100 BEST PRODUCTS vs TOP 100 WORST PRODUCTS (ALL 12 SECTORS • LIVE OR BACKTEST!)
+    st.divider()
+    st.markdown("<div class='sec-hdr'>🏆 TOP 100 ΚΑΛΥΤΕΡΑ ΠΡΟΪΟΝΤΑ vs 💀 TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (ΤΑΣΕΙΣ ΟΛΗΣ ΤΗΣ ΑΓΟΡΑΣ)</div>", unsafe_allow_html=True)
+    t100_c1, t100_c2 = st.columns([2.2, 1.2])
+    with t100_c1:
+        if st.button("⚡ ΣΑΡΩΣΗ ΤΑΣΕΩΝ: TOP 100 ΚΑΛΥΤΕΡΑ & TOP 100 ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ (217 ΕΙΣΗΓΜΕΝΕΣ / 12 SECTORS)", type="primary", use_container_width=True, key="run_top100_prods_btn"):
+            with st.spinner("⚡ Σάρωση τάσεων σε 217 κορυφαία προϊόντα & tickers από όλους τους 12 κλάδους..."):
+                st.session_state["top100_prods_res"] = run_top100_best_and_worst_products_scan(as_of_date=p_as_of)
+                st.session_state["top100_prods_asof"] = p_as_of
+    with t100_c2:
+        t100_sec_filt = st.selectbox("🔍 Φίλτρο Sector:", ["Όλοι οι 12 Κλάδοι"] + list(ALL_SECTORS_DIRECTORY.keys()), key="top100_sec_filter")
+
+    t100_res = st.session_state.get("top100_prods_res")
+    if t100_res and t100_res.get("total_scanned", 0) > 0:
+        b_list = t100_res["best_100"]
+        w_list = t100_res["worst_100"]
+        if t100_sec_filt != "Όλοι οι 12 Κλάδοι":
+            b_list = [x for x in b_list if x["Sector"] == t100_sec_filt]
+            w_list = [x for x in w_list if x["Sector"] == t100_sec_filt]
+
+        st.caption(f"✅ Σαρώθηκαν **{t100_res['total_scanned']} εισηγμένες εταιρείες / ναυαρχίδες προϊόντων** (Ημερομηνία: `{st.session_state.get('top100_prods_asof') or 'LIVE ΣΗΜΕΡΑ'}`).")
+        sub_b100, sub_w100 = st.tabs([f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ΠΡΟΪΟΝΤΑ", f"💀 TOP {len(w_list)} ΧΕΙΡΟΤΕΡΑ ΠΡΟΪΟΝΤΑ"])
+
+        with sub_b100:
+            if b_list:
+                st.dataframe(pd.DataFrame(b_list), use_container_width=True, hide_index=True, height=440, key="df_top100_best_prods")
+                jb1, jb2, jb3 = st.columns([2.0, 1.0, 1.0])
+                with jb1:
+                    pick_b = st.selectbox("🎯 Άμεσο Άνοιγμα από Top 100 Καλύτερα:", [f"{x['Ticker']} — {x['Ναυαρχίδα Προϊόν']} (Score {x['Trend Score']})" for x in b_list], key="pick_best100_sel")
+                b_tk = pick_b.split(" — ")[0].strip()
+                with jb2:
+                    st.write("")
+                    if st.button("🧪 Φάκελος Προϊόντος", key="jump_b100_prod", use_container_width=True):
+                        st.session_state["prod_enc_ticker"] = b_tk
+                        st.session_state["prod_enc_name"] = None
+                        st.rerun()
+                with jb3:
+                    st.write("")
+                    if st.button("🔬 Dossier Μετοχής", key="jump_b100_dos", use_container_width=True):
+                        navigate_to_ticker_context(b_tk, as_of_date=p_as_of)
+
+        with sub_w100:
+            if w_list:
+                st.dataframe(pd.DataFrame(w_list), use_container_width=True, hide_index=True, height=440, key="df_top100_worst_prods")
+                jw1, jw2, jw3 = st.columns([2.0, 1.0, 1.0])
+                with jw1:
+                    pick_w = st.selectbox("🎯 Άμεσο Άνοιγμα από Top 100 Χειρότερα:", [f"{x['Ticker']} — {x['Ναυαρχίδα Προϊόν']} (Score {x['Trend Score']})" for x in w_list], key="pick_worst100_sel")
+                w_tk = pick_w.split(" — ")[0].strip()
+                with jw2:
+                    st.write("")
+                    if st.button("🧪 Φάκελος Προϊόντος", key="jump_w100_prod", use_container_width=True):
+                        st.session_state["prod_enc_ticker"] = w_tk
+                        st.session_state["prod_enc_name"] = None
+                        st.rerun()
+                with jw3:
+                    st.write("")
+                    if st.button("🔬 Dossier Μετοχής", key="jump_w100_dos", use_container_width=True):
+                        navigate_to_ticker_context(w_tk, as_of_date=p_as_of)
+
+    # 3. FULL 12-SECTOR CLICKABLE DIRECTORY (ALL SECTORS -> CLICK ANY STOCK -> AUTO-LOADS ITS TOP 3-5 PRODUCTS!)
+    st.divider()
+    st.markdown("<div class='sec-hdr'>📚 ΠΛΗΡΗΣ ΚΑΤΑΛΟΓΟΣ ΟΛΩΝ ΤΩΝ SECTORS (ΚΛΙΚ ΣΕ ΟΠΟΙΑΔΗΠΟΤΕ ΜΕΤΟΧΗ ΓΙΑ ΤΑ TOP 3–5 ΠΡΟΪΟΝΤΑ ΤΗΣ)</div>", unsafe_allow_html=True)
+    for sec_title, sec_list in ALL_SECTORS_DIRECTORY.items():
+        with st.expander(f"{sec_title} ({len(sec_list)} μετοχές)", expanded=(sec_title == sel_sector_cat)):
+            b_cols = st.columns(6)
+            for idx_b, tk_b in enumerate(sec_list):
+                with b_cols[idx_b % 6]:
+                    if st.button(f"🧪 {tk_b}", key=f"secdir_{sec_title[:8]}_{tk_b}_{idx_b}", use_container_width=True):
+                        st.session_state["prod_enc_ticker"] = tk_b
+                        st.session_state["prod_enc_name"] = None
+                        st.rerun()
+
+# ==============================================================================
+# TAB 1A3: 🌱 TOP 20 ΑΝΕΡΧΟΜΕΝΑ ΠΡΟΪΟΝΤΑ (ΜΙΚΡΕΣ ΜΕΤΟΧΕΣ / ΠΩΛΗΣΕΙΣ / ΚΟΛΟΣΣΟΙ)
+# ==============================================================================
+if _active_section == "em20":
+    st.markdown("<div class='sec-hdr'>🌱 TOP 20 ΑΝΕΡΧΟΜΕΝΑ ΠΡΟΪΟΝΤΑ — ΜΙΚΡΕΣ ΜΕΤΟΧΕΣ ΚΑΤΩ ΑΠΟ ΤΟ ΡΑΝΤΑΡ ΠΟΥ ΧΡΕΙΑΖΟΝΤΑΙ ΟΙ ΚΟΛΟΣΣΟΙ</div>", unsafe_allow_html=True)
+    em_as_of = st.session_state.get("prod_enc_as_of")
+    st.markdown(
+        "<div class='intel-box' style='border-left-color:#00FF9C;'>"
+        "<b>🎯 Στόχος Καρτέλας:</b> Εντοπίζει μικρές, ανερχόμενες εταιρείες (ακόμα και στα <b>$1–$5</b>!) που αρχίζουν να δείχνουν πραγματικές πωλήσεις "
+        "(σύμφωνα με τις <b>Μαϊμούδες</b> &amp; την <b>Τάση</b>) και κρατάνε μια κρίσιμη τεχνολογία/προϊόν που χρειάζεται κάποιος <b>Κολοσσός</b> (π.χ. Apple, NVIDIA, NASA, Big Tech, Big Pharma)."
+        + (f"<br>⏳ <b>Ενεργό Backtest Context:</b> <code>{em_as_of}</code> (ZERO Look-Ahead!)" if em_as_of else "")
+        + "</div>",
+        unsafe_allow_html=True
+    )
+
+    em_c1, em_c2 = st.columns([1.4, 2.2])
+    with em_c1:
+        em_max_px = st.slider("💵 Μέγιστη Τιμή Μετοχής ($):", min_value=5.0, max_value=50.0, value=25.0, step=5.0, key="em20_max_px")
+    with em_c2:
+        st.write("")
+        if st.button("🌱 ΣΑΡΩΣΗ TOP 20 ΑΝΕΡΧΟΜΕΝΩΝ ΠΡΟΪΟΝΤΩΝ (ΜΑΪΜΟΥΔΕΣ • ΠΩΛΗΣΕΙΣ • ΤΑΣΗ • ΚΟΛΟΣΣΟΙ)", type="primary", use_container_width=True, key="run_em20_btn"):
+            with st.spinner("🌱 Ο Inspector σαρώνει μικρές ανερχόμενες μετοχές, πωλήσεις YoY, τάση & Order Flow..."):
+                st.session_state["em20_res"] = run_top20_emerging_products_scan(max_price=em_max_px, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=em_as_of)
+
+    em_rows = st.session_state.get("em20_res")
+    if em_rows:
+        em_secs = ["Όλοι οι Κλάδοι (Tech & Non-Tech)"] + sorted(list(dict.fromkeys([r["Sector"] for r in em_rows])))
+        em_sec_pick = st.selectbox("📂 Φίλτρο Κλάδου (Όλοι οι Κλάδοι):", em_secs, key="em20_sec_filt")
+        if em_sec_pick != "Όλοι οι Κλάδοι (Tech & Non-Tech)":
+            em_rows = [r for r in em_rows if r["Sector"] == em_sec_pick]
+        st.dataframe(pd.DataFrame(em_rows), use_container_width=True, hide_index=True, height=520, key="df_em20_table")
+        ej1, ej2, ej3 = st.columns([2.2, 1.0, 1.0])
+        with ej1:
+            pick_em = st.selectbox("🎯 Διάλεξε ανερχόμενη μετοχή για άμεσο άνοιγμα:", [f"{x['Ticker']} — {x['Ανερχόμενο Προϊόν']} (Score {x['Score']} | ${x['Τιμή ($)']})" for x in em_rows], key="pick_em20_sel")
+        em_tk = pick_em.split(" — ")[0].strip()
+        with ej2:
+            st.write("")
+            if st.button("🧪 Φάκελος Προϊόντος", key="em20_open_prod", use_container_width=True):
+                open_product_in_encyclopedia(em_tk, None, as_of_date=em_as_of)
+                st.rerun()
+        with ej3:
+            st.write("")
+            if st.button("🔬 Dossier Μετοχής", key="em20_open_dos", use_container_width=True):
+                navigate_to_ticker_context(em_tk, as_of_date=em_as_of)
+    else:
+        st.info("👆 Πάτα το κουμπί σάρωσης για να εμφανιστούν τα **Top 20 Ανερχόμενα Προϊόντα** κάτω από το ραντάρ!")
+
+# ==============================================================================
+# TAB 1A4: 🤫 ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STEALTH INSTITUTIONAL ACCUMULATION RADAR)
+# ==============================================================================
+if _active_section == "stealth":
+    st.markdown("<div class='sec-hdr'>🤫 INSPECTOR RADAR — ΜΕΤΟΧΕΣ ΜΕ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (ΠΡΙΝ ΤΟ ΜΕΓΑΛΟ BREAKOUT)</div>", unsafe_allow_html=True)
+    st_as_of = st.session_state.get("prod_enc_as_of")
+    st.markdown(
+        "<div class='intel-box' style='border-left-color:#A855F7;'>"
+        "<b>🕵️ Πώς πιάνει ο Inspector την Κρυφή Συσσώρευση:</b> Ψάχνει μετοχές που ΔΕΝ έχουν απογειωθεί ακόμα (σφιχτή βάση / <b>Bollinger Squeeze</b>), "
+        "αλλά εμφανίζουν <b>ήσυχες εκρήξεις όγκου (RVOL ≥ 1.65x)</b> χωρίς μεγάλη μετακίνηση τιμής + <b>ανοδικό CVD (Bullish Absorption)</b> — δηλαδή θεσμικούς που μαζεύουν κρυφά πριν το Breakout!"
+        + (f"<br>⏳ <b>Ενεργό Backtest Context:</b> <code>{st_as_of}</code> (ZERO Look-Ahead!)" if st_as_of else "")
+        + "</div>",
+        unsafe_allow_html=True
+    )
+
+    st_c1, st_c2, st_c3 = st.columns([1.0, 1.0, 2.0])
+    with st_c1:
+        st_min_p = st.number_input("Min Τιμή ($):", value=0.50, step=0.50, key="st_min_px")
+    with st_c2:
+        st_max_p = st.number_input("Max Τιμή ($):", value=60.0, step=5.0, key="st_max_px")
+    with st_c3:
+        st.write("")
+        if st.button("🤫 ΣΑΡΩΣΗ ΚΡΥΦΗΣ ΣΥΣΣΩΡΕΥΣΗΣ (SQUEEZE • ΗΣΥΧΟΣ ΟΓΚΟΣ • CVD ABSORPTION)", type="primary", use_container_width=True, key="run_stealth_btn"):
+            with st.spinner("🤫 Ο Inspector σαρώνει ~85 μετοχές για Bollinger Squeeze, ήσυχα RVOL footprints & CVD Absorption..."):
+                st.session_state["stealth_res"] = run_stealth_accumulation_scan(min_px=st_min_p, max_px=st_max_p, as_of_date=st_as_of)
+
+    st_rows = st.session_state.get("stealth_res")
+    if st_rows:
+        st.success(f"🕵️ Εντοπίστηκαν **{len(st_rows)} μετοχές** με ενεργά ίχνη Κρυφής Συσσώρευσης!")
+        st.dataframe(pd.DataFrame(st_rows), use_container_width=True, hide_index=True, height=520, key="df_stealth_table")
+
+        sj1, sj2, sj3 = st.columns([2.2, 1.0, 1.0])
+        with sj1:
+            pick_st = st.selectbox("🎯 Διάλεξε μετοχή με Κρυφή Συσσώρευση:", [f"{x['Ticker']} — {x['Προϊόν']} (Stealth {x['Stealth Score']}/100 | BO ${x['Breakout ($)']})" for x in st_rows], key="pick_stealth_sel")
+        st_tk = pick_st.split(" — ")[0].strip()
+        with sj2:
+            st.write("")
+            if st.button("🔬 Πλήρης Φάκελος (Dossier)", key="stealth_open_dos", use_container_width=True):
+                navigate_to_ticker_context(st_tk, as_of_date=st_as_of)
+        with sj3:
+            st.write("")
+            if st.button("🧪 Φάκελος Προϊόντος", key="stealth_open_prod", use_container_width=True):
+                open_product_in_encyclopedia(st_tk, None, as_of_date=st_as_of)
+                st.rerun()
+    else:
+        st.info("👆 Πάτα το κουμπί σάρωσης για να βρει ο Inspector ποιες μετοχές μαζεύονται κρυφά αυτή τη στιγμή!")
 
 # ==============================================================================
 # TAB 1B: 🗺️ MARKET OVERVIEW, HEATMAP & DAILY MACRO SYNTHESIS
 # ==============================================================================
-with tab_ov:
+if _active_section == "ov":
     st.markdown("<div class='sec-hdr'>🗺️ MARKET OVERVIEW, SECTOR HEATMAP &amp; ΕΠΕΞΗΓΗΣΗ ΑΓΟΡΑΣ ΗΜΕΡΑΣ</div>", unsafe_allow_html=True)
     with st.spinner("🗺️ Φόρτωση δεικτών αγοράς & Heatmap..."):
         ov_data = fetch_market_overview_and_heatmap()
@@ -7502,7 +8781,7 @@ with tab_ov:
 # ==============================================================================
 # TAB 1C: 🔥 GLOBAL & US SECTOR MEGATRENDS + MARKET CYCLE + SECTOR DRILL-DOWN + SHOCK NEWS
 # ==============================================================================
-with tab_tr:
+if _active_section == "tr":
     st.markdown("<div class='sec-hdr'>🧭 ΚΥΚΛΟΣ ΑΓΟΡΑΣ, ΤΑΣΕΙΣ ΚΛΑΔΩΝ (ΑΝΑΖΗΤΗΣΗ ΚΑΛΥΤΕΡΩΝ &amp; ΧΕΙΡΟΤΕΡΩΝ) + ΤΡΑΝΤΑΧΤΑ ΝΕΑ</div>", unsafe_allow_html=True)
     with st.spinner("🔥 Σάρωση κύκλου αγοράς, κλαδικών τάσεων & τρανταχτών ειδήσεων..."):
         tr_data = fetch_sector_megatrends_and_shocks()
@@ -7596,7 +8875,7 @@ with tab_tr:
 # ==============================================================================
 # TAB 2: ⚡ AUTO-HUNT TOP 3 & 1-CLICK SCANNER
 # ==============================================================================
-with tab_scan:
+if _active_section == "scan":
     st.markdown("Σαρώνει **Live Movers** + αγορά (`$0.20–$120`), ελέγχει **Daily ανοδική τάση (EMA20/EMA50)**, **SEC Dilution** & **Form 4 CEO/CFO XML**.")
     c_b1, c_b2 = st.columns(2)
     with c_b1:
@@ -7733,7 +9012,7 @@ with tab_scan:
 # ==============================================================================
 # TAB 3: 🎯 SCREENER (PRE-MARKET NEWS GAPPERS $10+, VOL > 1M, GAP 3-20% + BREAKDOWNS)
 # ==============================================================================
-with tab_scr:
+if _active_section == "scr":
     st.markdown("<div class='sec-hdr'>🎯 SMART GAP SCREENER ($10+, PM VOL ≥ 1M, AVG VOL ≥ 2M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ)</div>", unsafe_allow_html=True)
     sc1, sc2, sc3, sc4, sc5 = st.columns([1.0, 1.1, 1.2, 1.0, 1.0])
     with sc1:
@@ -7895,7 +9174,7 @@ with tab_scr:
 # ==============================================================================
 # TAB 4: 🌍 ΔΕΙΚΤΕΣ (ALL MACRO INDICATORS + GREEN/RED EXPLANATIONS + CHARTS)
 # ==============================================================================
-with tab_mac:
+if _active_section == "mac":
     st.markdown("<div class='sec-hdr'>🌍 ΟΛΟΙ ΟΙ ΚΡΙΣΙΜΟΙ ΜΑΚΡΟΟΙΚΟΝΟΜΙΚΟΙ ΔΕΙΚΤΕΣ (ISM PMI, BUILDING PERMITS, ΕΠΙΤΟΚΙΑ & ΚΛΑΔΟΙ)</div>", unsafe_allow_html=True)
     st.caption("🟢 Πράσινο = ευνοϊκός δείκτης / καλό σήμα | 🔴 Κόκκινο = πιεστικός δείκτης / προσοχή, με εξήγηση τι σημαίνει και διάγραμμα πορείας.")
 
@@ -7924,7 +9203,7 @@ with tab_mac:
 # ==============================================================================
 # TAB 3: 🕶️ RADAR / HOLD WATCHLIST
 # ==============================================================================
-with tab_hold:
+if _active_section == "hold":
     wl = load_watchlist()
     st.markdown("<div class='sec-hdr'>🕶️ RADAR ΠΑΡΑΚΟΛΟΥΘΗΣΗΣ (HOLD) — ΕΙΔΟΠΟΙΗΣΕΙΣ BUY NOW / ΜΑΚΡΥΑ</div>", unsafe_allow_html=True)
     if not wl:
@@ -7985,7 +9264,7 @@ with tab_hold:
 # ==============================================================================
 # TAB 4: ⏳ TIME MACHINE (ZERO LOOK-AHEAD HISTORICAL BACKTEST + MONTH STEPPER!)
 # ==============================================================================
-with tab_tm:
+if _active_section == "tm":
     st.markdown("""
     <div class="timemachine-banner">
         <div style="color:#C084FC; font-weight:700; font-size:1.05rem;">⏳ INSPECTOR TIME MACHINE — ZERO LOOK-AHEAD HISTORICAL SIMULATOR</div>
