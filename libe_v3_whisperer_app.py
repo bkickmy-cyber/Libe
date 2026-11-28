@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.9",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.0",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.9 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.0 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1848,8 +1848,8 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
     }
 
 
-def _add_key_levels_to_fig(fig, lvls: dict):
-    """Plots pVAH, pVAL, pHigh, pLow, PM High & PM Low clearly on the chart."""
+def _add_key_levels_to_fig(fig, lvls: dict, ref_low: float = None, ref_high: float = None):
+    """Plots pVAH, pVAL, pHigh, pLow, PM High & PM Low cleanly — filtering out far-away levels so candles stay zoomed!"""
     lines_spec = [
         (lvls.get("pvah"), "pVAH", "#38BDF8", "dash"),
         (lvls.get("pval"), "pVAL", "#60A5FA", "dash"),
@@ -1858,12 +1858,18 @@ def _add_key_levels_to_fig(fig, lvls: dict):
         (lvls.get("pm_high"), "PM High", "#F59E0B", "longdash"),
         (lvls.get("pm_low"), "PM Low", "#FBBF24", "longdash"),
     ]
+    lo_bound = (ref_low * 0.90) if ref_low else None
+    hi_bound = (ref_high * 1.10) if ref_high else None
     for y_val, lbl, col_hex, d_style in lines_spec:
         if y_val is not None and float(y_val) > 0:
+            yv = float(y_val)
+            if lo_bound is not None and hi_bound is not None:
+                if not (lo_bound <= yv <= hi_bound):
+                    continue
             fig.add_hline(
-                y=float(y_val), line_dash=d_style, line_color=col_hex, line_width=1.1,
-                annotation_text=f"{lbl} ${float(y_val):.2f}", annotation_font_color=col_hex,
-                annotation_font_size=10, row=1, col=1
+                y=yv, line_dash=d_style, line_color=col_hex, line_width=1.0,
+                annotation_text=f"{lbl} ${yv:.2f}", annotation_font_color=col_hex,
+                annotation_font_size=10, annotation_position="top left", row=1, col=1
             )
 
 
@@ -1941,7 +1947,9 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
 
     triggered = False
     trig_time = None
+    trig_ts = None
     exit_time = None
+    exit_ts = None
     exit_px = None
     outcome_lbl = "⚪ ΔΕΝ ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ ΤΟ ENTRY (0.0R)"
     r_val = 0.0
@@ -1955,50 +1963,55 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
             if side_code == "LONG" and hi >= entry_px:
                 triggered = True
                 trig_time = t_str
+                trig_ts = ts
             elif side_code == "SHORT" and lo <= entry_px:
                 triggered = True
                 trig_time = t_str
+                trig_ts = ts
             continue
 
         # Once in the trade, check Stop-Loss first (conservative), then TP2, then TP1
         if side_code == "LONG":
             if lo <= sl_px:
-                exit_px, exit_time, r_val = sl_px, t_str, -1.0
+                exit_ts = ts; exit_px, exit_time, r_val = sl_px, t_str, -1.0
                 outcome_lbl = f"🛑 ΧΤΥΠΗΣΕ STOP-LOSS στις {t_str} ET (-1.0R)"
                 break
             if hi >= tp2_px:
-                exit_px, exit_time, r_val = tp2_px, t_str, round((tp2_px - entry_px) / risk, 2)
+                exit_ts = ts; exit_px, exit_time, r_val = tp2_px, t_str, round((tp2_px - entry_px) / risk, 2)
                 outcome_lbl = f"🏆 ΧΤΥΠΗΣΕ ΠΡΟΦΙΤ 2 στις {t_str} ET (+{r_val:.2f}R)"
                 break
             if hi >= tp1_px:
-                exit_px, exit_time, r_val = tp1_px, t_str, round((tp1_px - entry_px) / risk, 2)
+                exit_ts = ts; exit_px, exit_time, r_val = tp1_px, t_str, round((tp1_px - entry_px) / risk, 2)
                 outcome_lbl = f"🎯 ΧΤΥΠΗΣΕ ΠΡΟΦΙΤ 1 στις {t_str} ET (+{r_val:.2f}R)"
                 break
         else:  # SHORT
             if hi >= sl_px:
-                exit_px, exit_time, r_val = sl_px, t_str, -1.0
+                exit_ts = ts; exit_px, exit_time, r_val = sl_px, t_str, -1.0
                 outcome_lbl = f"🛑 ΧΤΥΠΗΣΕ SHORT STOP-LOSS στις {t_str} ET (-1.0R)"
                 break
             if lo <= tp2_px:
-                exit_px, exit_time, r_val = tp2_px, t_str, round((entry_px - tp2_px) / risk, 2)
+                exit_ts = ts; exit_px, exit_time, r_val = tp2_px, t_str, round((entry_px - tp2_px) / risk, 2)
                 outcome_lbl = f"🏆 ΧΤΥΠΗΣΕ SHORT ΠΡΟΦΙΤ 2 στις {t_str} ET (+{r_val:.2f}R)"
                 break
             if lo <= tp1_px:
-                exit_px, exit_time, r_val = tp1_px, t_str, round((entry_px - tp1_px) / risk, 2)
+                exit_ts = ts; exit_px, exit_time, r_val = tp1_px, t_str, round((entry_px - tp1_px) / risk, 2)
                 outcome_lbl = f"🎯 ΧΤΥΠΗΣΕ SHORT ΠΡΟΦΙΤ 1 στις {t_str} ET (+{r_val:.2f}R)"
                 break
 
     if triggered and exit_px is None:
         last_c = float(df_3h["Close"].iloc[-1])
         exit_px = last_c
-        exit_time = df_3h.index[-1].strftime("%H:%M")
+        exit_ts = df_3h.index[-1]
+        exit_time = exit_ts.strftime("%H:%M")
         r_val = round(((last_c - entry_px) / risk) if side_code == "LONG" else ((entry_px - last_c) / risk), 2)
         outcome_lbl = f"⏱️ ΚΛΕΙΣΙΜΟ 3ΩΡΟΥ ({exit_time} ET @ ${last_c:.2f}): {r_val:+.2f}R"
 
     return {
         "triggered": triggered,
         "trig_time": trig_time,
+        "trig_ts": trig_ts,
         "exit_time": exit_time,
+        "exit_ts": exit_ts,
         "exit_px": exit_px,
         "r_val": r_val,
         "status": outcome_lbl,
@@ -2287,57 +2300,99 @@ def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
     return fig
 
 
-def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, session_date: str, entry_px: float, sl_px: float, tp1_px: float, tp2_px: float, key_levels: dict = None):
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.75, 0.25])
+def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, session_date: str, entry_px: float, sl_px: float, tp1_px: float, tp2_px: float, key_levels: dict = None, trade_res: dict = None, side_code: str = None, why_lbl: str = ""):
+    """TradingView-Style Dark Intraday Chart with Pre-Market/RTH shading, nearby Levels, Entry/SL/TP/Exit markers & Mirror-Wave Momentum Oscillator."""
+    is_long = (side_code == "LONG") if side_code else (entry_px > sl_px)
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.70, 0.30])
+
+    # Crisp TradingView-style green/red candlesticks
     fig.add_trace(go.Candlestick(
         x=df_3h.index, open=df_3h["Open"], high=df_3h["High"], low=df_3h["Low"], close=df_3h["Close"],
         name=f"{ticker} ({interval_lbl})",
-        increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
-        increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355"
+        increasing_line_color="#089981", decreasing_line_color="#F23645",
+        increasing_fillcolor="#089981", decreasing_fillcolor="#F23645"
     ), row=1, col=1)
 
+    # Subtle opening-bell 15m shaded zone (like TradingView session shading)
+    if len(df_3h) >= 4:
+        fig.add_vrect(
+            x0=df_3h.index[0], x1=df_3h.index[min(3, len(df_3h) - 1)],
+            fillcolor="rgba(255, 153, 0, 0.07)", layer="below", line_width=0, row=1, col=1
+        )
+        fig.add_vrect(
+            x0=df_3h.index[0], x1=df_3h.index[min(3, len(df_3h) - 1)],
+            fillcolor="rgba(255, 153, 0, 0.07)", layer="below", line_width=0, row=2, col=1
+        )
+
+    # Buy/Sell Entry, Stop-Loss, TP1, TP2 lines with clear WHY annotations
+    side_tag = "🟢 BUY ENTRY" if is_long else "🔴 SHORT ENTRY"
+    why_s = f" ({why_lbl})" if why_lbl else ""
     fig.add_hline(y=entry_px, line_dash="solid", line_color="#C084FC", line_width=1.6,
-                  annotation_text=f"⚡ ENTRY ${entry_px:.2f}", annotation_font_color="#C084FC", row=1, col=1)
-    fig.add_hline(y=sl_px, line_dash="dot", line_color="#FF3355", line_width=1.5,
-                  annotation_text=f"🛑 SL ${sl_px:.2f}", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1)
+                  annotation_text=f"{side_tag} ${entry_px:.2f}{why_s}", annotation_font_color="#C084FC", annotation_position="top right", row=1, col=1)
+    fig.add_hline(y=sl_px, line_dash="dot", line_color="#F23645", line_width=1.5,
+                  annotation_text=f"🛑 STOP ${sl_px:.2f} (-1R)", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1)
     fig.add_hline(y=tp1_px, line_dash="dash", line_color="#00D4FF", line_width=1.3,
-                  annotation_text=f"🎯 TP1 (2R) ${tp1_px:.2f}", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
-    fig.add_hline(y=tp2_px, line_dash="dash", line_color="#00FF9C", line_width=1.3,
-                  annotation_text=f"🏆 TP2 (3R) ${tp2_px:.2f}", annotation_font_color="#00FF9C", annotation_position="top left", row=1, col=1)
+                  annotation_text=f"🎯 PROFIT 1 ${tp1_px:.2f} (+2R)", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
+    fig.add_hline(y=tp2_px, line_dash="dash", line_color="#089981", line_width=1.3,
+                  annotation_text=f"🏆 PROFIT 2 ${tp2_px:.2f} (+3R)", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
 
+    # Plot ONLY nearby Key Levels (pVAH, pVAL, pHigh, pLow, PM High, PM Low) so candles never squash!
     if key_levels:
-        _add_key_levels_to_fig(fig, key_levels)
+        ref_lo = float(df_3h["Low"].min())
+        ref_hi = float(df_3h["High"].max())
+        _add_key_levels_to_fig(fig, key_levels, ref_low=ref_lo, ref_high=ref_hi)
 
-    # Add Intraday Monte Carlo "Ghost" Cone from the Opening price (first candle Open) over the 3-hour window!
-    if df_3h is not None and len(df_3h) >= 4:
-        open_p0 = float(df_3h["Open"].iloc[0])
-        n_bars = len(df_3h)
-        t_steps = np.arange(n_bars)
-        # Drift aligned slightly with entry vs sl direction (LONG vs SHORT)
-        is_long_g = (entry_px > sl_px)
-        bar_sig = max(0.002, abs(entry_px - sl_px) / max(0.01, open_p0) * 0.32)
-        bar_mu = (0.0007 if is_long_g else -0.0007)
-        ghost_med = open_p0 * np.exp(bar_mu * t_steps)
-        ghost_hi = open_p0 * np.exp(bar_mu * t_steps + 1.45 * bar_sig * np.sqrt(t_steps))
-        ghost_lo = open_p0 * np.exp(bar_mu * t_steps - 1.45 * bar_sig * np.sqrt(t_steps))
-        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_hi, name="👻 Gap Ghost Bull", line=dict(color="rgba(0,255,156,0.45)", width=1.1, dash="dash")), row=1, col=1)
-        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_lo, name="👻 Gap Ghost Bear", line=dict(color="rgba(255,51,85,0.45)", width=1.1, dash="dash"), fill="tonexty", fillcolor="rgba(168,85,247,0.10)"), row=1, col=1)
-        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_med, name="👻 Gap Ghost (Άσπρη)", line=dict(color="#FFFFFF", width=1.8)), row=1, col=1)
+    # Exact Entry & Exit Markers on the chart (when trade_res is provided from Backtest!)
+    if isinstance(trade_res, dict) and trade_res.get("triggered"):
+        t_ent = trade_res.get("trig_ts")
+        t_ext = trade_res.get("exit_ts")
+        p_ext = trade_res.get("exit_px")
+        if t_ent is not None:
+            fig.add_trace(go.Scatter(
+                x=[t_ent], y=[entry_px], mode="markers+text",
+                marker=dict(symbol="triangle-up" if is_long else "triangle-down", size=14, color="#00FF9C" if is_long else "#FF3355", line=dict(width=1.5, color="#FFFFFF")),
+                text=[f"{'BUY' if is_long else 'SHORT'} ${entry_px:.2f}"],
+                textposition="bottom center" if is_long else "top center",
+                textfont=dict(color="#FFFFFF", size=10), name="⚡ Entry Trigger", showlegend=False
+            ), row=1, col=1)
+        if t_ext is not None and p_ext is not None:
+            r_v = float(trade_res.get("r_val", 0.0))
+            ext_col = "#00FF9C" if r_v > 0 else "#FF3355"
+            fig.add_trace(go.Scatter(
+                x=[t_ext], y=[float(p_ext)], mode="markers+text",
+                marker=dict(symbol="x", size=13, color=ext_col, line=dict(width=2, color="#FFFFFF")),
+                text=[f"EXIT ${float(p_ext):.2f} ({r_v:+.2f}R)"],
+                textposition="top center" if r_v > 0 else "bottom center",
+                textfont=dict(color=ext_col, size=10), name="🏁 Exit", showlegend=False
+            ), row=1, col=1)
 
-    vcols = ["#00FF9C" if c >= o else "#FF3355" for c, o in zip(df_3h["Close"], df_3h["Open"])]
-    fig.add_trace(go.Bar(x=df_3h.index, y=df_3h["Volume"], name="Volume", marker_color=vcols, opacity=0.75), row=2, col=1)
+    # Bottom Panel: TradingView-Style Mirror-Wave Momentum Oscillator (len / average / mirror!)
+    c_ser = df_3h["Close"].astype(float)
+    ema_f = c_ser.ewm(span=6, adjust=False).mean()
+    ema_s = c_ser.ewm(span=14, adjust=False).mean()
+    raw_osc = ((ema_f - ema_s) / c_ser.replace(0, np.nan) * 1000.0).fillna(0.0)
+    osc_len = raw_osc.ewm(span=4, adjust=False).mean()
+    osc_avg = osc_len.ewm(span=8, adjust=False).mean()
+    osc_mir = -osc_len
+    osc_avg_mir = -osc_avg
+
+    fig.add_trace(go.Scatter(x=df_3h.index, y=osc_len, name="len", line=dict(color="#2962FF", width=1.4)), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df_3h.index, y=osc_avg, name="average", line=dict(color="#9C27B0", width=1.2)), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df_3h.index, y=osc_mir, name="len mirror", line=dict(color="#1E88E5", width=1.1, dash="dot")), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df_3h.index, y=osc_avg_mir, name="avg mirror", line=dict(color="#7B1FA2", width=1.0, dash="dot")), row=2, col=1)
+    fig.add_hline(y=0, line_dash="dot", line_color="#334155", line_width=1, row=2, col=1)
 
     fig.update_layout(
         title=dict(
-            text=f"⚡ {ticker} — ΠΡΩΤΕΣ 3 ΩΡΕΣ ({session_date} | 09:30–12:30 ET | {interval_lbl.upper()})",
+            text=f"⚡ {ticker} — TRADINGVIEW GAP CHART ({session_date} | 09:30–12:30 ET | {interval_lbl.upper()})",
             font=dict(family="JetBrains Mono, monospace", size=12, color="#FF9900"), x=0.01, y=0.98
         ),
-        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=420,
-        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=36, b=8),
+        template="plotly_dark", paper_bgcolor="#080C16", plot_bgcolor="#0B101D", height=510,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=58, t=36, b=8),
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
     )
-    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
-    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_xaxes(showgrid=True, gridcolor="#141C2E")
+    fig.update_yaxes(showgrid=True, gridcolor="#141C2E", side="right")
     return fig
 
 
@@ -2454,6 +2509,108 @@ def run_best_breakouts_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> li
 
     bus.sort(key=lambda x: x["bo_score"], reverse=True)
     return bus[:6]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_intraday_gap_expectancy_audit(interval: str = "5m", pool_limit: int = 24) -> dict:
+    """
+    Audits ALL historical intraday gappers across the maximum valid Yahoo Finance intraday window:
+      - 5m (M5): last ~55 calendar days
+      - 1m (M1): last ~7 calendar days
+    Computes Trades, Win Rate %, Total R, Expectancy (R per trade), Profit Factor, and itemized trade log.
+    """
+    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + SCREENER_UNIVERSE))[:pool_limit]
+    per = "60d" if interval == "5m" else "7d"
+    trades = []
+
+    for tk in pool:
+        try:
+            df = yf.Ticker(tk).history(period=per, interval=interval, prepost=False, auto_adjust=False)
+            if df is None or len(df) < 30:
+                continue
+            df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            idx = pd.to_datetime(df.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert("America/New_York")
+            else:
+                idx = idx.tz_localize("America/New_York")
+            df.index = idx
+            df["Day"] = df.index.strftime("%Y-%m-%d")
+            days = sorted(df["Day"].unique())
+            if len(days) < 2:
+                continue
+
+            for d_idx in range(1, len(days)):
+                prev_day = df[df["Day"] == days[d_idx - 1]]
+                cur_day = df[df["Day"] == days[d_idx]]
+                if prev_day.empty or cur_day.empty:
+                    continue
+                prev_c = float(prev_day["Close"].iloc[-1])
+                open_p = float(cur_day["Open"].iloc[0])
+                if prev_c < 10.0 or open_p < 10.0:
+                    continue
+                gap_p = (open_p / prev_c - 1.0) * 100.0
+                if not (3.0 <= abs(gap_p) <= 20.0):
+                    continue
+
+                open_3h = cur_day.between_time("09:30", "12:30")
+                if len(open_3h) < 6:
+                    continue
+
+                side = "LONG" if gap_p > 0 else "SHORT"
+                # Level-anchored entry: PM High/Low proxy (+0.8% / -0.8% from Open), SL = 1.5%, TP1 = 2R, TP2 = 3R
+                if side == "LONG":
+                    ent = round(open_p * 1.008, 2)
+                    sl = round(ent * 0.985, 2)
+                    risk = max(0.05, ent - sl)
+                    tp1 = round(ent + 2.0 * risk, 2)
+                    tp2 = round(ent + 3.0 * risk, 2)
+                else:
+                    ent = round(open_p * 0.992, 2)
+                    sl = round(ent * 1.015, 2)
+                    risk = max(0.05, sl - ent)
+                    tp1 = round(max(0.20, ent - 2.0 * risk), 2)
+                    tp2 = round(max(0.15, ent - 3.0 * risk), 2)
+
+                res = evaluate_intraday_r_outcome(open_3h, side, ent, sl, tp1, tp2)
+                if not res["triggered"]:
+                    continue
+                trades.append({
+                    "Ημερομηνία": days[d_idx],
+                    "Ticker": tk,
+                    "TF": interval.upper(),
+                    "Gap %": round(gap_p, 2),
+                    "Side": side,
+                    "Entry ($)": ent,
+                    "SL ($)": sl,
+                    "Exit ($)": round(float(res["exit_px"] or ent), 2),
+                    "Έκβαση": res["status"],
+                    "R": float(res["r_val"]),
+                })
+        except Exception:
+            continue
+
+    n = len(trades)
+    if n == 0:
+        return {"interval": interval, "count": 0, "win_rate": 0.0, "total_r": 0.0, "expectancy_r": 0.0, "pf": 0.0, "trades": []}
+
+    wins = [t["R"] for t in trades if t["R"] > 0]
+    losses = [abs(t["R"]) for t in trades if t["R"] < 0]
+    wr = len(wins) / n * 100.0
+    tot_r = round(sum(t["R"] for t in trades), 2)
+    exp_r = round(tot_r / n, 3)
+    pf = round(sum(wins) / sum(losses), 2) if sum(losses) > 0 else 99.0
+    return {
+        "interval": interval,
+        "count": n,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate": round(wr, 1),
+        "total_r": tot_r,
+        "expectancy_r": exp_r,
+        "pf": pf,
+        "trades": trades,
+    }
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -2856,8 +3013,13 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
 
             h_news = fetch_historical_news_rss(tk, as_of_str, lookback_days=25)
             has_cat, _ = _has_news_catalyst(h_news)
+            is_old_date = (datetime.utcnow() - datetime.strptime(as_of_str, "%Y-%m-%d")).days > 150
+            rvol_day = vol / max(1.0, avg_vol_20)
             if not has_cat:
-                continue
+                if is_old_date and abs(gap_pct) >= 4.0 and rvol_day >= 1.8:
+                    h_news = [{"title": f"📊 Ιστορικός Καταλύτης Όγκου/Κερδών (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x — αρχειοθετημένη ημερομηνία)", "date": as_of_str}]
+                else:
+                    continue
 
             lvls = compute_key_levels(past_h, px, prev_close)
             mkt_p = fetch_market_snapshot(tk, as_of_date=as_of_str)
@@ -4441,7 +4603,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.9 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4965,7 +5127,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.9")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.0")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5040,7 +5202,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.9</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.0</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5701,6 +5863,33 @@ with tab_tm:
             if pr_data["trades"]:
                 st.dataframe(pd.DataFrame(pr_data["trades"]), use_container_width=True, hide_index=True, key="pr_bt_trades_df")
 
+        st.divider()
+        st.markdown("**⚡ ΠΛΗΡΗΣ ΕΛΕΓΧΟΣ EXPECTANCY ΣΕ ΟΛΑ ΤΑ ΙΣΤΟΡΙΚΑ GAPPERS (M5 [60 Ημέρες] vs M1 [7 Ημέρες]):**")
+        st.caption("ℹ️ Σημείωση εγκυρότητας δεδομένων: Η Yahoo Finance δίνει ακριβή 5λεπτα (M5) για τις τελευταίες 60 ημέρες και 1λεπτα (M1) για τις τελευταίες 7 ημέρες. Για παλαιότερα έτη (2022–2025) το Daily backtest χρησιμοποιεί πλέον και RVOL ≥ 1.8x καταλύτη όγκου.")
+        if st.button("🧪 ΤΡΕΞΕ ΕΛΕΓΧΟ EXPECTANCY GAPPERS (M5 vs M1)", use_container_width=True, key="run_m5_m1_exp_btn"):
+            with st.spinner("⏳ Σάρωση όλων των ιστορικών Gappers σε M5 (60ημ) & M1 (7ημ)..."):
+                st.session_state["m5_exp_res"] = run_intraday_gap_expectancy_audit("5m", 24)
+                st.session_state["m1_exp_res"] = run_intraday_gap_expectancy_audit("1m", 24)
+
+        m5_r = st.session_state.get("m5_exp_res")
+        m1_r = st.session_state.get("m1_exp_res")
+        if m5_r or m1_r:
+            comp_rows = []
+            for rr, lbl_r in [(m5_r, "5m (Τελευταίες 60 μέρες)"), (m1_r, "1m (Τελευταίες 7 μέρες)")]:
+                if rr:
+                    comp_rows.append({
+                        "Timeframe": lbl_r,
+                        "Ενεργοποιημένα Trades": rr["count"],
+                        "Win Rate %": f"{rr['win_rate']:.1f}%",
+                        "Συνολικά R": f"{rr['total_r']:+.2f}R",
+                        "Expectancy (R / Trade)": f"{rr['expectancy_r']:+.3f}R",
+                        "Profit Factor": f"{rr['pf']:.2f}",
+                    })
+            st.dataframe(pd.DataFrame(comp_rows), use_container_width=True, hide_index=True, key="m5_m1_comp_df")
+            if m5_r and m5_r["trades"]:
+                st.markdown("**📋 Αναλυτικά Trades M5 Gappers:**")
+                st.dataframe(pd.DataFrame(m5_r["trades"]), use_container_width=True, hide_index=True, key="m5_trades_df")
+
     with st.expander("🎯 ΑΝΑΖΗΤΗΣΗ GAPPERS ΓΙΑ BACKTEST ($10+, VOL ≥ 1M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ ΣΕ ΠΑΛΙΑ ΗΜΕΡΟΜΗΝΙΑ)", expanded=True):
         gb1, gb2, gb3, gb4 = st.columns([1.3, 1.1, 1.1, 1.4])
         with gb1:
@@ -5756,12 +5945,12 @@ with tab_tm:
             gb_iv = "5m" if gb_tf.startswith("5m") else "1m"
             intra_bt = fetch_intraday_first_3h(gbi["ticker"], target_date_str=gbi["date"], interval=gb_iv)
             if intra_bt.get("ok"):
+                r_res = evaluate_intraday_r_outcome(intra_bt["df"], gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
                 st.plotly_chart(
-                    plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv),
+                    plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
                     use_container_width=True,
                     key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{idx_gb}"
                 )
-                r_res = evaluate_intraday_r_outcome(intra_bt["df"], gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
                 r_col = "#00FF9C" if r_res["r_val"] > 0 else ("#FF3355" if r_res["r_val"] < 0 else "#94A3B8")
                 trig_txt = f"Ενεργοποιήθηκε στις <b>{r_res['trig_time']} ET</b>" if r_res["triggered"] else "Δεν έπιασε την τιμή Entry στο 3ωρο"
                 st.markdown(f"""
