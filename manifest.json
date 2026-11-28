@@ -1,0 +1,15 @@
+{
+  "name": "LIBE SPY TERMINAL",
+  "short_name": "LibeSpy",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#05080F",
+  "theme_color": "#FF9900",
+  "icons": [
+    {
+      "src": "libe_spy_icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

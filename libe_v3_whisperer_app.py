@@ -22,7 +22,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v5.7",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v5.9",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -241,6 +241,22 @@ st.markdown("""
         background-color: #1A0B14; border: 1.5px solid #FF3355; border-top: 3px solid #FF9900;
         border-radius: 6px; padding: 11px 14px; margin-bottom: 10px;
     }
+    .bu-card {
+        background-color: #062118; border: 1.5px solid #00FF9C; border-top: 3px solid #00D4FF;
+        border-radius: 6px; padding: 11px 14px; margin-bottom: 10px;
+    }
+    .period-r-box {
+        background: linear-gradient(135deg, #07192E 0%, #0D111D 100%);
+        border: 2px solid #00D4FF; border-left: 6px solid #00FF9C;
+        border-radius: 8px; padding: 14px 18px; margin-top: 8px; margin-bottom: 14px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.87rem;
+    }
+    .mc-ghost-box {
+        background: linear-gradient(135deg, #130B29 0%, #091526 100%);
+        border: 2px solid #A855F7; border-left: 6px solid #00D4FF;
+        border-radius: 8px; padding: 13px 16px; margin-top: 8px; margin-bottom: 12px;
+        font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: #E2E8F0;
+    }
     .macro-card-green {
         background-color: #052316; border: 1.5px solid #00FF9C; border-left: 5px solid #00FF9C;
         border-radius: 6px; padding: 13px 15px; margin-bottom: 12px; color: #DCFCE7;
@@ -335,7 +351,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/5.7 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/5.9 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1856,6 +1872,221 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
     }
 
 
+
+# ==============================================================================
+# MONTE CARLO ENGINE v5.9: FINANCIAL EFFICIENCY "MONKEYS" + 3M/6M CHART GHOST + GAP GHOST
+# ==============================================================================
+def run_financial_mc_and_monkey(mkt: dict, ev: dict, n_sims: int = 1000) -> dict:
+    """
+    Runs a 1,000-path Monte Carlo simulation on the company's 4-quarter (12-month) financial efficiency:
+      - Uses Cash, Debt, Runway/OCF, Revenue Growth & Gross Margin to simulate offering/burn risk & cash-flow survival.
+      - Assigns a clear Financial Efficiency "Monkey" Archetype!
+    """
+    rng = np.random.default_rng(42)
+    cash = float(ev.get("cash") or 0.0)
+    debt = float(ev.get("debt") or 0.0)
+    rw = ev.get("runway_months")
+    rev_g = mkt.get("rev_growth_yf")
+    gm = mkt.get("gross_margin_yf")
+    sc = int(ev.get("score", 50))
+    dil = ev.get("dilution_risk", "LOW")
+
+    # Estimate quarterly net cash flow ratio relative to cash
+    if rw == 999.0:
+        base_q_cf = 0.08 if (gm or 0.35) >= 0.40 else 0.04
+        vol_q_cf = 0.06
+    elif rw is not None and rw > 0:
+        # Burning cash: 3 months / runway_months per quarter
+        base_q_cf = -min(0.60, 3.0 / max(1.0, float(rw)))
+        vol_q_cf = 0.12
+    else:
+        base_q_cf = 0.01 if sc >= 60 else -0.08
+        vol_q_cf = 0.10
+
+    # Tilt slightly by revenue growth
+    if rev_g is not None:
+        base_q_cf += max(-0.08, min(0.08, float(rev_g) * 0.15))
+
+    # Simulate 4 quarters (12 months) of cash multiplier starting at 1.0
+    shocks = rng.normal(base_q_cf, vol_q_cf, size=(n_sims, 4))
+    cash_paths = np.ones((n_sims, 5))
+    for q in range(4):
+        cash_paths[:, q + 1] = np.maximum(0.0, cash_paths[:, q] + shocks[:, q])
+
+    final_cash_mult = cash_paths[:, -1]
+    prob_cf_positive = float(np.mean(final_cash_mult >= 1.0) * 100.0)
+    prob_cash_crunch = float(np.mean(np.min(cash_paths, axis=1) <= 0.35) * 100.0)
+    if dil == "HIGH - OFFERING DANGER":
+        prob_cash_crunch = min(98.0, max(prob_cash_crunch, 68.0))
+    med_cash_chg = float((np.median(final_cash_mult) - 1.0) * 100.0)
+
+    # Financial Efficiency "Monkey" Archetype
+    if dil == "HIGH - OFFERING DANGER" or prob_cash_crunch >= 60.0:
+        monkey = "🩸 ΒΑΜΠΙΡ / ΚΑΨΙΜΟ ΤΑΜΕΙΟΥ (DILUTION DANGER)"
+        m_desc = f"Πολύ υψηλή πιθανότητα ({prob_cash_crunch:.0f}%) να χρειαστεί φρέσκα μετρητά/offering μέσα σε 12 μήνες."
+    elif debt > cash * 4.0 and cash > 0 and rw != 999.0:
+        monkey = "🧟 ΖΟΜΠΙ ΧΡΕΟΥΣ (DEBT TRAP)"
+        m_desc = "Το χρέος πνίγει την αποδοτικότητα — οι τόκοι τρώνε το cash flow."
+    elif prob_cf_positive >= 70.0 and (rev_g or 0) >= 0.20:
+        monkey = "🚀 ΠΥΡΑΥΛΟΣ ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ (HYPER-COMPOUNDER)"
+        m_desc = f"Ισχυρή πιθανότητα ({prob_cf_positive:.0f}%) θετικών ταμειακών ροών με υψηλή ανάπτυξη."
+    elif prob_cf_positive >= 65.0:
+        monkey = "🏰 ΜΗΧΑΝΗ ΜΕΤΡΗΤΩΝ (CASH COW)"
+        m_desc = f"Σταθερή κερδοφορία ({prob_cf_positive:.0f}% πιθανότητα αύξησης ταμείου σε 12 μήνες)."
+    elif prob_cf_positive >= 45.0:
+        monkey = "🐒 ΜΑΪΜΟΥ ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ (ΟΡΙΑΚΗ / ΣΤΑΣΙΜΗ)"
+        m_desc = "Οριακή αποδοτικότητα — χρειάζεται καταλύτη ή βελτίωση περιθωρίων για να ξεφύγει."
+    else:
+        monkey = "🐀 ΠΟΝΤΙΚΟΣ ΤΑΜΕΙΟΥ (ΑΔΥΝΑΜΗ ΑΠΟΔΟΤΙΚΟΤΗΤΑ)"
+        m_desc = f"Αρνητική κλίση ταμείου ({med_cash_chg:+.1f}% διάμεση μεταβολή 12μ) — προσοχή σε dilution."
+
+    return {
+        "monkey": monkey,
+        "m_desc": m_desc,
+        "prob_cf_positive": prob_cf_positive,
+        "prob_cash_crunch": prob_cash_crunch,
+        "med_cash_chg": med_cash_chg,
+    }
+
+
+def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, horizon_days: int = 126, n_sims: int = 1000) -> dict:
+    """
+    Computes a 3-month (63d) & 6-month (126d) Monte Carlo "Ghost" projection strictly from historical bars <= last bar.
+    Blends historical drift/volatility with a mild Inspector Score tilt so fundamentals + chart work together!
+    """
+    closes = hist_df["Close"].dropna()
+    if len(closes) < 15:
+        return {"ok": False}
+
+    log_rets = np.log(closes / closes.shift(1)).dropna()
+    mu_hist = float(log_rets.mean())
+    sigma = float(log_rets.std())
+    if np.isnan(sigma) or sigma <= 0.002:
+        sigma = 0.025
+    # Cap extreme daily volatility so ghost cone remains readable
+    sigma = min(sigma, 0.08)
+
+    # Fundamental score tilt (annualized +-15% mapped to daily drift)
+    score_tilt_daily = ((float(ev_score) - 55.0) / 45.0) * (0.15 / 252.0)
+    mu_eff = np.clip(mu_hist * 0.5 + score_tilt_daily, -0.003, 0.003)
+
+    last_px = float(closes.iloc[-1])
+    last_dt = pd.Timestamp(closes.index[-1])
+
+    rng = np.random.default_rng(123)
+    dt_shocks = rng.normal(mu_eff - 0.5 * sigma * sigma, sigma, size=(n_sims, horizon_days))
+    cum_ret = np.cumsum(dt_shocks, axis=1)
+    paths = last_px * np.exp(cum_ret)
+    # Prepend starting price at t=0
+    paths = np.hstack([np.full((n_sims, 1), last_px), paths])
+
+    future_dates = pd.bdate_range(start=last_dt, periods=horizon_days + 1)
+
+    p90 = np.percentile(paths, 90, axis=0)
+    p50 = np.percentile(paths, 50, axis=0)
+    p10 = np.percentile(paths, 10, axis=0)
+
+    idx_3m = min(63, horizon_days)
+    idx_6m = min(126, horizon_days)
+
+    # Probability of +25% before -15% within 6 months
+    hit_up25 = np.any(paths >= last_px * 1.25, axis=1)
+    hit_dn15 = np.any(paths <= last_px * 0.85, axis=1)
+    prob_up25 = float(np.mean(hit_up25) * 100.0)
+    prob_dn15 = float(np.mean(hit_dn15) * 100.0)
+
+    return {
+        "ok": True,
+        "dates": future_dates,
+        "p90": p90,
+        "p50": p50,
+        "p10": p10,
+        "last_px": last_px,
+        "m3_bull": round(float(p90[idx_3m]), 2),
+        "m3_med": round(float(p50[idx_3m]), 2),
+        "m3_bear": round(float(p10[idx_3m]), 2),
+        "m6_bull": round(float(p90[idx_6m]), 2),
+        "m6_med": round(float(p50[idx_6m]), 2),
+        "m6_bear": round(float(p10[idx_6m]), 2),
+        "prob_up25": prob_up25,
+        "prob_dn15": prob_dn15,
+    }
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_actual_future_for_ghost_check(ticker: str, as_of_date: str, days_forward: int = 190) -> pd.Series:
+    """In Time Machine backtest ONLY: fetches actual realized Close prices AFTER as_of_date to verify the Ghost!"""
+    try:
+        dt_s = datetime.strptime(as_of_date, "%Y-%m-%d")
+        dt_e = min(datetime.utcnow() + timedelta(days=1), dt_s + timedelta(days=days_forward))
+        if dt_e <= dt_s + timedelta(days=3):
+            return pd.Series(dtype=float)
+        h = yf.Ticker(ticker).history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
+        if h is None or h.empty:
+            return pd.Series(dtype=float)
+        s = h["Close"].dropna().copy()
+        idx = pd.to_datetime(s.index)
+        if getattr(idx, "tz", None) is not None:
+            idx = idx.tz_convert(None)
+        s.index = idx.normalize()
+        return s[s.index >= pd.Timestamp(as_of_date)]
+    except Exception:
+        return pd.Series(dtype=float)
+
+
+def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
+    """Plots recent Daily Close + translucent 3M & 6M Monte Carlo Ghost Cone (+ Actual Realized Path in Backtest!)."""
+    hist = mkt["hist"].tail(65)
+    fig = go.Figure()
+
+    # Historical price line
+    fig.add_trace(go.Scatter(
+        x=hist.index, y=hist["Close"], name=f"{mkt['ticker']} Ιστορικό",
+        line=dict(color="#F8FAFC", width=2.2)
+    ))
+
+    # Ghost cone: Bull (P90), Median (P50), Bear (P10)
+    g_dates = ghost["dates"]
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=ghost["p90"], name="👻 Φάντασμα Bull (90%)",
+        line=dict(color="rgba(0, 255, 156, 0.75)", width=1.6, dash="dash")
+    ))
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=ghost["p10"], name="👻 Φάντασμα Bear (10%)",
+        line=dict(color="rgba(255, 51, 85, 0.75)", width=1.6, dash="dash"),
+        fill="tonexty", fillcolor="rgba(168, 85, 247, 0.14)"
+    ))
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=ghost["p50"], name="👻 Φάντασμα Μέσο (50%)",
+        line=dict(color="rgba(0, 212, 255, 0.90)", width=2.0, dash="dot")
+    ))
+
+    # 3-month vertical marker
+    if len(g_dates) > 63:
+        fig.add_vline(x=g_dates[63], line_dash="dot", line_color="#FF9900", line_width=1.2)
+        fig.add_annotation(x=g_dates[63], y=ghost["m3_bull"], text="3 Μήνες", showarrow=False, font=dict(color="#FF9900", size=10), yshift=10)
+
+    # In Backtest: overlay ACTUAL realized future path to verify if the Ghost succeeded!
+    if actual_fut is not None and len(actual_fut) >= 2:
+        fig.add_trace(go.Scatter(
+            x=actual_fut.index, y=actual_fut.values, name="✅ ΠΡΑΓΜΑΤΙΚΗ ΠΟΡΕΙΑ (ΕΠΑΛΗΘΕΥΣΗ)",
+            line=dict(color="#FACC15", width=2.8)
+        ))
+
+    fig.update_layout(
+        title=dict(
+            text=f"👻 {mkt['ticker']} — MONTE CARLO ΦΑΝΤΑΣΜΑ (3 & 6 ΜΗΝΕΣ)",
+            font=dict(family="JetBrains Mono, monospace", size=12, color="#C084FC"), x=0.01, y=0.98
+        ),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=360,
+        margin=dict(l=8, r=8, t=36, b=8),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    return fig
+
+
 def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, session_date: str, entry_px: float, sl_px: float, tp1_px: float, tp2_px: float, key_levels: dict = None):
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.75, 0.25])
     fig.add_trace(go.Candlestick(
@@ -1877,6 +2108,22 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
     if key_levels:
         _add_key_levels_to_fig(fig, key_levels)
 
+    # Add Intraday Monte Carlo "Ghost" Cone from the Opening price (first candle Open) over the 3-hour window!
+    if df_3h is not None and len(df_3h) >= 4:
+        open_p0 = float(df_3h["Open"].iloc[0])
+        n_bars = len(df_3h)
+        t_steps = np.arange(n_bars)
+        # Drift aligned slightly with entry vs sl direction (LONG vs SHORT)
+        is_long_g = (entry_px > sl_px)
+        bar_sig = max(0.002, abs(entry_px - sl_px) / max(0.01, open_p0) * 0.32)
+        bar_mu = (0.0007 if is_long_g else -0.0007)
+        ghost_med = open_p0 * np.exp(bar_mu * t_steps)
+        ghost_hi = open_p0 * np.exp(bar_mu * t_steps + 1.45 * bar_sig * np.sqrt(t_steps))
+        ghost_lo = open_p0 * np.exp(bar_mu * t_steps - 1.45 * bar_sig * np.sqrt(t_steps))
+        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_hi, name="👻 Gap Ghost Bull", line=dict(color="rgba(0,255,156,0.45)", width=1.1, dash="dash")), row=1, col=1)
+        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_lo, name="👻 Gap Ghost Bear", line=dict(color="rgba(255,51,85,0.45)", width=1.1, dash="dash"), fill="tonexty", fillcolor="rgba(168,85,247,0.10)"), row=1, col=1)
+        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_med, name="👻 Gap Ghost Μέσο", line=dict(color="rgba(0,212,255,0.65)", width=1.3, dash="dot")), row=1, col=1)
+
     vcols = ["#00FF9C" if c >= o else "#FF3355" for c, o in zip(df_3h["Close"], df_3h["Open"])]
     fig.add_trace(go.Bar(x=df_3h.index, y=df_3h["Volume"], name="Volume", marker_color=vcols, opacity=0.75), row=2, col=1)
 
@@ -1894,8 +2141,277 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
     return fig
 
 
+
+# ==============================================================================
+# TIER-1 HEAVY CATALYST FILTER + BEST BREAKOUTS (BREAK-UPS) + PERIOD R-BACKTEST (v5.8)
+# ==============================================================================
+TIER1_HEAVY_PAT = re.compile(
+    r"beat[s]?|miss(?:es|ed)?|guidance|outlook|forecast|offering|at-the-market|dilution|"
+    r"fda\s+approv|clinical\s+hold|failed\s+trial|phase\s+3|pdufa|sec\s+investigation|"
+    r"subpoena|restatement|bankruptcy|buyout|acquisition|merger|multi-year\s+agreement|"
+    r"contract|award|record\s+revenue|record\s+earnings|buyback|repurchase",
+    re.I
+)
+
+
+def _is_tier1_heavy_catalyst(news_items: list) -> tuple:
+    """Returns (is_tier1_bool, tier1_count) for heavy institutional catalysts vs fluff/noise."""
+    cnt = 0
+    for it in (news_items or [])[:6]:
+        t = (it.get("title") if isinstance(it, dict) else str(it)) or ""
+        if TIER1_HEAVY_PAT.search(t):
+            cnt += 1
+    return (cnt >= 1), cnt
+
+
+def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, sniper_mode: bool = True, max_primary: int = 4) -> tuple:
+    """
+    When sniper_mode=True:
+      - Keeps ONLY Tier-1 heavy catalyst stocks.
+      - Aligns dynamically with SPY day trend:
+          * Bullish SPY -> Top 3-5 Gap Ups + at most 1-2 Gap Downs (only if Tier-1 heavy)
+          * Bearish SPY -> Top 3-5 Gap Downs + at most 1-2 Gap Ups (only if Tier-1 heavy)
+    """
+    if not sniper_mode:
+        return gap_ups[:5], gap_downs[:5]
+
+    t1_ups = [g for g in gap_ups if g.get("is_tier1")]
+    t1_dns = [g for g in gap_downs if g.get("is_tier1")]
+
+    # Fallback if zero Tier-1 found so screen is not blank when market is quiet
+    if not t1_ups and not t1_dns:
+        t1_ups, t1_dns = gap_ups[:3], gap_downs[:3]
+
+    if spy_bullish:
+        return t1_ups[:max_primary], t1_dns[:2]
+    else:
+        return t1_ups[:2], t1_dns[:max_primary]
+
+
 @st.cache_data(ttl=600, show_spinner=False)
-def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 20_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5) -> dict:
+def run_best_breakouts_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> list:
+    """Finds best imminent BREAKOUT (Break-Up) setups approaching/coiling under resistance before breaking out on Daily chart."""
+    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE))[:50]
+    bus = []
+    for tk in pool:
+        try:
+            t_obj = yf.Ticker(tk)
+            hist = t_obj.history(period="4mo", interval="1d", auto_adjust=False)
+            if hist is None or len(hist) < 30:
+                continue
+            hist = hist.dropna(subset=["Close", "Volume"])
+            last = hist.iloc[-1]
+            px = float(last["Close"])
+            avg_v = float(hist["Volume"].tail(20).mean())
+            if px < min_px or avg_v < min_vol:
+                continue
+
+            ema20 = float(hist["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+            ema50 = float(hist["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+            res_15 = float(hist["High"].iloc[-16:-1].max()) if len(hist) > 16 else float(hist["High"].tail(15).max())
+            dist_res_pct = (res_15 - px) / max(0.01, px) * 100.0
+
+            tr = pd.concat([
+                hist["High"] - hist["Low"],
+                (hist["High"] - hist["Close"].shift(1)).abs(),
+                (hist["Low"] - hist["Close"].shift(1)).abs()
+            ], axis=1).max(axis=1)
+            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (px * 0.04)
+
+            # Imminent breakout: price above EMA50 & EMA20 and within -2% to +5% below 15-day resistance
+            bo_score = 0
+            if px > ema50:
+                bo_score += 35
+            if px > ema20:
+                bo_score += 20
+            if -2.0 <= dist_res_pct <= 5.0:
+                bo_score += 30
+            rvol = float(last["Volume"]) / max(1.0, avg_v)
+            if rvol >= 1.25:
+                bo_score += 15
+
+            if bo_score >= 55:
+                bo_trigger = round(res_15 * 1.004, 2)
+                bo_sl = round(max(0.05, max(ema20 * 0.99, bo_trigger - 1.2 * atr)), 2)
+                r_d = max(0.10, bo_trigger - bo_sl)
+                bo_tp1 = round(bo_trigger + 2.0 * r_d, 2)
+                bo_tp2 = round(bo_trigger + 3.5 * r_d, 2)
+                bus.append({
+                    "ticker": tk,
+                    "price": round(px, 2),
+                    "resistance": round(res_15, 2),
+                    "dist_res_pct": round(dist_res_pct, 2),
+                    "bo_trigger": bo_trigger,
+                    "long_sl": bo_sl,
+                    "tp1": bo_tp1,
+                    "tp2": bo_tp2,
+                    "rvol": round(rvol, 2),
+                    "ema50": round(ema50, 2),
+                    "bo_score": min(100, bo_score),
+                })
+        except Exception:
+            continue
+
+    bus.sort(key=lambda x: x["bo_score"], reverse=True)
+    return bus[:6]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: int = 18) -> dict:
+    """
+    Runs a multi-strategy historical R-multiple backtest over [start_date_str, end_date_str] across:
+      1) 📈 BREAKOUTS (Break-Up Long: close breaks 15d High above EMA50, SL = 1.2x ATR, TP = 2.5R, max 10 bars)
+      2) 📉 BREAKDOWNS (Short: close breaks 15d Low below EMA50, SL = 1.2x ATR, TP = 2.5R, max 10 bars)
+      3) ⚡ GAPPERS (Open Gap 3%-20% with Vol >= 1M, aligned with EMA20/trend, SL = 1.5%, TP = 2.0R, intraday/3-bar)
+    Returns summary stats per strategy (Trades, Win Rate %, Total R, Avg R) + itemized trade log.
+    """
+    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + SCREENER_UNIVERSE))[:pool_limit]
+    dt_start = datetime.strptime(start_date_str, "%Y-%m-%d")
+    dt_end = datetime.strptime(end_date_str, "%Y-%m-%d")
+    fetch_start = (dt_start - timedelta(days=90)).strftime("%Y-%m-%d")
+    fetch_end = (dt_end + timedelta(days=20)).strftime("%Y-%m-%d")
+
+    trades = []
+    for tk in pool:
+        try:
+            df = yf.Ticker(tk).history(start=fetch_start, end=fetch_end, interval="1d", auto_adjust=False)
+            if df is None or len(df) < 40:
+                continue
+            df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            idx = pd.to_datetime(df.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            df.index = idx.normalize()
+
+            df["EMA20"] = df["Close"].ewm(span=20, adjust=False).mean()
+            df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
+            df["H15"] = df["High"].rolling(15).max().shift(1)
+            df["L15"] = df["Low"].rolling(15).min().shift(1)
+            tr = pd.concat([
+                df["High"] - df["Low"],
+                (df["High"] - df["Close"].shift(1)).abs(),
+                (df["Low"] - df["Close"].shift(1)).abs()
+            ], axis=1).max(axis=1)
+            df["ATR14"] = tr.rolling(14).mean()
+            df["PrevClose"] = df["Close"].shift(1)
+
+            in_window = df[(df.index >= pd.Timestamp(start_date_str)) & (df.index <= pd.Timestamp(end_date_str))]
+            if in_window.empty:
+                continue
+
+            last_sig_idx = -10
+            all_dates = list(df.index)
+            for dt_bar in in_window.index:
+                i = all_dates.index(dt_bar)
+                if i < 20 or i >= len(df) - 2 or (i - last_sig_idx) < 5:
+                    continue
+                row = df.iloc[i]
+                px_o = float(row["Open"])
+                px_c = float(row["Close"])
+                prev_c = float(row["PrevClose"])
+                atr = float(row["ATR14"]) if pd.notna(row["ATR14"]) and float(row["ATR14"]) > 0 else (px_c * 0.04)
+                vol = float(row["Volume"])
+                gap_p = (px_o / prev_c - 1.0) * 100.0 if prev_c > 0 else 0.0
+
+                strat = None
+                side = None
+                entry_p = None
+                sl_p = None
+                tp_p = None
+                max_hold = 10
+
+                # 1) Gap Signal
+                if px_o >= 10.0 and vol >= 1_000_000 and (3.0 <= abs(gap_p) <= 20.0):
+                    strat = "⚡ GAPPERS"
+                    side = "LONG" if (gap_p > 0 and px_o > float(row["EMA50"])) else "SHORT"
+                    entry_p = px_o
+                    r_u = max(0.10, px_o * 0.015)
+                    sl_p = (entry_p - r_u) if side == "LONG" else (entry_p + r_u)
+                    tp_p = (entry_p + 2.0 * r_u) if side == "LONG" else (entry_p - 2.0 * r_u)
+                    max_hold = 3
+                # 2) Breakout (Break-Up) Signal
+                elif pd.notna(row["H15"]) and px_c > float(row["H15"]) and px_c > float(row["EMA50"]):
+                    strat = "📈 BREAKOUT (UP)"
+                    side = "LONG"
+                    entry_p = px_c
+                    r_u = max(0.10, 1.2 * atr)
+                    sl_p = entry_p - r_u
+                    tp_p = entry_p + 2.5 * r_u
+                # 3) Breakdown (Down) Signal
+                elif pd.notna(row["L15"]) and px_c < float(row["L15"]) and px_c < float(row["EMA50"]):
+                    strat = "📉 BREAKDOWN (DOWN)"
+                    side = "SHORT"
+                    entry_p = px_c
+                    r_u = max(0.10, 1.2 * atr)
+                    sl_p = entry_p + r_u
+                    tp_p = entry_p - 2.5 * r_u
+
+                if strat is None:
+                    continue
+
+                # Simulate forward up to max_hold bars
+                risk = abs(entry_p - sl_p)
+                r_out = 0.0
+                exit_reason = "Time Exit"
+                fut_slice = df.iloc[i + 1 : min(len(df), i + 1 + max_hold)]
+                hit = False
+                for _, frow in fut_slice.iterrows():
+                    hi, lo = float(frow["High"]), float(frow["Low"])
+                    if side == "LONG":
+                        if lo <= sl_p:
+                            r_out, exit_reason, hit = -1.0, "🛑 Stop-Loss", True
+                            break
+                        if hi >= tp_p:
+                            r_out, exit_reason, hit = round((tp_p - entry_p) / risk, 2), "🎯 Target Hit", True
+                            break
+                    else:
+                        if hi >= sl_p:
+                            r_out, exit_reason, hit = -1.0, "🛑 Stop-Loss", True
+                            break
+                        if lo <= tp_p:
+                            r_out, exit_reason, hit = round((entry_p - tp_p) / risk, 2), "🎯 Target Hit", True
+                            break
+                if not hit and not fut_slice.empty:
+                    last_cl = float(fut_slice["Close"].iloc[-1])
+                    r_out = round(((last_cl - entry_p) / risk) if side == "LONG" else ((entry_p - last_cl) / risk), 2)
+
+                trades.append({
+                    "Ημερομηνία": str(dt_bar)[:10],
+                    "Ticker": tk,
+                    "Στρατηγική": strat,
+                    "Κατεύθυνση": side,
+                    "Entry ($)": round(entry_p, 2),
+                    "SL ($)": round(sl_p, 2),
+                    "TP ($)": round(tp_p, 2),
+                    "Έκβαση": exit_reason,
+                    "Αποτέλεσμα (R)": r_out,
+                })
+                last_sig_idx = i
+        except Exception:
+            continue
+
+    summary_rows = []
+    for st_name in ["📈 BREAKOUT (UP)", "📉 BREAKDOWN (DOWN)", "⚡ GAPPERS"]:
+        sub = [t for t in trades if t["Στρατηγική"] == st_name]
+        n = len(sub)
+        wins = sum(1 for t in sub if t["Αποτέλεσμα (R)"] > 0)
+        tot_r = round(sum(t["Αποτέλεσμα (R)"] for t in sub), 2)
+        avg_r = round(tot_r / n, 2) if n > 0 else 0.0
+        wr = round(wins / n * 100.0, 1) if n > 0 else 0.0
+        summary_rows.append({
+            "Στρατηγική": st_name,
+            "Σήματα": n,
+            "Win Rate %": f"{wr:.1f}%",
+            "Συνολικά R": f"{tot_r:+.2f}R",
+            "Μέσο R / Trade": f"{avg_r:+.2f}R",
+        })
+
+    grand_r = round(sum(t["Αποτέλεσμα (R)"] for t in trades), 2)
+    return {"summary": summary_rows, "trades": trades, "grand_total_r": grand_r, "total_trades": len(trades)}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 20_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, sniper_mode: bool = True, max_primary: int = 4) -> dict:
     """
     Finds catalyst-driven gappers ($10+, PM/Latest Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news),
     cross-checked against Inspector Score, SPY day trend, and pVAH/pVAL/pHigh/pLow/PM High-Low levels!
@@ -1959,7 +2475,8 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
             ev_light = score_company(mkt_light, sec_light, ism_mfg, ism_srv) if mkt_light.get("ok") else {"score": 50, "action_grade": "🕶️ HOLD / WATCH"}
 
             plan = decide_smart_gap_play(gap_pct, news_items, ev_light["score"], ev_light["action_grade"], spy_ctx, lvls, cur_px)
-            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 1_000_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5)))
+            is_t1, t1_cnt = _is_tier1_heavy_catalyst(news_items)
+            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 1_000_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5) + (20 if is_t1 else 0)))
 
             row_obj = {
                 "ticker": tk,
@@ -1969,6 +2486,7 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
                 "pm_volume": int(pm_vol),
                 "avg_vol_20": int(avg_vol_20),
                 "strength_score": strength_score,
+                "is_tier1": is_t1,
                 "inspector_score": ev_light["score"],
                 "inspector_grade": ev_light["action_grade"],
                 "spy_label": spy_ctx.get("label", "SPY N/A"),
@@ -1994,9 +2512,10 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
         except Exception:
             continue
 
-    gap_ups.sort(key=lambda x: (x["strength_score"], x["pm_volume"]), reverse=True)
-    gap_downs.sort(key=lambda x: (x["strength_score"], x["pm_volume"]), reverse=True)
-    return {"gap_ups": gap_ups[:5], "gap_downs": gap_downs[:5], "spy_label": spy_ctx.get("label", "SPY N/A")}
+    gap_ups.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
+    gap_downs.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
+    sel_ups, sel_dns = _apply_sniper_spy_filter(gap_ups, gap_downs, bool(spy_ctx.get("bullish", True)), sniper_mode=sniper_mode, max_primary=max_primary)
+    return {"gap_ups": sel_ups, "gap_downs": sel_dns, "spy_label": spy_ctx.get("label", "SPY N/A"), "spy_bullish": bool(spy_ctx.get("bullish", True))}
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -3190,7 +3709,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v5.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v5.9 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -3527,6 +4046,58 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         key=f"{key_prefix}_plotly_{ticker}_{ch_tf}_{as_of_date}"
     )
 
+    # 6B. MONTE CARLO FINANCIAL EFFICIENCY ("MONKEY") + 3M/6M GHOST FORECAST (+ BACKTEST VERIFICATION!)
+    st.markdown("<div class='sec-hdr'>👻 MONTE CARLO ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ («ΜΑΪΜΟΥΔΕΣ» ΟΙΚΟΝΟΜΙΚΩΝ) &amp; ΦΑΝΤΑΣΜΑ ΤΣΑΡΤ (3 &amp; 6 ΜΗΝΕΣ)</div>", unsafe_allow_html=True)
+    fin_mc = run_financial_mc_and_monkey(mkt, ev, n_sims=1000)
+    px_ghost = compute_mc_price_ghost(mkt["hist"], ev["score"], horizon_days=126, n_sims=1000)
+
+    mc_info_html = f"""
+    <div class="mc-ghost-box">
+        <div style="font-size:0.98rem; font-weight:700; color:#C084FC;">🐒 ΑΡΧΕΤΥΠΟ ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ: {fin_mc['monkey']}</div>
+        <div style="margin-top:4px; color:#E2E8F0;">{fin_mc['m_desc']}</div>
+        <div style="margin-top:6px; font-size:0.83rem;">
+            • <b>Πιθανότητα Θετικού Cash Flow (12μ):</b> <code>{fin_mc['prob_cf_positive']:.0f}%</code> &nbsp;|&nbsp;
+              <b>Κίνδυνος Cash Crunch / Offering (12μ):</b> <code>{fin_mc['prob_cash_crunch']:.0f}%</code> &nbsp;|&nbsp;
+              <b>Διάμεση Μεταβολή Ταμείου:</b> <code>{fin_mc['med_cash_chg']:+.1f}%</code>
+        </div>
+    """
+    if px_ghost.get("ok"):
+        mc_info_html += f"""
+        <div style="margin-top:6px; font-size:0.83rem; color:#00D4FF;">
+            • <b>👻 Φάντασμα 3 Μηνών:</b> Bear <code>${px_ghost['m3_bear']:.2f}</code> | Μέσο <code>${px_ghost['m3_med']:.2f}</code> | Bull <code>${px_ghost['m3_bull']:.2f}</code><br>
+            • <b>👻 Φάντασμα 6 Μηνών:</b> Bear <code>${px_ghost['m6_bear']:.2f}</code> | Μέσο <code>${px_ghost['m6_med']:.2f}</code> | Bull <code>${px_ghost['m6_bull']:.2f}</code><br>
+            • <b>Πιθανότητα +25% (6μ):</b> <code>{px_ghost['prob_up25']:.0f}%</code> &nbsp;|&nbsp; <b>Πιθανότητα -15% (6μ):</b> <code>{px_ghost['prob_dn15']:.0f}%</code>
+        </div>
+        """
+    mc_info_html += "</div>"
+    st.markdown(mc_info_html, unsafe_allow_html=True)
+
+    if px_ghost.get("ok"):
+        act_fut = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date) if as_of_date else None
+        st.plotly_chart(
+            plot_mc_ghost_chart(mkt, px_ghost, actual_fut=act_fut),
+            use_container_width=True,
+            key=f"{key_prefix}_mc_ghost_{ticker}_{as_of_date}"
+        )
+        # In Backtest mode: verify whether the actual realized price landed inside the 3m/6m Ghost!
+        if as_of_date and act_fut is not None and len(act_fut) >= 15:
+            p_end_act = float(act_fut.iloc[-1])
+            d_end_act = str(act_fut.index[-1])[:10]
+            days_elapsed = len(act_fut)
+            # Compare against 3m or 6m cone depending on how many trading bars elapsed
+            use_6m = days_elapsed >= 90
+            lo_b = px_ghost["m6_bear"] if use_6m else px_ghost["m3_bear"]
+            hi_b = px_ghost["m6_bull"] if use_6m else px_ghost["m3_bull"]
+            med_b = px_ghost["m6_med"] if use_6m else px_ghost["m3_med"]
+            horizon_lbl = "6 Μηνών" if use_6m else "3 Μηνών"
+            if lo_b <= p_end_act <= hi_b:
+                verdict_g = f"✅ ΠΕΤΥΧΕ ΤΟ ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Η πραγματική τιμή στις {d_end_act} (${p_end_act:.2f}) έπεσε ΜΕΣΑ στον κώνο (${lo_b:.2f} – ${hi_b:.2f} | Μέσο: ${med_b:.2f})."
+            elif p_end_act > hi_b:
+                verdict_g = f"🚀 ΞΕΠΕΡΑΣΕ ΚΑΙ ΤΟ BULL ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Πραγματική τιμή ${p_end_act:.2f} > Bull ${hi_b:.2f} στις {d_end_act}."
+            else:
+                verdict_g = f"⚠️ ΕΣΠΑΣΕ ΚΑΤΩ ΑΠΟ ΤΟ BEAR ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Πραγματική τιμή ${p_end_act:.2f} < Bear ${lo_b:.2f} στις {d_end_act}."
+            st.markdown(f"<div class='r-result-box'><b>🎯 ΕΠΑΛΗΘΕΥΣΗ ΦΑΝΤΑΣΜΑΤΟΣ (BACKTEST):</b> {verdict_g}</div>", unsafe_allow_html=True)
+
     # 7. LIVE SEC FILING TEXT SCAN
     st.markdown("<div class='sec-hdr'>📑 ΣΑΡΩΣΗ ΚΕΙΜΕΝΟΥ SEC EDGAR (6-K / 10-Q / 10-K / 20-F FORENSIC SCAN)</div>", unsafe_allow_html=True)
     if f_audit.get("scanned_doc"):
@@ -3637,7 +4208,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v5.7")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v5.9")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -3712,7 +4283,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v5.7</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v5.9</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -3912,10 +4483,17 @@ with tab_scr:
     with sc5:
         scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=20.0, step=1.0, key="scr_gap_max_in")
 
-    if st.button("🚀 ΣΑΡΩΣΗ GAPPERS (TOP 5 UP & TOP 5 DOWN ΜΕ ΕΙΔΗΣΗ) & BREAKDOWNS", type="primary", use_container_width=True, key="run_scr_btn"):
-        with st.spinner("🎯 Σάρωση Gappers (με είδηση, Inspector Score, SPY & Επίπεδα) + Best Breakdowns..."):
-            st.session_state["scr_gappers_res"] = run_premarket_news_gapper_scan(scr_min_px, int(scr_min_vol), int(scr_avg_vol), scr_gap_min, scr_gap_max, ism_mfg, ism_srv)
-            st.session_state["scr_bds_res"] = run_best_breakdowns_scan(max(5.0, scr_min_px * 0.5), int(scr_avg_vol))
+    sn1, sn2 = st.columns([2.2, 1.3])
+    with sn1:
+        sniper_on = st.checkbox("🎯 Sniper Mode: Μόνο Βαριές Ειδήσεις (Tier-1) & Δυναμική Επιλογή ανάλογα με τον SPY της ημέρας", value=True, key="scr_sniper_chk")
+    with sn2:
+        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι Κύριας Τάσης:", [3, 5], index=0, key="scr_max_cand_sel")
+
+    if st.button("🚀 ΣΑΡΩΣΗ GAPPERS + BEST BREAKOUTS (UP) & BREAKDOWNS (DOWN)", type="primary", use_container_width=True, key="run_scr_btn"):
+        with st.spinner("🎯 Σάρωση Sniper Gappers (Tier-1 + SPY) + Best Breakouts & Breakdowns..."):
+            st.session_state["scr_gappers_res"] = run_premarket_news_gapper_scan(scr_min_px, int(scr_min_vol), int(scr_avg_vol), scr_gap_min, scr_gap_max, ism_mfg, ism_srv, sniper_mode=sniper_on, max_primary=int(max_cand_n))
+            st.session_state["scr_bus_res"] = run_best_breakouts_scan(max(5.0, scr_min_px * 0.5), int(scr_min_vol))
+            st.session_state["scr_bds_res"] = run_best_breakdowns_scan(max(5.0, scr_min_px * 0.5), int(scr_min_vol))
 
     g_pack = st.session_state.get("scr_gappers_res") or {}
     g_ups = (g_pack.get("gap_ups") or [])[:5] if isinstance(g_pack, dict) else []
@@ -3995,6 +4573,32 @@ with tab_scr:
             _render_smart_gap_card(g, idx_d, "🔻")
     else:
         st.info("Πάτα **«🚀 ΣΑΡΩΣΗ GAPPERS (ΜΕ ΕΙΔΗΣΗ) & BEST BREAKDOWNS»** για να δεις έως 5 Gap Ups και έως 5 Gap Downs με καταλύτη είδησης, όγκο ≥ 1M, τιμή ≥ $10 και gap 3%–20%.")
+
+    st.divider()
+    st.markdown("<div class='sec-hdr'>📈 ΚΑΛΥΤΕΡΑ BREAKOUT (BREAK-UP) SETUPS ΠΡΙΝ ΣΠΑΣΟΥΝ (DAILY ΔΙΑΓΡΑΜΜΑΤΑ)</div>", unsafe_allow_html=True)
+    bu_res = st.session_state.get("scr_bus_res") or []
+    if bu_res:
+        for idx_u, u in enumerate(bu_res):
+            with st.expander(f"📈 {u['ticker']} | Τιμή ${u['price']:.2f} vs Αντίσταση ${u['resistance']:.2f} ({u['dist_res_pct']:+.1f}%) — Breakout Trigger ${u['bo_trigger']:.2f}", expanded=(idx_u == 0)):
+                st.markdown(f"""
+                <div class="bu-card mono" style="font-size:0.86rem;">
+                    <b>📈 {u['ticker']} — BREAKOUT (BREAK-UP) RADAR (SCORE: {u['bo_score']}/100)</b><br>
+                    • <b>Τρέχουσα Τιμή:</b> <code>${u['price']:.2f}</code> | <b>Αντίσταση 15ημ:</b> <code>${u['resistance']:.2f}</code> (απόσταση {u['dist_res_pct']:+.1f}%) | <b>EMA50:</b> <code>${u['ema50']:.2f}</code> | <b>RVOL:</b> <code>{u['rvol']:.2f}x</code><br>
+                    • <b>Long / Breakout Trigger:</b> <code>${u['bo_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${u['long_sl']:.2f}</code> | <b>🎯 Πρόφιτ 1:</b> <code>${u['tp1']:.2f}</code> | <b>🏆 Πρόφιτ 2:</b> <code>${u['tp2']:.2f}</code>
+                </div>
+                """, unsafe_allow_html=True)
+                m_u = fetch_market_snapshot(u["ticker"])
+                if m_u.get("ok"):
+                    st.plotly_chart(
+                        plot_spy_daily_chart(m_u, interval_label="DAILY (1D)", entry_price=u["bo_trigger"], custom_sl=u["long_sl"], custom_tp1=u["tp1"], custom_tp2=u["tp2"]),
+                        use_container_width=True,
+                        key=f"scr_bu_chart_{u['ticker']}_{idx_u}"
+                    )
+                if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ΓΙΑ {u['ticker']}", key=f"scr_open_bu_{u['ticker']}_{idx_u}"):
+                    st.session_state["active_ticker"] = u["ticker"]
+                    st.toast(f"Φορτώθηκε το {u['ticker']} στο Tab 1!")
+    else:
+        st.caption("Πάτα «🚀 ΣΑΡΩΣΗ» για να φορτώσεις τα καλύτερα Breakout (Break-Up) setups.")
 
     st.divider()
     st.markdown("<div class='sec-hdr'>📉 ΚΑΛΥΤΕΡΑ BREAKDOWN SETUPS ΠΡΙΝ ΣΠΑΣΟΥΝ (DAILY ΔΙΑΓΡΑΜΜΑΤΑ)</div>", unsafe_allow_html=True)
@@ -4123,6 +4727,34 @@ with tab_tm:
         </div>
     </div>
     """, unsafe_allow_html=True)
+
+    with st.expander("📊 BACKTEST ΑΝΑ ΠΕΡΙΟΔΟΥΣ ΣΕ R (BREAKOUTS + BREAKDOWNS + GAPPERS)", expanded=False):
+        st.caption("Υπολογίζει πόσα +R ή -R έβγαλαν τα σήματα του συστήματος σε Breakouts (Break-Up), Breakdowns (Down) και Gappers μέσα στην περίοδο που θα επιλέξεις.")
+        pr1, pr2, pr3 = st.columns([1.2, 1.2, 1.4])
+        with pr1:
+            p_start = st.date_input("Από Ημερομηνία:", value=date.today() - timedelta(days=90), min_value=date(2021, 1, 1), max_value=date.today() - timedelta(days=5), key="pr_bt_start")
+        with pr2:
+            p_end = st.date_input("Έως Ημερομηνία:", value=date.today() - timedelta(days=1), min_value=date(2021, 1, 2), max_value=date.today() - timedelta(days=1), key="pr_bt_end")
+        with pr3:
+            st.write("")
+            st.write("")
+            if st.button("📊 ΤΡΕΞΕ BACKTEST ΠΕΡΙΟΔΟΥ (ΣΕ R)", type="primary", use_container_width=True, key="run_pr_bt_btn"):
+                with st.spinner("⏳ Υπολογισμός R για Breakouts, Breakdowns & Gappers στην επιλεγμένη περίοδο..."):
+                    st.session_state["pr_bt_res"] = run_period_r_backtest(p_start.strftime("%Y-%m-%d"), p_end.strftime("%Y-%m-%d"))
+
+        pr_data = st.session_state.get("pr_bt_res")
+        if pr_data:
+            gr_r = pr_data["grand_total_r"]
+            gr_col = "#00FF9C" if gr_r >= 0 else "#FF3355"
+            st.markdown(f"""
+            <div class="period-r-box">
+                <b>🏆 ΣΥΝΟΛΙΚΟ ΑΠΟΤΕΛΕΣΜΑ ΠΕΡΙΟΔΟΥ ({pr_data['total_trades']} Σήματα):</b>
+                <span style="color:{gr_col}; font-size:1.2rem; font-weight:700;">{gr_r:+.2f}R</span>
+            </div>
+            """, unsafe_allow_html=True)
+            st.dataframe(pd.DataFrame(pr_data["summary"]), use_container_width=True, hide_index=True, key="pr_bt_sum_df")
+            if pr_data["trades"]:
+                st.dataframe(pd.DataFrame(pr_data["trades"]), use_container_width=True, hide_index=True, key="pr_bt_trades_df")
 
     with st.expander("🎯 ΑΝΑΖΗΤΗΣΗ GAPPERS ΓΙΑ BACKTEST ($10+, VOL ≥ 1M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ ΣΕ ΠΑΛΙΑ ΗΜΕΡΟΜΗΝΙΑ)", expanded=True):
         gb1, gb2, gb3, gb4 = st.columns([1.3, 1.1, 1.1, 1.4])
