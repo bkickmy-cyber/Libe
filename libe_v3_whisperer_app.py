@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.3",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.4",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.3 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.4 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2629,6 +2629,258 @@ def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
         template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=390,
         xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=36, b=8),
         legend=dict(orientation="h", yanchor="top", y=-0.14, xanchor="center", x=0.5, font=dict(size=9))
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    return fig
+
+
+def compute_backward_anchored_mc(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = None, mkt_meta: dict = None) -> dict:
+    """
+    Backward-Anchored Monte Carlo ("Αντίστροφη Μηχανική στις Μαϊμούδες" — v8.4):
+      1) Looks back in `hist_df` (strictly <= today / as_of_date -> ZERO look-ahead!) to find the LAST Strong BUY Anchor
+         (point-in-time score >= 85% / clean Breakout above EMA20 & EMA50 with RVOL/Squeeze; fallback to last 20d Breakout above EMA50 or ~50 bars back).
+      2) Runs Monte Carlo strictly FROM THAT ANCHOR DATE forward to today/as_of_date + 6 months.
+      3) Overlays the REAL Yellow Price Line from Anchor -> today/as_of_date, so even in LIVE mode you can see
+         if the Yellow line broke UP above the Anchored White Line (p50)!
+      4) Returns 3 crisp top-level states: FRESH_BREAKOUT (1-10 bars), RUNNING_ABOVE, or BELOW_WATCH.
+    """
+    if hist_df is None or len(hist_df) < 40:
+        return {"ok": False}
+
+    df = hist_df.dropna(subset=["Close", "High", "Low", "Volume"]).copy()
+    n = len(df)
+    if n < 40:
+        return {"ok": False}
+
+    # Ensure technical columns exist
+    if "EMA20" not in df.columns:
+        df["EMA20"] = df["Close"].ewm(span=20, adjust=False).mean()
+    if "EMA50" not in df.columns:
+        df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
+    if "Vol20" not in df.columns:
+        df["Vol20"] = df["Volume"].rolling(20).mean()
+    if "RVOL" not in df.columns:
+        df["RVOL"] = df["Volume"] / df["Vol20"].replace(0, np.nan)
+
+    prior20_hi = df["High"].rolling(20).max().shift(1)
+    bb_w = df["BB_Width_Pct"] if "BB_Width_Pct" in df.columns else pd.Series(50.0, index=df.index)
+    bb_med_s = bb_w.rolling(40, min_periods=10).median()
+
+    # Fundamental core proxy (capped cleanly to 54..66 so point-in-time technicals drive the exact anchor day)
+    fund_base = int(np.clip(ev_score * 0.72, 46, 66))
+
+    # Search backwards from (n - 8) down to max(25, n - 105) so we have >=8 bars after anchor & >=25 bars before anchor
+    hi_search = n - 8
+    lo_search = max(25, n - 105)
+    anchor_idx = None
+    anchor_reason = ""
+    fallback_bo_idx = None
+
+    for i in range(hi_search, lo_search - 1, -1):
+        c_i = float(df["Close"].iloc[i])
+        e20_i = float(df["EMA20"].iloc[i])
+        e50_i = float(df["EMA50"].iloc[i])
+        rv_i = float(df["RVOL"].iloc[i]) if pd.notna(df["RVOL"].iloc[i]) else 1.0
+        p20_i = float(prior20_hi.iloc[i]) if pd.notna(prior20_hi.iloc[i]) else c_i * 1.1
+        sq_i = bool(pd.notna(bb_w.iloc[i]) and pd.notna(bb_med_s.iloc[i]) and float(bb_w.iloc[i]) < float(bb_med_s.iloc[i]) * 0.90)
+
+        bar_sc = fund_base
+        if c_i > e20_i and c_i > e50_i:
+            bar_sc += 14
+        if c_i > p20_i:
+            bar_sc += 14
+            if fallback_bo_idx is None and c_i > e50_i:
+                fallback_bo_idx = i
+        if rv_i >= 1.6:
+            bar_sc += 9
+        if sq_i:
+            bar_sc += 6
+
+        if bar_sc >= 85:
+            anchor_idx = i
+            anchor_reason = f"Ισχυρό BUY Άγκυρα ({min(99, bar_sc)}%)"
+            break
+
+    if anchor_idx is None:
+        if fallback_bo_idx is not None:
+            anchor_idx = fallback_bo_idx
+            anchor_reason = "Τελευταίο 20d Breakout πάνω από EMA50"
+        else:
+            anchor_idx = max(25, n - 50)
+            anchor_reason = "Χρονική Άγκυρα (~50 συνεδριάσεις πίσω)"
+
+    anchor_hist = df.iloc[:anchor_idx + 1]
+    actual_since_anchor = df["Close"].iloc[anchor_idx:].copy()
+    bars_since = max(1, len(actual_since_anchor) - 1)
+    anchor_dt = df.index[anchor_idx]
+    anchor_dt_str = str(anchor_dt)[:10]
+    anchor_px = round(float(df["Close"].iloc[anchor_idx]), 2)
+
+    # Project from anchor_date forward through today/as_of_date + 126 trading days (~6 months ahead)
+    horizon_tot = bars_since + 126
+    ghost_anc = compute_mc_price_ghost(
+        anchor_hist,
+        ev_score=max(62, int(ev_score)),
+        fin_mc=fin_mc,
+        horizon_days=horizon_tot,
+        n_sims=500,
+        has_spike_catalyst=False,
+        mkt_meta=mkt_meta,
+    )
+    if not ghost_anc.get("ok"):
+        return {"ok": False}
+
+    # Align actual_since_anchor with anchored white line (p50)
+    g_p50_ser = pd.Series(ghost_anc["p50"], index=pd.to_datetime(ghost_anc["dates"]).normalize())
+    g_p90_ser = pd.Series(ghost_anc["p90"], index=pd.to_datetime(ghost_anc["dates"]).normalize())
+
+    cur_px = round(float(df["Close"].iloc[-1]), 2)
+    cur_dt = pd.Timestamp(df.index[-1]).normalize()
+    # Find nearest p50 value at cur_dt
+    valid_p50_now = g_p50_ser[g_p50_ser.index <= cur_dt]
+    p50_now = round(float(valid_p50_now.iloc[-1]) if not valid_p50_now.empty else float(ghost_anc["p50"][min(bars_since, len(ghost_anc["p50"]) - 1)]), 2)
+    bull_target_6m = round(float(ghost_anc["p90"][-1]), 2)
+    safe_sl = round(max(0.05, p50_now * 0.94), 2)
+
+    wl_bo = detect_mc_whiteline_breakout(ghost_anc, actual_since_anchor)
+    above_now = cur_px > p50_now * 1.005
+
+    days_since_bo = None
+    if wl_bo.get("found"):
+        days_since_bo = int((actual_since_anchor.index > wl_bo["date"]).sum())
+
+    if wl_bo.get("found") and above_now and days_since_bo is not None and days_since_bo <= 10:
+        state_code = "FRESH_BREAKOUT"
+        state_badge = "🚀 FRESH WHITE-LINE BREAKOUT (ΜΠΑΙΝΩ ΤΩΡΑ!)"
+        short_tag = "🚀 FRESH BO"
+        css_cls = "verdict-buynow"
+    elif above_now:
+        state_code = "RUNNING_ABOVE"
+        state_badge = "📈 RUNNING ABOVE WHITE LINE (ΣΕ ΤΑΣΗ)"
+        short_tag = "📈 ABOVE WL"
+        css_cls = "verdict-buy"
+    else:
+        state_code = "BELOW_WATCH"
+        state_badge = "⏳ BELOW WHITE LINE (WATCH — ΠΕΡΙΜΕΝΟΥΜΕ ΣΠΑΣΙΜΟ)"
+        short_tag = "⏳ BELOW WL"
+        css_cls = "r-result-box"
+
+    upside_to_bull_pct = round((bull_target_6m / cur_px - 1.0) * 100.0, 1) if cur_px > 0 else 0.0
+    dist_to_wl_pct = round((cur_px / p50_now - 1.0) * 100.0, 1) if p50_now > 0 else 0.0
+
+    return {
+        "ok": True,
+        "anchor_idx": anchor_idx,
+        "anchor_date": anchor_dt,
+        "anchor_date_str": anchor_dt_str,
+        "anchor_price": anchor_px,
+        "anchor_reason": anchor_reason,
+        "bars_since_anchor": bars_since,
+        "pre_anchor_hist": df.iloc[max(0, anchor_idx - 25):anchor_idx + 1],
+        "actual_since_anchor": actual_since_anchor,
+        "ghost": ghost_anc,
+        "p50_now": p50_now,
+        "cur_px": cur_px,
+        "safe_sl": safe_sl,
+        "bull_target_6m": bull_target_6m,
+        "upside_to_bull_pct": upside_to_bull_pct,
+        "dist_to_wl_pct": dist_to_wl_pct,
+        "wl_bo": wl_bo,
+        "days_since_bo": days_since_bo,
+        "state_code": state_code,
+        "state_badge": state_badge,
+        "short_tag": short_tag,
+        "css_cls": css_cls,
+    }
+
+
+def plot_anchored_vs_normal_mc_chart(mkt: dict, anc: dict, normal_ghost: dict = None, actual_fut: pd.Series = None):
+    """
+    Plots the Reverse-Engineered Backward-Anchored Monte Carlo (from Last Strong BUY Anchor)
+    TOGETHER WITH the Normal Monte Carlo White Line (from Today / as_of_date) and the Yellow Actual Line
+    so you can visually verify if both White Lines and the Yellow Line align!
+    """
+    fig = go.Figure()
+    pre_h = anc["pre_anchor_hist"]
+    g_anc = anc["ghost"]
+    g_dates = g_anc["dates"]
+
+    # 1. Pre-anchor history
+    fig.add_trace(go.Scatter(
+        x=pre_h.index, y=pre_h["Close"], name="Ιστορικό πριν την Άγκυρα",
+        line=dict(color="#94A3B8", width=1.8)
+    ))
+
+    # 2. Anchored Bull (90%) & Bear (10%) Cone
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=g_anc["p90"], name="🟢 Πράσινο Bull (Άγκυρα 90%)",
+        line=dict(color="rgba(0, 255, 156, 0.65)", width=1.4, dash="dash")
+    ))
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=g_anc["p10"], name="🔴 Bear (Άγκυρα 10%)",
+        line=dict(color="rgba(255, 51, 85, 0.50)", width=1.2, dash="dash"),
+        fill="tonexty", fillcolor="rgba(56, 189, 248, 0.10)"
+    ))
+
+    # 3. Anchored White Line (p50 from Last Strong BUY Anchor)
+    fig.add_trace(go.Scatter(
+        x=g_dates, y=g_anc["p50"], name="⚪ Λευκή Γραμμή #1 (Άγκυρα BUY p50)",
+        line=dict(color="#00D4FF", width=2.4, dash="solid")
+    ))
+
+    # 4. Normal Monte Carlo White Line (p50 from Today / as_of_date) — for direct side-by-side comparison!
+    if isinstance(normal_ghost, dict) and normal_ghost.get("ok"):
+        n_lim = min(130, len(normal_ghost["dates"]))
+        fig.add_trace(go.Scatter(
+            x=normal_ghost["dates"][:n_lim], y=normal_ghost["p50"][:n_lim],
+            name="⚪ Λευκή Γραμμή #2 (Κανονικό MC p50)",
+            line=dict(color="#FFFFFF", width=2.5, dash="dot")
+        ))
+
+    # 5. Yellow Actual Price Line from Anchor -> Today / as_of_date
+    act_now = anc["actual_since_anchor"]
+    fig.add_trace(go.Scatter(
+        x=act_now.index, y=act_now.values, name="🟡 Κίτρινη Πραγματική (Άγκυρα → Τώρα)",
+        line=dict(color="#FACC15", width=2.8)
+    ))
+
+    # 6. In Time Machine Backtest: continue actual future trajectory in Gold/Orange!
+    if actual_fut is not None and len(actual_fut) >= 2:
+        fig.add_trace(go.Scatter(
+            x=actual_fut.index, y=actual_fut.values, name="🟠 Μελλοντική Πορεία (Backtest)",
+            line=dict(color="#FB923C", width=2.6)
+        ))
+
+    # 7. Anchor BUY Pin + White-Line Breakout Star
+    fig.add_trace(go.Scatter(
+        x=[anc["anchor_date"]], y=[anc["anchor_price"]], mode="markers+text",
+        marker=dict(symbol="diamond", size=12, color="#38BDF8", line=dict(width=1.5, color="#FFFFFF")),
+        text=[f"📍 ΑΓΚΥΡΑ ${anc['anchor_price']:.2f}"], textposition="bottom center",
+        textfont=dict(color="#38BDF8", size=10), name="📍 Άγκυρα BUY", showlegend=False
+    ))
+
+    wl_bo = anc.get("wl_bo") or {}
+    if wl_bo.get("found"):
+        fig.add_trace(go.Scatter(
+            x=[wl_bo["date"]], y=[wl_bo["price"]], mode="markers+text",
+            marker=dict(symbol="star", size=16, color="#00FF9C", line=dict(width=1.8, color="#FFFFFF")),
+            text=[f"🚀 WL BUY ${wl_bo['price']:.2f}"], textposition="top center",
+            textfont=dict(color="#00FF9C", size=10), name="🚀 White-Line Breakout", showlegend=False
+        ))
+
+    # Vertical line marking Today / as_of_date
+    cur_x = act_now.index[-1]
+    fig.add_vline(x=cur_x, line_dash="dot", line_color="rgba(255,153,0,0.65)", line_width=1.2)
+
+    fig.update_layout(
+        title=dict(
+            text=f"🔄 {mkt['ticker']} — ΑΝΤΙΣΤΡΟΦΗ ΜΗΧΑΝΙΚΗ: ΛΕΥΚΗ #1 (ΑΓΚΥΡΑ {anc['anchor_date_str']}) vs ΛΕΥΚΗ #2 (ΚΑΝΟΝΙΚΟ MC) + ΚΙΤΡΙΝΗ",
+            font=dict(family="JetBrains Mono, monospace", size=11, color="#00D4FF"), x=0.01, y=0.98
+        ),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=410,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=38, b=8),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5, font=dict(size=9))
     )
     fig.update_xaxes(showgrid=True, gridcolor="#131D31")
     fig.update_yaxes(showgrid=True, gridcolor="#131D31")
@@ -4925,6 +5177,7 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         for n in (mkt.get("news") or [])[:4]
     )
     px_ghost = compute_mc_price_ghost(mkt["hist"], score, fin_mc=fin_mc, horizon_days=252, n_sims=600, has_spike_catalyst=has_spike_cat, mkt_meta=mkt)
+    anchored_mc = compute_backward_anchored_mc(mkt["hist"], score, fin_mc=fin_mc, mkt_meta=mkt)
 
     # v7.8: Data-First Principle — Monte Carlo is advisory (shown at the bottom so it never biases or vetoes strong data!)
     if fin_mc.get("prob_cash_crunch", 0) >= 75.0 and dilution_risk == "HIGH - OFFERING DANGER":
@@ -4954,6 +5207,7 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         "fin_mc": fin_mc,
         "px_ghost": px_ghost,
         "eco_chain": _eco_chain,
+        "anchored_mc": anchored_mc,
     }
     out["exec_profiles"] = profile_executives(mkt, sec, out)
     return out
@@ -5128,7 +5382,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.3 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5381,46 +5635,45 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
     </div>
     """, unsafe_allow_html=True)
 
-    # 2B. TOP-LEVEL WHITE-LINE BREAKOUT ENTRY SIGNAL (p50 -> SAFE STOP BELOW WHITE LINE -> GREEN BULL TARGET p90!)
+    # 2B. TOP-LEVEL BACKWARD-ANCHORED WHITE-LINE BREAKOUT SIGNAL (WORKS IN BOTH LIVE & BACKTEST!)
+    _anc_top = ev.get("anchored_mc") or {}
     _px_g_top = ev.get("px_ghost") or {}
-    if _px_g_top.get("ok"):
-        _wl_30 = round(float(_px_g_top["p50"][min(21, len(_px_g_top["p50"]) - 1)]), 2)
-        _wl_sl = round(max(0.05, _wl_30 * 0.94), 2)
-        _wl_bull_6m = round(float(_px_g_top["m6_bull"]), 2)
-        _wl_bull_1y = round(float(_px_g_top["y1_bull"]), 2)
-        if as_of_date:
-            _act_top = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370)
-            _wl_bo_top = detect_mc_whiteline_breakout(_px_g_top, _act_top)
-            if _wl_bo_top.get("found"):
-                _bo_sl = round(max(0.05, float(_wl_bo_top["p50"]) * 0.94), 2)
-                st.markdown(
-                    f"<div class='verdict-buynow' style='padding:11px 15px; font-size:0.86rem;'>"
-                    f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT BUY (ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ!):</b> "
-                    f"Στις <b>{_wl_bo_top['date_str']}</b> η κίτρινη γραμμή έσπασε τη λευκή (<code>p50 ${_wl_bo_top['p50']:.2f}</code>) στα <code>${_wl_bo_top['price']:.2f}</code> | "
-                    f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_bo_sl:.2f}</code> | "
-                    f"🟢 <b>Πράσινος Στόχος Bull (6Μ/1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code> | "
-                    f"📈 <b>Πραγματική Απόδοση:</b> <code>{_wl_bo_top['gain_since_bo_pct']:+.1f}%</code> (τώρα <code>${_wl_bo_top['end_price']:.2f}</code>)</div>",
-                    unsafe_allow_html=True
-                )
-            else:
-                st.markdown(
-                    f"<div class='r-result-box' style='margin-top:0;'>"
-                    f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT PLAN:</b> "
-                    f"Entry μόλις περάσει πάνω από τη λευκή γραμμή (<code>~${_wl_30:.2f}</code>) | "
-                    f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_wl_sl:.2f}</code> | "
-                    f"🟢 <b>Πράσινος Στόχος Bull (6Μ / 1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code></div>",
-                    unsafe_allow_html=True
-                )
-        else:
-            _above_wl_now = mkt["price"] >= _wl_30
-            _wl_cls = "verdict-buynow" if (_above_wl_now and ev["score"] >= 62) else "r-result-box"
-            _wl_stat = "✅ ΠΑΝΩ ΑΠΟ ΤΗ ΛΕΥΚΗ ΓΡΑΜΜΗ ΤΩΡΑ!" if _above_wl_now else f"⏳ ΠΕΡΙΜΕΝΟΥΜΕ ΣΠΑΣΙΜΟ ΠΑΝΩ ΑΠΟ ${_wl_30:.2f}"
+    if _anc_top.get("ok"):
+        _wl_bo_a = _anc_top.get("wl_bo") or {}
+        _bo_detail = ""
+        if _wl_bo_a.get("found"):
+            _d_ago = _anc_top.get("days_since_bo")
+            _d_txt = f" (πριν {_d_ago} συνεδριάσεις)" if _d_ago is not None else ""
+            _bo_detail = f" | ⚡ Σπάσιμο Λευκής: <b>{_wl_bo_a['date_str']}</b> @ <code>${_wl_bo_a['price']:.2f}</code> ({_wl_bo_a['gain_since_bo_pct']:+.1f}% έως τώρα{_d_txt})"
+
+        # Check alignment between Anchored White Line (#1) and Normal MC White Line (#2)
+        _align_note = ""
+        if _px_g_top.get("ok"):
+            _n_p50_30 = round(float(_px_g_top["p50"][min(21, len(_px_g_top["p50"]) - 1)]), 2)
+            _diff_w = abs(_anc_top["p50_now"] - _n_p50_30) / max(0.01, _anc_top["cur_px"]) * 100.0
+            _align_note = f"<br>🔄 <b>Σύγκριση 2 Λευκών Γραμμών:</b> Άγκυρα p50 <code>${_anc_top['p50_now']:.2f}</code> vs Κανονικό MC 30ημ <code>${_n_p50_30:.2f}</code> ({'✅ ΤΑΙΡΙΑΖΟΥΝ!' if _diff_w <= 12.0 else '⚡ ΑΠΟΚΛΙΣΗ — Δες διάγραμμα κάτω'})"
+
+        st.markdown(
+            f"<div class='{_anc_top['css_cls']}' style='padding:11px 15px; font-size:0.86rem; margin-top:0;'>"
+            f"<b>{_anc_top['state_badge']}</b><br>"
+            f"📍 <b>Άγκυρα ({_anc_top['anchor_reason']}):</b> <code>{_anc_top['anchor_date_str']}</code> @ <code>${_anc_top['anchor_price']:.2f}</code> → "
+            f"<b>Κίτρινη Τώρα:</b> <code>${_anc_top['cur_px']:.2f}</code> vs <b>Λευκή #1 (p50):</b> <code>${_anc_top['p50_now']:.2f}</code> (<code>{_anc_top['dist_to_wl_pct']:+.1f}%</code>){_bo_detail}<br>"
+            f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_anc_top['safe_sl']:.2f}</code> &nbsp;|&nbsp; "
+            f"🟢 <b>Πράσινος Στόχος Bull (6Μ):</b> <code>${_anc_top['bull_target_6m']:.2f}</code> (<code>{_anc_top['upside_to_bull_pct']:+.1f}%</code> περιθώριο){_align_note}"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
+    if as_of_date and _px_g_top.get("ok"):
+        _act_top = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370)
+        _wl_bo_top = detect_mc_whiteline_breakout(_px_g_top, _act_top)
+        if _wl_bo_top.get("found"):
+            _bo_sl = round(max(0.05, float(_wl_bo_top["p50"]) * 0.94), 2)
             st.markdown(
-                f"<div class='{_wl_cls}' style='padding:11px 15px; font-size:0.86rem; margin-top:0;'>"
-                f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT ({_wl_stat}):</b> "
-                f"Λευκή Γραμμή (p50): <code>${_wl_30:.2f}</code> | "
-                f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_wl_sl:.2f}</code> | "
-                f"🟢 <b>Πράσινος Στόχος Bull (6Μ / 1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code></div>",
+                f"<div class='verdict-buynow' style='padding:10px 14px; font-size:0.84rem;'>"
+                f"⏳ <b>ΕΠΑΛΗΘΕΥΣΗ BACKTEST (ΚΑΝΟΝΙΚΟ MC ΛΕΥΚΗ #2):</b> "
+                f"Μετά τις {as_of_date}, στις <b>{_wl_bo_top['date_str']}</b> η κίτρινη έσπασε τη Λευκή #2 (<code>p50 ${_wl_bo_top['p50']:.2f}</code>) στα <code>${_wl_bo_top['price']:.2f}</code> "
+                f"→ <b>{_wl_bo_top['gain_since_bo_pct']:+.1f}%</b> (τώρα <code>${_wl_bo_top['end_price']:.2f}</code> | Safe SL <code>${_bo_sl:.2f}</code>)</div>",
                 unsafe_allow_html=True
             )
 
@@ -5781,6 +6034,19 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                 )
 
 
+        # 11B. REVERSE-ENGINEERED BACKWARD-ANCHORED MONTE CARLO vs NORMAL MONTE CARLO (LIVE & BACKTEST!)
+        anc_mc = ev.get("anchored_mc") or compute_backward_anchored_mc(mkt["hist"], ev["score"], fin_mc=fin_mc, mkt_meta=mkt)
+        if anc_mc.get("ok"):
+            st.divider()
+            st.markdown("<div class='sec-hdr'>🔄 ΑΝΤΙΣΤΡΟΦΗ ΜΗΧΑΝΙΚΗ — BACKWARD-ANCHORED MC (ΛΕΥΚΗ #1) vs ΚΑΝΟΝΙΚΟ MC (ΛΕΥΚΗ #2) + ΚΙΤΡΙΝΗ</div>", unsafe_allow_html=True)
+            st.caption(f"Άγκυρα στο τελευταίο δυνατό σήμα: {anc_mc['anchor_date_str']} @ ${anc_mc['anchor_price']:.2f} ({anc_mc['anchor_reason']}) — βλέπεις ζωντανά την κίτρινη γραμμή να συγκρίνεται και με τις ΔΥΟ λευκές γραμμές!")
+            _act_fut_cmp = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=185) if as_of_date else None
+            st.plotly_chart(
+                plot_anchored_vs_normal_mc_chart(mkt, anc_mc, normal_ghost=px_ghost, actual_fut=_act_fut_cmp),
+                use_container_width=True,
+                key=f"{key_prefix}_anc_vs_norm_{ticker}_{as_of_date}"
+            )
+
     return {"mkt": mkt, "sec": sec, "ev": ev}
 
 
@@ -5790,7 +6056,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.3")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.4")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5865,7 +6131,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.3</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.4</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -6157,6 +6423,7 @@ with tab_scan:
                     "5d RVOL": round(m["rvol_5d_max"], 2),
                     "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
                     "Dilution": ev["dilution_risk"],
+                    "White-Line": (ev.get("anchored_mc") or {}).get("short_tag", "—"),
                     "Breakout ($)": round(m["breakout_lvl"], 2),
                 })
             except Exception:
