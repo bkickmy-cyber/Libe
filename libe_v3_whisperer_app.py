@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.6",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.7",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.6 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.7 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -3178,6 +3178,48 @@ def run_gemini_translate_news_gr(api_key: str, headlines: list) -> list:
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
+def run_gemini_decode_shocks_gr(api_key: str, headlines: list) -> list:
+    """
+    Translates each shock news headline into Greek AND returns a structured summary:
+      - title_gr: Μετάφραση τίτλου στα Ελληνικά
+      - meaning_gr: Τι σημαίνει αυτό για την αγορά (1-2 κοφτερές προτάσεις)
+      - tickers: Μετοχές/ETFs που επηρεάζονται (π.χ. NVDA, AMD, SMH, BTC)
+      - impact: 🟢 ΘΕΤΙΚΟ / 🔴 ΑΡΝΗΤΙΚΟ / 🟡 ΜΙΚΤΟ
+    Uses strict JSON output so it never breaks layout!
+    """
+    if not api_key or not headlines:
+        return []
+    joined = "\n".join([f"{i+1}. {h}" for i, h in enumerate(headlines[:10])])
+    prompt = (
+        "Είσαι Hedge Fund Analyst. Για ΚΑΘΕ έναν από τους παρακάτω αγγλικούς τίτλους ειδήσεων, "
+        "επίστρεψε ένα JSON array (ακριβώς τόσα αντικείμενα όσα οι τίτλοι, με την ίδια σειρά) με πεδία:\n"
+        '- "title_gr": φυσική, κοφτερή μετάφραση του τίτλου στα Ελληνικά\n'
+        '- "meaning_gr": 1-2 σύντομες προτάσεις στα Ελληνικά τι σημαίνει αυτό στην πράξη για την αγορά\n'
+        '- "tickers": λίστα με τα 2-4 πιο σχετικά tickers/ETFs (π.χ. "NVDA, AMD, SMH" ή "SPY, TLT, QQQ")\n'
+        '- "impact": ένα από "🟢 ΘΕΤΙΚΟ", "🔴 ΑΡΝΗΤΙΚΟ", "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ"\n\n'
+        "ΤΙΤΛΟΙ:\n" + joined
+    )
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"}
+    }
+    for mdl in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            r = requests.post(url, headers=hdrs, json=payload, timeout=40)
+            if r.status_code == 200:
+                raw_txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                raw_txt = re.sub(r"^```json\s*|\s*```$", "", raw_txt, flags=re.I).strip()
+                parsed = json.loads(raw_txt)
+                if isinstance(parsed, list) and len(parsed) > 0:
+                    return parsed
+        except Exception:
+            continue
+    return []
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_us_market_valuation(tnx_yield_pct: float = 4.25) -> dict:
     """Computes S&P 500 (SPY) Market Valuation: Trailing/Forward P/E, Earnings Yield & Equity Risk Premium vs US 10Y."""
     pe_t, pe_f = None, None
@@ -4313,7 +4355,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4837,7 +4879,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.6")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.7")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4912,7 +4954,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.6</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.7</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5112,16 +5154,34 @@ with tab_tr:
         if ai_tr:
             st.markdown(f"<div class='boardroom-box'>\n\n{ai_tr}\n\n</div>", unsafe_allow_html=True)
 
-    st.markdown("<div class='sec-hdr'>🚨 ΤΑ ΠΙΟ ΤΡΑΝΤΑΧΤΑ ΝΕΑ, ΣΚΑΝΔΑΛΑ &amp; SHOCKS ΤΗΣ ΑΓΟΡΑΣ (LIVE WIRE)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>🚨 ΤΑ ΠΙΟ ΤΡΑΝΤΑΧΤΑ ΝΕΑ, ΣΚΑΝΔΑΛΑ &amp; SHOCKS ΤΗΣ ΑΓΟΡΑΣ (ΜΕΤΑΦΡΑΣΗ + ΤΙ ΣΗΜΑΙΝΕΙ + ΜΕΤΟΧΕΣ)</div>", unsafe_allow_html=True)
     if shocks:
-        tr_shock_titles = run_gemini_translate_news_gr(gemini_key, [s["title"] for s in shocks]) if gemini_key else [s["title"] for s in shocks]
-        for sk, gr_t in zip(shocks, tr_shock_titles):
-            orig_sub = f"<div style='font-size:0.74rem; color:#64748B; margin-top:2px;'>({sk['title']})</div>" if (gemini_key and gr_t != sk["title"]) else ""
+        decoded_shocks = []
+        if gemini_key:
+            with st.spinner("🧠 Το Gemini μεταφράζει & αναλύει κάθε είδηση (τι σημαίνει + ποιες μετοχές επηρεάζονται)..."):
+                decoded_shocks = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in shocks])
+        for idx_sk, sk in enumerate(shocks):
+            dec = decoded_shocks[idx_sk] if idx_sk < len(decoded_shocks) and isinstance(decoded_shocks[idx_sk], dict) else {}
+            gr_t = dec.get("title_gr") or sk["title"]
+            meaning_gr = dec.get("meaning_gr") or ""
+            tickers_aff = dec.get("tickers") or ""
+            imp_lbl = dec.get("impact") or ""
+            orig_sub = f"<div style='font-size:0.74rem; color:#64748B; margin-top:2px;'>({sk['title']})</div>" if (gr_t != sk["title"]) else ""
+            summary_html = (
+                f"<div style='font-size:0.84rem; color:#E2E8F0; margin-top:6px; line-height:1.45;'>"
+                f"<b>💡 Τι σημαίνει:</b> {meaning_gr}</div>"
+            ) if meaning_gr else ""
+            tickers_html = (
+                f"<div class='mono' style='font-size:0.80rem; color:#00FF9C; margin-top:4px;'>"
+                f"<b>🎯 Μετοχές που επηρεάζονται:</b> <code>{tickers_aff}</code> &nbsp;|&nbsp; <b>Επίδραση:</b> {imp_lbl}</div>"
+            ) if tickers_aff else ""
             card_html = (
                 f'<div class="shock-news-card">'
-                f'<div style="font-size:0.93rem; font-weight:700; color:#FF9900;">🚨 {gr_t}</div>'
+                f'<div style="font-size:0.95rem; font-weight:700; color:#FF9900;">🚨 {gr_t}</div>'
                 f'{orig_sub}'
-                f'<div class="mono" style="font-size:0.76rem; color:#94A3B8; margin-top:4px;">'
+                f'{summary_html}'
+                f'{tickers_html}'
+                f'<div class="mono" style="font-size:0.76rem; color:#94A3B8; margin-top:5px;">'
                 f'Πηγή: {sk["source"]} &nbsp;|&nbsp; {sk["date"]} &nbsp;|&nbsp; '
                 f'<a href="{sk["link"]}" target="_blank" style="color:#00D4FF;">Άνοιγμα Είδησης ↗</a>'
                 f'</div></div>'
@@ -5385,7 +5445,7 @@ with tab_scr:
                 <div class="bu-card mono" style="font-size:0.86rem;">
                     <b>📈 {u['ticker']} — BREAKOUT (BREAK-UP) RADAR (SCORE: {u['bo_score']}/100)</b><br>
                     • <b>Τρέχουσα Τιμή:</b> <code>${u['price']:.2f}</code> | <b>Αντίσταση 15ημ:</b> <code>${u['resistance']:.2f}</code> (απόσταση {u['dist_res_pct']:+.1f}%) | <b>EMA50:</b> <code>${u['ema50']:.2f}</code> | <b>RVOL:</b> <code>{u['rvol']:.2f}x</code><br>
-                    • <b>Long / Breakout Trigger:</b> <code>${u['bo_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${u['long_sl']:.2f}</code> | <b>🎯 Πρόφιτ 1:</b> <code>${u['tp1']:.2f}</code> | <b>🏆 Πρόφιτ 2:</b> <code>${u['tp2']:.2f}</code>
+                    • <b>Long / Breakout Trigger:</b> <code>${u['bo_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${u['long_sl']:.2f}</code> ({(u['long_sl']/u['bo_trigger']-1)*100:+.1f}%) | <b>🎯 Στόχος 1 (2R):</b> <code>${u['tp1']:.2f}</code> (+{(u['tp1']/u['bo_trigger']-1)*100:.1f}%) | <b>🏆 Στόχος 2 (3.5R):</b> <code>${u['tp2']:.2f}</code> (+{(u['tp2']/u['bo_trigger']-1)*100:.1f}%)
                 </div>
                 """, unsafe_allow_html=True)
                 m_u = fetch_market_snapshot(u["ticker"])
@@ -5411,7 +5471,7 @@ with tab_scr:
                 <div class="bd-card mono" style="font-size:0.86rem;">
                     <b>📉 {b['ticker']} — BREAKDOWN RADAR (SCORE: {b['bd_score']}/100)</b><br>
                     • <b>Τρέχουσα Τιμή:</b> <code>${b['price']:.2f}</code> | <b>Στήριξη 15ημ:</b> <code>${b['support']:.2f}</code> ({b['dist_sup_pct']:+.1f}%) | <b>EMA50:</b> <code>${b['ema50']:.2f}</code> | <b>RVOL:</b> <code>{b['rvol']:.2f}x</code><br>
-                    • <b>Σορτ / Breakdown Trigger:</b> <code>${b['bd_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${b['short_sl']:.2f}</code> | <b>🎯 Πρόφιτ 1:</b> <code>${b['tp1']:.2f}</code> | <b>🎯 Πρόφιτ 2:</b> <code>${b['tp2']:.2f}</code>
+                    • <b>Σορτ / Breakdown Trigger:</b> <code>${b['bd_trigger']:.2f}</code> | <b>🛑 Stop-Loss:</b> <code>${b['short_sl']:.2f}</code> (+{(b['short_sl']/b['bd_trigger']-1)*100:.1f}%) | <b>🎯 Στόχος 1 (2R):</b> <code>${b['tp1']:.2f}</code> ({(b['tp1']/b['bd_trigger']-1)*100:+.1f}%) | <b>🏆 Στόχος 2 (3.5R):</b> <code>${b['tp2']:.2f}</code> ({(b['tp2']/b['bd_trigger']-1)*100:+.1f}%)
                 </div>
                 """, unsafe_allow_html=True)
                 m_b = fetch_market_snapshot(b["ticker"])
