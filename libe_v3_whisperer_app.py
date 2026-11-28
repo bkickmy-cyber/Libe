@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.4",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.5",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.4 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.5 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -5382,7 +5382,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.5 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5651,7 +5651,11 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         if _px_g_top.get("ok"):
             _n_p50_30 = round(float(_px_g_top["p50"][min(21, len(_px_g_top["p50"]) - 1)]), 2)
             _diff_w = abs(_anc_top["p50_now"] - _n_p50_30) / max(0.01, _anc_top["cur_px"]) * 100.0
-            _align_note = f"<br>🔄 <b>Σύγκριση 2 Λευκών Γραμμών:</b> Άγκυρα p50 <code>${_anc_top['p50_now']:.2f}</code> vs Κανονικό MC 30ημ <code>${_n_p50_30:.2f}</code> ({'✅ ΤΑΙΡΙΑΖΟΥΝ!' if _diff_w <= 12.0 else '⚡ ΑΠΟΚΛΙΣΗ — Δες διάγραμμα κάτω'})"
+            _align_note = (
+                f"<br>🔄 <b>Σύγκριση 2 Λευκών Γραμμών:</b> Άγκυρα p50 <code>${_anc_top['p50_now']:.2f}</code> vs Κανονικό MC 30ημ <code>${_n_p50_30:.2f}</code> "
+                f"({'✅ ΤΑΙΡΙΑΖΟΥΝ!' if _diff_w <= 12.0 else '⚡ ΑΠΟΚΛΙΣΗ'})"
+                f"<br>📍 <b>Πού βρίσκεται το Διάγραμμα Αντίστροφης Μηχανικής:</b> Ακριβώς <b>κάτω από το βασικό Daily Chart</b> (Ενότητα 6B) &amp; επίσης <b>κάτω από το Κανονικό Monte Carlo</b> στο τέλος!"
+            )
 
         st.markdown(
             f"<div class='{_anc_top['css_cls']}' style='padding:11px 15px; font-size:0.86rem; margin-top:0;'>"
@@ -5831,6 +5835,21 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         use_container_width=True,
         key=f"{key_prefix}_plotly_{ticker}_{ch_tf}_{as_of_date}"
     )
+
+    # 6B. REVERSE-ENGINEERED BACKWARD-ANCHORED MC CHART RIGHT BELOW MAIN CHART (VISIBLE IN BOTH LIVE & BACKTEST!)
+    _anc_6b = ev.get("anchored_mc") or {}
+    if _anc_6b.get("ok"):
+        st.markdown("<div class='sec-hdr'>🔄 ΔΙΑΓΡΑΜΜΑ ΑΝΤΙΣΤΡΟΦΗΣ ΜΗΧΑΝΙΚΗΣ (ΛΕΥΚΗ #1 ΑΓΚΥΡΑ vs ΛΕΥΚΗ #2 ΚΑΝΟΝΙΚΟ MC + ΚΙΤΡΙΝΗ)</div>", unsafe_allow_html=True)
+        st.caption(
+            f"📍 Άγκυρα στο τελευταίο δυνατό σήμα: {_anc_6b['anchor_date_str']} @ ${_anc_6b['anchor_price']:.2f} ({_anc_6b['anchor_reason']}) "
+            f"| Κίτρινη Τώρα: ${_anc_6b['cur_px']:.2f} vs Λευκή #1 (p50): ${_anc_6b['p50_now']:.2f} ({_anc_6b['dist_to_wl_pct']:+.1f}%)"
+        )
+        _act_fut_6b = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=185) if as_of_date else None
+        st.plotly_chart(
+            plot_anchored_vs_normal_mc_chart(mkt, _anc_6b, normal_ghost=ev.get("px_ghost"), actual_fut=_act_fut_6b),
+            use_container_width=True,
+            key=f"{key_prefix}_anc_main6b_{ticker}_{as_of_date}"
+        )
 
     # 7. LIVE SEC FILING TEXT SCAN
     st.markdown("<div class='sec-hdr'>📑 ΣΑΡΩΣΗ ΚΕΙΜΕΝΟΥ SEC EDGAR (6-K / 10-Q / 10-K / 20-F FORENSIC SCAN)</div>", unsafe_allow_html=True)
@@ -6056,7 +6075,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.4")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.5")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -6131,7 +6150,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.4</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.5</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
