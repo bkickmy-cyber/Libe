@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.5",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.6",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.5 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.6 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -4286,6 +4286,297 @@ def fetch_market_overview_and_heatmap() -> dict:
     return {"indices": indices, "heatmap": hm_rows, "spy_news": spy_news}
 
 
+# ==============================================================================
+# INTRADAY ORDER-FLOW DESK v8.6: ES FUTURES (16:30–23:00 GR) & BTCUSD (FUNDING + OI)
+# ==============================================================================
+def compute_volume_profile_levels(df: pd.DataFrame, n_bins: int = 60) -> dict:
+    """Computes pHigh, pLow, pPOC, pVAH, pVAL (70% Value Area) from intraday OHLCV bars."""
+    if df is None or df.empty:
+        return {}
+    hi = float(df["High"].max())
+    lo = float(df["Low"].min())
+    if hi <= lo or np.isnan(hi) or np.isnan(lo):
+        c_last = float(df["Close"].iloc[-1])
+        return {"phigh": round(c_last, 2), "plow": round(c_last, 2), "ppoc": round(c_last, 2), "pvah": round(c_last, 2), "pval": round(c_last, 2)}
+
+    edges = np.linspace(lo, hi, n_bins + 1)
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    tp = ((df["High"] + df["Low"] + df["Close"]) / 3.0).values
+    vols = df["Volume"].fillna(0).astype(float).values
+    if float(vols.sum()) <= 0:
+        vols = np.ones_like(tp)
+
+    hist_v, _ = np.histogram(tp, bins=edges, weights=vols)
+    poc_idx = int(np.argmax(hist_v))
+    poc = float(centers[poc_idx])
+
+    # Expand 70% Value Area around POC
+    tot_v = float(hist_v.sum())
+    target_v = tot_v * 0.70
+    acc_v = float(hist_v[poc_idx])
+    l_idx, r_idx = poc_idx, poc_idx
+    while acc_v < target_v and (l_idx > 0 or r_idx < len(hist_v) - 1):
+        lv = float(hist_v[l_idx - 1]) if l_idx > 0 else -1.0
+        rv = float(hist_v[r_idx + 1]) if r_idx < len(hist_v) - 1 else -1.0
+        if rv >= lv and r_idx < len(hist_v) - 1:
+            r_idx += 1
+            acc_v += max(0.0, rv)
+        elif l_idx > 0:
+            l_idx -= 1
+            acc_v += max(0.0, lv)
+        else:
+            break
+
+    return {
+        "phigh": round(hi, 2),
+        "plow": round(lo, 2),
+        "ppoc": round(poc, 2),
+        "pvah": round(float(centers[r_idx]), 2),
+        "pval": round(float(centers[l_idx]), 2),
+    }
+
+
+def _describe_price_vs_value(price: float, lvls: dict) -> tuple:
+    """Returns (status_badge, detailed_greek_note) for where price sits relative to pVAH, pPOC, pVAL, pHigh, pLow."""
+    ph, pvah, ppoc, pval, pl = lvls["phigh"], lvls["pvah"], lvls["ppoc"], lvls["pval"], lvls["plow"]
+    if price > ph:
+        return "🚀 ΠΑΝΩ ΑΠΟ pHigh (PRICE DISCOVERY / BREAKOUT)", f"Η τιμή (<code>{price:,.2f}</code>) είναι πάνω από το χθεσινό υψηλό (<code>pHigh {ph:,.2f}</code>). Ισχυρό αγοραστικό momentum — προσοχή σε failed breakout αν ξαναμπεί κάτω από pHigh."
+    if price > pvah:
+        return "🟢 ΠΑΝΩ ΑΠΟ ΑΞΙΑ (ABOVE pVAH)", f"Η τιμή (<code>{price:,.2f}</code>) παίζει πάνω από την Περιοχή Αξίας (<code>pVAH {pvah:,.2f}</code>). Ανοδικός έλεγχος αγοραστών — το pVAH λειτουργεί ως πρώτη στήριξη/retest."
+    if price >= pval:
+        side_poc = "πάνω από pPOC (ελαφρύ πλεονέκτημα αγοραστών)" if price >= ppoc else "κάτω από pPOC (ελαφρύ πλεονέκτημα πωλητών)"
+        return "🟡 ΜΕΣΑ ΣΤΗΝ ΑΞΙΑ (INSIDE VALUE AREA)", f"Η τιμή (<code>{price:,.2f}</code>) βρίσκεται ΜΕΣΑ στη χθεσινή αξία (<code>{pval:,.2f} – {pvah:,.2f}</code>), {side_poc}. Αναμένουμε rotation/ισορροπία (80% Rule) μεταξύ pVAL ↔ pPOC ↔ pVAH μέχρι καθαρή διάσπαση."
+    if price >= pl:
+        return "🔴 ΚΑΤΩ ΑΠΟ ΑΞΙΑ (BELOW pVAL)", f"Η τιμή (<code>{price:,.2f}</code>) είναι κάτω από την Περιοχή Αξίας (<code>pVAL {pval:,.2f}</code>). Έλεγχος πωλητών — κάθε bounce στο pVAL είναι ζώνη αντίστασης, στόχος το <code>pLow {pl:,.2f}</code>."
+    return "💀 ΚΑΤΩ ΑΠΟ pLow (BREAKDOWN / SELLERS CONTROL)", f"Η τιμή (<code>{price:,.2f}</code>) έσπασε κάτω από το χθεσινό χαμηλό (<code>pLow {pl:,.2f}</code>). Καθαρό καθοδικό momentum — αποφεύγουμε κόντρα Long χωρίς καθαρό reclaim πάνω από pLow."
+
+
+def _estimate_es_gamma_flip(es_price: float) -> tuple:
+    """Estimates ES Gamma Flip from SPY options OI imbalance scaled to ES, with 20d equilibrium fallback."""
+    try:
+        spy_t = yf.Ticker("SPY")
+        spy_h = spy_t.history(period="5d", interval="1d", auto_adjust=False)
+        spy_px = float(spy_h["Close"].dropna().iloc[-1])
+        exps = spy_t.options or []
+        if spy_px > 0 and exps:
+            net_by_strike = {}
+            for exp in exps[:2]:
+                ch = spy_t.option_chain(exp)
+                for _, r in ch.calls.iterrows():
+                    k = float(r["strike"])
+                    oi = float(r.get("openInterest") or 0)
+                    if abs(k - spy_px) / spy_px <= 0.06:
+                        net_by_strike[k] = net_by_strike.get(k, 0.0) + oi
+                for _, r in ch.puts.iterrows():
+                    k = float(r["strike"])
+                    oi = float(r.get("openInterest") or 0)
+                    if abs(k - spy_px) / spy_px <= 0.06:
+                        net_by_strike[k] = net_by_strike.get(k, 0.0) - oi
+            if len(net_by_strike) >= 4:
+                strikes = sorted(net_by_strike.keys())
+                # Find strike closest to SPY where cumulative/local net OI flips sign
+                cum = 0.0
+                flip_spy = spy_px
+                prev_s, prev_c = strikes[0], 0.0
+                for k in strikes:
+                    cum += net_by_strike[k]
+                    if prev_c != 0 and (prev_c * cum <= 0):
+                        flip_spy = 0.5 * (prev_s + k)
+                        break
+                    prev_s, prev_c = k, cum
+                ratio = es_price / spy_px
+                return round(flip_spy * ratio, 2), "SPY Options Net-OI Gamma Flip (scaled to ES)"
+    except Exception:
+        pass
+    # Fallback: 20-day institutional mean equilibrium on ES=F
+    try:
+        eh = yf.Ticker("ES=F").history(period="1mo", interval="1d", auto_adjust=False)
+        if eh is not None and len(eh) >= 10:
+            eq = float(eh["Close"].ewm(span=14, adjust=False).mean().iloc[-1])
+            return round(eq, 2), "ES 14-day Institutional Gamma Proxy"
+    except Exception:
+        pass
+    return round(es_price, 2), "Fallback Proxy"
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_es_intraday_desk() -> dict:
+    """Fetches ES=F RTH (16:30–23:00 GR / 09:30–16:00 ET) pHigh, pVAH, pPOC, pVAL, pLow, VWAP, IB, Basis & Gamma Flip."""
+    try:
+        es_df = yf.Ticker("ES=F").history(period="5d", interval="5m", prepost=True, auto_adjust=False)
+        if es_df is None or es_df.empty:
+            return {"ok": False, "error": "Δεν βρέθηκαν 5m δεδομένα για ES=F."}
+        es_df = es_df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+        idx = pd.to_datetime(es_df.index)
+        idx = idx.tz_convert("America/New_York") if getattr(idx, "tz", None) is not None else idx.tz_localize("America/New_York")
+        es_df.index = idx
+
+        cur_px = round(float(es_df["Close"].iloc[-1]), 2)
+        # Filter strictly to US RTH (09:30–16:00 ET = 16:30–23:00 Greece!)
+        rth = es_df.between_time("09:30", "16:00")
+        if rth.empty:
+            rth = es_df
+        rth_days = sorted(rth.index.strftime("%Y-%m-%d").unique())
+        prev_day_str = rth_days[-2] if len(rth_days) >= 2 else rth_days[-1]
+        cur_day_str = rth_days[-1]
+        prev_rth = rth[rth.index.strftime("%Y-%m-%d") == prev_day_str]
+        cur_rth = rth[rth.index.strftime("%Y-%m-%d") == cur_day_str]
+
+        lvls = compute_volume_profile_levels(prev_rth)
+        # Current session VWAP & Initial Balance (09:30–10:30 ET = 16:30–17:30 GR)
+        tp_c = (cur_rth["High"] + cur_rth["Low"] + cur_rth["Close"]) / 3.0
+        v_sum = float(cur_rth["Volume"].sum())
+        vwap_now = round(float((tp_c * cur_rth["Volume"]).sum() / v_sum), 2) if v_sum > 0 else round(float(tp_c.mean()), 2)
+        ib_df = cur_rth.between_time("09:30", "10:30")
+        ib_hi = round(float(ib_df["High"].max()), 2) if not ib_df.empty else round(float(cur_rth["High"].max()), 2)
+        ib_lo = round(float(ib_df["Low"].min()), 2) if not ib_df.empty else round(float(cur_rth["Low"].min()), 2)
+
+        # Basis = ES=F minus ^GSPC (SPX Spot)
+        spx_px, basis_pts = None, None
+        try:
+            sh = yf.Ticker("^GSPC").history(period="2d", interval="5m", auto_adjust=False)
+            if sh is not None and not sh.empty:
+                spx_px = round(float(sh["Close"].dropna().iloc[-1]), 2)
+                basis_pts = round(cur_px - spx_px, 2)
+        except Exception:
+            pass
+
+        gamma_flip, gf_src = _estimate_es_gamma_flip(cur_px)
+        above_gf = cur_px >= gamma_flip
+        gf_status = (
+            f"🟢 ΠΑΝΩ ΑΠΟ GAMMA FLIP (<code>+{cur_px - gamma_flip:.1f} pts</code> — Positive Gamma): "
+            f"Οι Market Makers σβήνουν τη μεταβλητότητα (αγοράζουν dips, πουλάνε rips). Ευνοεί mean-reversion, fade στα άκρα (pVAH/pVAL) & πιο αργή ανοδική κίνηση."
+            if above_gf else
+            f"🔴 ΚΑΤΩ ΑΠΟ GAMMA FLIP (<code>{cur_px - gamma_flip:.1f} pts</code> — Negative Gamma): "
+            f"Οι Dealers ενισχύουν την τάση (πουλάνε στην πτώση, αγοράζουν στην άνοδο). Μεγάλα, βίαια swings & trend moves — αυστηρά Stop-Loss & ΜΗΝ κοντράρεις δυνατή τάση!"
+        )
+        loc_badge, loc_note = _describe_price_vs_value(cur_px, lvls)
+
+        return {
+            "ok": True,
+            "price": cur_px,
+            "prev_session": prev_day_str,
+            "cur_session": cur_day_str,
+            "levels": lvls,
+            "vwap": vwap_now,
+            "ib_high": ib_hi,
+            "ib_low": ib_lo,
+            "spx_px": spx_px,
+            "basis": basis_pts,
+            "gamma_flip": gamma_flip,
+            "gf_src": gf_src,
+            "above_gf": above_gf,
+            "gf_status": gf_status,
+            "loc_badge": loc_badge,
+            "loc_note": loc_note,
+        }
+    except Exception as e:
+        return {"ok": False, "error": f"Σφάλμα ES Desk: {e}"}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_btcusd_intraday_desk() -> dict:
+    """Fetches BTC-USD previous 24h Volume Profile (pHigh, pVAH, pPOC, pVAL, pLow), live VWAP, Funding Rate & Open Interest."""
+    try:
+        bdf = yf.Ticker("BTC-USD").history(period="4d", interval="15m", auto_adjust=False)
+        if bdf is None or bdf.empty:
+            return {"ok": False, "error": "Δεν βρέθηκαν 15m δεδομένα για BTC-USD."}
+        bdf = bdf.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+        idx = pd.to_datetime(bdf.index)
+        idx = idx.tz_convert("Europe/Athens") if getattr(idx, "tz", None) is not None else idx.tz_localize("UTC").tz_convert("Europe/Athens")
+        bdf.index = idx
+
+        cur_px = round(float(bdf["Close"].iloc[-1]), 2)
+        days = sorted(bdf.index.strftime("%Y-%m-%d").unique())
+        prev_d = days[-2] if len(days) >= 2 else days[-1]
+        cur_d = days[-1]
+        prev_df = bdf[bdf.index.strftime("%Y-%m-%d") == prev_d]
+        cur_df = bdf[bdf.index.strftime("%Y-%m-%d") == cur_d]
+
+        lvls = compute_volume_profile_levels(prev_df)
+        tp_c = (cur_df["High"] + cur_df["Low"] + cur_df["Close"]) / 3.0
+        v_sum = float(cur_df["Volume"].sum())
+        vwap_now = round(float((tp_c * cur_df["Volume"]).sum() / v_sum), 2) if v_sum > 0 else round(float(tp_c.mean()), 2)
+
+        # Live Funding Rate & Open Interest (Binance Futures -> fallback OKX)
+        funding_pct, oi_btc, oi_usd, deriv_src = None, None, None, "N/A"
+        try:
+            rf = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT", timeout=6)
+            if rf.status_code == 200:
+                funding_pct = float(rf.json().get("lastFundingRate", 0.0)) * 100.0
+                deriv_src = "Binance Futures"
+            ro = requests.get("https://fapi.binance.com/fapi/v1/openInterest?symbol=BTCUSDT", timeout=6)
+            if ro.status_code == 200:
+                oi_btc = float(ro.json().get("openInterest", 0.0))
+                oi_usd = oi_btc * cur_px
+        except Exception:
+            pass
+
+        if funding_pct is None:
+            try:
+                ro2 = requests.get("https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP", timeout=6)
+                if ro2.status_code == 200:
+                    d_okx = (ro2.json().get("data") or [{}])[0]
+                    if d_okx.get("fundingRate") is not None:
+                        funding_pct = float(d_okx["fundingRate"]) * 100.0
+                        deriv_src = "OKX Perp"
+            except Exception:
+                pass
+
+        if funding_pct is not None:
+            if funding_pct >= 0.03:
+                fund_note = f"🔴 Υψηλό Θετικό Funding (<code>{funding_pct:+.4f}%</code>): Υπερφορτωμένοι Longs — αυξημένος κίνδυνος Long Squeeze / ξαφνικής εκκαθάρισης."
+            elif funding_pct <= -0.005:
+                fund_note = f"🟢 Αρνητικό Funding (<code>{funding_pct:+.4f}%</code>): Πολλά Shorts στην αγορά — καύσιμο για Short Squeeze αν σπάσει pVAH/VWAP!"
+            else:
+                fund_note = f"🟡 Ισορροπημένο Funding (<code>{funding_pct:+.4f}%</code>): Υγιής μόχλευση χωρίς ακραίο crowding — παίζουμε καθαρά τα επίπεδα Value Area."
+        else:
+            fund_note = "ℹ️ Funding Rate & Open Interest προσωρινά μη διαθέσιμα από API (ελέγχουμε καθαρά Price Action, VWAP & Value Area)."
+
+        loc_badge, loc_note = _describe_price_vs_value(cur_px, lvls)
+        return {
+            "ok": True,
+            "price": cur_px,
+            "prev_session": prev_d,
+            "levels": lvls,
+            "vwap": vwap_now,
+            "funding_pct": funding_pct,
+            "oi_btc": oi_btc,
+            "oi_usd": oi_usd,
+            "deriv_src": deriv_src,
+            "fund_note": fund_note,
+            "loc_badge": loc_badge,
+            "loc_note": loc_note,
+        }
+    except Exception as e:
+        return {"ok": False, "error": f"Σφάλμα BTCUSD Desk: {e}"}
+
+
+def get_athens_session_clock() -> str:
+    """Returns current Greece/Athens time and the active US RTH Intraday Trading Phase (16:30–23:00 GR)."""
+    try:
+        now_gr = pd.Timestamp.now(tz="Europe/Athens")
+        hm = now_gr.hour * 60 + now_gr.minute
+        t_str = now_gr.strftime("%H:%M")
+        if now_gr.weekday() >= 5:
+            phase = "🛋️ Σαββατοκύριακο (Κλειστό ES — Ανοιχτό 24/7 το BTCUSD)"
+        elif hm < 16 * 60 + 30:
+            phase = "🌅 Pre-Market / Προετοιμασία (Άνοιγμα ΗΠΑ στις 16:30)"
+        elif hm < 17 * 60 + 30:
+            phase = "🔥 US OPEN & INITIAL BALANCE (16:30–17:30) — Μεγαλύτερος όγκος & διαμόρφωση IB High/Low"
+        elif hm < 18 * 60 + 30:
+            phase = "🇬🇧 London Close Window (17:30–18:30) — Συχνές αντιστροφές / retest του VWAP"
+        elif hm < 21 * 60 + 30:
+            phase = "⚖️ US Mid-Day / Lunch (18:30–21:30) — Πιο αργό rotation, προσοχή σε ψεύτικα breakouts"
+        elif hm <= 23 * 60:
+            phase = "⚡ US POWER HOUR & CLOSE (21:30–23:00) — Θεσμικά κλεισίματα & MOC ροές"
+        else:
+            phase = "🌙 After-Hours / Globex (Μετά τις 23:00)"
+        return f"🕒 <b>Ώρα Ελλάδας:</b> <code>{t_str}</code> &nbsp;|&nbsp; {phase}"
+    except Exception:
+        return "🕒 Ώρες RTH ΗΠΑ: 16:30 – 23:00 Ελλάδας"
+
+
 def fetch_live_macro_indicators(ism_mfg_manual: float, ism_srv_manual: float) -> list:
     """
     Fetches live market-traded macro series (US 10Y Yield, WTI Crude, Copper, Gold, Lumber/Homebuilders,
@@ -5382,7 +5673,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.5 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -6075,7 +6366,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.5")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.6")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -6150,7 +6441,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.5</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.6</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -6250,6 +6541,58 @@ with tab_ov:
         <b>📰 Τι κινεί την αγορά σήμερα (Μεταφρασμένοι Κύριοι Τίτλοι):</b><br>{news_ov_html}
     </div>
     """, unsafe_allow_html=True)
+
+    # INTRADAY TRADING DESK (ES 16:30–23:00 GR + BTCUSD FUNDING/OI + VOLUME PROFILE)
+    st.markdown("<div class='sec-hdr'>⚡ INTRADAY TRADING DESK — ES FUTURES (16:30–23:00 ΕΛΛΑΔΑΣ) &amp; BTCUSD</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='intel-box mono' style='font-size:0.84rem; border-left-color:#FF9900;'>{get_athens_session_clock()}</div>", unsafe_allow_html=True)
+
+    d_col1, d_col2 = st.columns(2)
+    with d_col1:
+        es_d = fetch_es_intraday_desk()
+        if es_d.get("ok"):
+            lv_e = es_d["levels"]
+            basis_s = f"{es_d['basis']:+.2f} pts (SPX {es_d['spx_px']:,.2f})" if es_d.get("basis") is not None else "N/A"
+            vwap_rel = "🟢 Πάνω από VWAP" if es_d["price"] >= es_d["vwap"] else "🔴 Κάτω από VWAP"
+            st.markdown(f"""
+            <div class="mkt-overview-box" style="border-left-color:#00FF9C;">
+                <div class="mono" style="font-size:1.0rem; font-weight:700; color:#FF9900;">📈 ES FUTURES (ES=F) — <code>{es_d['price']:,.2f}</code> &nbsp;|&nbsp; {es_d['loc_badge']}</div>
+                <div class="mono" style="font-size:0.81rem; margin-top:6px; color:#F8FAFC; line-height:1.6;">
+                    • <b>pHigh:</b> <code>{lv_e['phigh']:,.2f}</code> &nbsp;|&nbsp; <b>pVAH:</b> <code>{lv_e['pvah']:,.2f}</code> &nbsp;|&nbsp; <b>pPOC:</b> <code>{lv_e['ppoc']:,.2f}</code> &nbsp;|&nbsp; <b>pVAL:</b> <code>{lv_e['pval']:,.2f}</code> &nbsp;|&nbsp; <b>pLow:</b> <code>{lv_e['plow']:,.2f}</code><br>
+                    • <b>⚡ Gamma Flip:</b> <code>{es_d['gamma_flip']:,.2f}</code> <span style="color:#94A3B8;">({es_d['gf_src']})</span> &nbsp;|&nbsp; <b>Basis (ES–SPX):</b> <code>{basis_s}</code><br>
+                    • <b>VWAP:</b> <code>{es_d['vwap']:,.2f}</code> ({vwap_rel}) &nbsp;|&nbsp; <b>IB (16:30–17:30 GR):</b> <code>{es_d['ib_low']:,.2f} – {es_d['ib_high']:,.2f}</code>
+                </div>
+                <div style="margin-top:7px; font-size:0.83rem; line-height:1.45;">
+                    <b>📍 Θέση Τιμής (Αξία):</b> {es_d['loc_note']}<br>
+                    <b>🧲 Καθεστώς Gamma Flip:</b> {es_d['gf_status']}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            st.warning(es_d.get("error", "ES Desk μη διαθέσιμο."))
+
+    with d_col2:
+        btc_d = fetch_btcusd_intraday_desk()
+        if btc_d.get("ok"):
+            lv_b = btc_d["levels"]
+            f_str = f"{btc_d['funding_pct']:+.4f}%" if btc_d.get("funding_pct") is not None else "N/A"
+            oi_str = f"{btc_d['oi_btc']:,.0f} BTC ({fmt_big_usd(btc_d['oi_usd'])})" if btc_d.get("oi_btc") else "N/A"
+            vwap_b_rel = "🟢 Πάνω από VWAP" if btc_d["price"] >= btc_d["vwap"] else "🔴 Κάτω από VWAP"
+            st.markdown(f"""
+            <div class="mkt-overview-box" style="border-left-color:#F59E0B;">
+                <div class="mono" style="font-size:1.0rem; font-weight:700; color:#FF9900;">₿ BTCUSD — <code>${btc_d['price']:,.2f}</code> &nbsp;|&nbsp; {btc_d['loc_badge']}</div>
+                <div class="mono" style="font-size:0.81rem; margin-top:6px; color:#F8FAFC; line-height:1.6;">
+                    • <b>pHigh:</b> <code>${lv_b['phigh']:,.2f}</code> &nbsp;|&nbsp; <b>pVAH:</b> <code>${lv_b['pvah']:,.2f}</code> &nbsp;|&nbsp; <b>pPOC:</b> <code>${lv_b['ppoc']:,.2f}</code> &nbsp;|&nbsp; <b>pVAL:</b> <code>${lv_b['pval']:,.2f}</code> &nbsp;|&nbsp; <b>pLow:</b> <code>${lv_b['plow']:,.2f}</code><br>
+                    • <b>💸 Funding Rate:</b> <code>{f_str}</code> <span style="color:#94A3B8;">({btc_d['deriv_src']})</span> &nbsp;|&nbsp; <b>📊 Open Interest:</b> <code>{oi_str}</code><br>
+                    • <b>VWAP:</b> <code>${btc_d['vwap']:,.2f}</code> ({vwap_b_rel}) &nbsp;|&nbsp; <b>Προηγ. 24ωρο:</b> <code>{btc_d['prev_session']}</code>
+                </div>
+                <div style="margin-top:7px; font-size:0.83rem; line-height:1.45;">
+                    <b>📍 Θέση Τιμής (Αξία):</b> {btc_d['loc_note']}<br>
+                    <b>🔥 Funding &amp; Open Interest Ανάλυση:</b> {btc_d['fund_note']}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            st.warning(btc_d.get("error", "BTCUSD Desk μη διαθέσιμο."))
 
     hm_list = ov_data.get("heatmap") or []
     if hm_list:
