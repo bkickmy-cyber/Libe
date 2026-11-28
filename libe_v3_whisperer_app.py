@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.6",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.7",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.6 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.7 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2881,6 +2881,158 @@ def plot_anchored_vs_normal_mc_chart(mkt: dict, anc: dict, normal_ghost: dict = 
         template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=410,
         xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=38, b=8),
         legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5, font=dict(size=9))
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    return fig
+
+
+# ==============================================================================
+# ORDER FLOW & LIQUIDITY MAP ENGINE v8.7 (VOLUME PROFILE • CVD • STOP POOLS • ENTRY CONFLUENCE)
+# ==============================================================================
+def compute_orderflow_and_liquidity(df_in: pd.DataFrame) -> dict:
+    """
+    Computes estimated Order Flow & Liquidity Map from OHLCV bars (works on Daily & 15m/5m, ZERO look-ahead):
+      - Volume Profile: POC, VAH, VAL (70% Value Area)
+      - Estimated Bar Delta & Cumulative Volume Delta (CVD)
+      - Absorption / Divergence detection (Price vs CVD)
+      - Estimated Stop-Loss / Liquidity Pools (Buy-Side Liquidity above Swing Highs, Sell-Side Liquidity below Swing Lows)
+      - Big-Volume Imbalance Bars (RVOL >= 2.2x with strong directional close)
+    """
+    if df_in is None or len(df_in) < 15:
+        return {"ok": False}
+
+    df = df_in.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+    if len(df) < 15:
+        return {"ok": False}
+
+    # 1. Volume Profile (POC, VAH, VAL)
+    vp = compute_volume_profile_levels(df, n_bins=48)
+
+    # 2. Estimated Bar Delta & CVD (price location inside bar range weighted by volume)
+    rng = (df["High"] - df["Low"]).replace(0, np.nan)
+    close_pos = ((df["Close"] - df["Low"]) / rng).fillna(0.5).clip(0.0, 1.0)
+    est_delta = df["Volume"].astype(float) * (2.0 * close_pos - 1.0)
+    cvd = est_delta.cumsum()
+
+    # 3. Big-Volume Imbalance Bars (RVOL >= 2.2x + directional close)
+    vol_ma = df["Volume"].rolling(15, min_periods=5).mean().replace(0, np.nan)
+    rvol = (df["Volume"] / vol_ma).fillna(1.0)
+    buy_imb_mask = (rvol >= 2.2) & (close_pos >= 0.68)
+    sell_imb_mask = (rvol >= 2.2) & (close_pos <= 0.32)
+
+    # 4. Estimated Stop-Loss / Liquidity Pools (Buy-Side above recent swing highs, Sell-Side below recent swing lows)
+    recent_w = df.tail(25)
+    bsl_lvl = round(float(recent_w["High"].max()), 2)  # Buy-Side Liquidity (Short Stops sitting above)
+    ssl_lvl = round(float(recent_w["Low"].min()), 2)   # Sell-Side Liquidity (Long Stops sitting below)
+
+    # 5. CVD Trend & Absorption / Divergence over last 10 bars
+    tail10 = df.tail(10)
+    px_chg_10 = (float(tail10["Close"].iloc[-1]) / max(0.01, float(tail10["Close"].iloc[0])) - 1.0) * 100.0
+    cvd_10 = cvd.tail(10)
+    cvd_slope = float(cvd_10.iloc[-1] - cvd_10.iloc[0])
+    cvd_rising = cvd_slope > 0
+    recent_buy_imbs = int(buy_imb_mask.tail(10).sum())
+    recent_sell_imbs = int(sell_imb_mask.tail(10).sum())
+    cur_px = round(float(df["Close"].iloc[-1]), 2)
+    above_poc = cur_px >= vp["ppoc"]
+
+    # Determine Order-Flow Bias & Signal
+    if px_chg_10 <= -1.0 and cvd_rising:
+        bias = "BULLISH_OF"
+        signal_lbl = "🟢 BULLISH ABSORPTION (Κρυφό Μάζεμα — CVD Ανεβαίνει ενώ η Τιμή Πιέζεται!)"
+    elif px_chg_10 >= 1.0 and (not cvd_rising):
+        bias = "BEARISH_OF"
+        signal_lbl = "🔴 BEARISH DIVERGENCE (Διανομή — Η Τιμή Ανεβαίνει αλλά το CVD Πέφτει!)"
+    elif cvd_rising and above_poc and recent_buy_imbs >= recent_sell_imbs:
+        bias = "BULLISH_OF"
+        signal_lbl = "🟢 BULLISH ORDER FLOW (Θετικό CVD + Πάνω από POC — Έλεγχος Αγοραστών)"
+    elif (not cvd_rising) and (not above_poc) and recent_sell_imbs >= recent_buy_imbs:
+        bias = "BEARISH_OF"
+        signal_lbl = "🔴 BEARISH ORDER FLOW (Αρνητικό CVD + Κάτω από POC — Έλεγχος Πωλητών)"
+    else:
+        bias = "NEUTRAL_OF"
+        signal_lbl = "🟡 NEUTRAL / ROTATION ORDER FLOW (Ισορροπία γύρω από POC)"
+
+    return {
+        "ok": True,
+        "vp": vp,
+        "delta": est_delta,
+        "cvd": cvd,
+        "buy_imb_idx": df.index[buy_imb_mask],
+        "buy_imb_px": df["Low"][buy_imb_mask] * 0.992,
+        "sell_imb_idx": df.index[sell_imb_mask],
+        "sell_imb_px": df["High"][sell_imb_mask] * 1.008,
+        "bsl_lvl": bsl_lvl,
+        "ssl_lvl": ssl_lvl,
+        "recent_buy_imbs": recent_buy_imbs,
+        "recent_sell_imbs": recent_sell_imbs,
+        "cvd_rising": cvd_rising,
+        "bias": bias,
+        "signal_lbl": signal_lbl,
+        "cur_px": cur_px,
+    }
+
+
+def plot_orderflow_liquidity_chart(ticker: str, df_in: pd.DataFrame, of_data: dict, tf_label: str = "DAILY (1D)"):
+    """Plots Candlesticks + POC/VAH/VAL + Buy/Sell Stop-Loss Liquidity Pools + Imbalance Markers + Delta/CVD."""
+    df = df_in.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+    vp = of_data["vp"]
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.70, 0.30])
+
+    fig.add_trace(go.Candlestick(
+        x=df.index, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"],
+        name=f"{ticker} ({tf_label})",
+        increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
+        increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355"
+    ), row=1, col=1)
+
+    # Shaded Value Area (VAL -> VAH)
+    fig.add_hrect(y0=vp["pval"], y1=vp["pvah"], fillcolor="rgba(56, 189, 248, 0.08)", line_width=0, row=1, col=1)
+    fig.add_hline(y=vp["ppoc"], line_dash="solid", line_color="#FACC15", line_width=1.8,
+                  annotation_text=f"🎯 POC ${vp['ppoc']:.2f}", annotation_font_color="#FACC15", annotation_position="top left", row=1, col=1)
+    fig.add_hline(y=vp["pvah"], line_dash="dash", line_color="#38BDF8", line_width=1.2,
+                  annotation_text=f"VAH ${vp['pvah']:.2f}", annotation_font_color="#38BDF8", annotation_position="top left", row=1, col=1)
+    fig.add_hline(y=vp["pval"], line_dash="dash", line_color="#60A5FA", line_width=1.2,
+                  annotation_text=f"VAL ${vp['pval']:.2f}", annotation_font_color="#60A5FA", annotation_position="bottom left", row=1, col=1)
+
+    # Estimated Stop-Loss Liquidity Pools (BSL = Short Stops above, SSL = Long Stops below)
+    bsl = of_data["bsl_lvl"]
+    ssl = of_data["ssl_lvl"]
+    fig.add_hline(y=bsl, line_dash="dot", line_color="#00FF9C", line_width=1.4,
+                  annotation_text=f"🧲 SHORT STOPS / BSL ${bsl:.2f}", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
+    fig.add_hline(y=ssl, line_dash="dot", line_color="#FF3355", line_width=1.4,
+                  annotation_text=f"🧲 LONG STOPS / SSL ${ssl:.2f}", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1)
+
+    # Big-Volume Imbalance Markers
+    if len(of_data["buy_imb_idx"]) > 0:
+        fig.add_trace(go.Scatter(
+            x=of_data["buy_imb_idx"], y=of_data["buy_imb_px"], mode="markers",
+            marker=dict(symbol="triangle-up", size=11, color="#00FF9C", line=dict(width=1, color="#FFFFFF")),
+            name="🔥 Buy Imbalance (RVOL≥2.2x)"
+        ), row=1, col=1)
+    if len(of_data["sell_imb_idx"]) > 0:
+        fig.add_trace(go.Scatter(
+            x=of_data["sell_imb_idx"], y=of_data["sell_imb_px"], mode="markers",
+            marker=dict(symbol="triangle-down", size=11, color="#FF3355", line=dict(width=1, color="#FFFFFF")),
+            name="🔥 Sell Imbalance (RVOL≥2.2x)"
+        ), row=1, col=1)
+
+    # Bottom Panel: Estimated Bar Delta + Cumulative Volume Delta (CVD)
+    d_vals = of_data["delta"]
+    d_cols = ["#00FF9C" if v >= 0 else "#FF3355" for v in d_vals]
+    fig.add_trace(go.Bar(x=df.index, y=d_vals, name="Est. Bar Delta", marker_color=d_cols, opacity=0.55), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=of_data["cvd"], name="⚡ CVD (Cumulative Delta)", line=dict(color="#00D4FF", width=2.2)), row=2, col=1)
+    fig.add_hline(y=0, line_dash="dot", line_color="#475569", line_width=1, row=2, col=1)
+
+    fig.update_layout(
+        title=dict(
+            text=f"⚡ {ticker} — ORDER FLOW & LIQUIDITY MAP ({tf_label}) | {of_data['signal_lbl']}",
+            font=dict(family="JetBrains Mono, monospace", size=11, color="#00D4FF"), x=0.01, y=0.98
+        ),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=440,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=36, b=8),
+        legend=dict(orientation="h", yanchor="top", y=-0.14, xanchor="center", x=0.5, font=dict(size=9))
     )
     fig.update_xaxes(showgrid=True, gridcolor="#131D31")
     fig.update_yaxes(showgrid=True, gridcolor="#131D31")
@@ -5421,6 +5573,22 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         _drv_names = ", ".join([d["ticker"] for d in _eco_chain["drivers"] if d.get("bullish")])
         green_flags.append(f"🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ (ECOSYSTEM TAILWIND): Οι κινητήριοι πελάτες/κλάδοι ({_drv_names}) είναι σε ανοδική τάση και τραβάνε τη ζήτηση της {mkt['ticker']}!")
 
+    # v8.7 Order Flow & Liquidity Confluence (strictly <= as_of_date -> ZERO look-ahead!)
+    _of_data = compute_orderflow_and_liquidity(mkt["hist"].tail(65))
+    _of_entry_note = ""
+    if _of_data.get("ok"):
+        if _of_data["bias"] == "BULLISH_OF" and in_uptrend and dilution_risk != "HIGH - OFFERING DANGER":
+            score += 6
+            green_flags.append(f"⚡ ORDER-FLOW CONFLUENCE (+6): {_of_data['signal_lbl']} | Stop Pool: ${_of_data['ssl_lvl']:.2f} → Target Short Stops: ${_of_data['bsl_lvl']:.2f}.")
+            _of_entry_note = f" ✅ <b>ΣΥΜΠΙΠΤΕΙ ΜΕ ORDER FLOW:</b> {_of_data['signal_lbl']} (Stop κάτω από Long-Stop Pool <code>${_of_data['ssl_lvl']:.2f}</code> • Μαγνήτης Short Stops <code>${_of_data['bsl_lvl']:.2f}</code>)."
+        elif _of_data["bias"] == "BEARISH_OF" and in_uptrend:
+            score -= 5
+            red_flags.append(f"⚡ ΑΝΤΙΘΕΤΟ ORDER FLOW (-5): {_of_data['signal_lbl']} — προσοχή σε κρυφή διανομή!")
+            red_impacts.append("(-5 πόντοι) Αντίθετο Order Flow / Bearish CVD Divergence")
+            _of_entry_note = f" ⚠️ <b>ΑΝΤΙΘΕΤΟ ORDER FLOW:</b> {_of_data['signal_lbl']} — μην κυνηγήσεις market, περίμενε να γυρίσει θετικό το CVD!"
+        else:
+            _of_entry_note = f" ℹ️ <b>Order Flow:</b> {_of_data['signal_lbl']} (POC <code>${_of_data['vp']['ppoc']:.2f}</code>)."
+
     score = int(max(0, min(100, score)))
     buy_blocked_by = None
 
@@ -5476,6 +5644,9 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         red_flags.append(f"Υψηλός κίνδυνος ρευστότητας (Monte Carlo): {fin_mc['monkey']} (Cash Crunch {fin_mc['prob_cash_crunch']:.0f}%).")
         red_impacts.append(f"(-6 πόντοι) Κίνδυνος ρευστότητας Monte Carlo ({fin_mc['prob_cash_crunch']:.0f}%)")
 
+    if _of_entry_note:
+        exec_mode = exec_mode + "<br>" + _of_entry_note
+
     out = {
         "score": score,
         "mcap_eff": mcap_eff,
@@ -5499,6 +5670,7 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         "px_ghost": px_ghost,
         "eco_chain": _eco_chain,
         "anchored_mc": anchored_mc,
+        "of_data": _of_data,
     }
     out["exec_profiles"] = profile_executives(mkt, sec, out)
     return out
@@ -5673,7 +5845,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -6142,6 +6314,39 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
             key=f"{key_prefix}_anc_main6b_{ticker}_{as_of_date}"
         )
 
+    # 6C. ORDER FLOW & LIQUIDITY MAP CHART (VOLUME PROFILE • CVD • ESTIMATED STOP-LOSS POOLS • IMBALANCES)
+    st.markdown("<div class='sec-hdr'>⚡ ORDER FLOW &amp; LIQUIDITY MAP (POC • CVD • ΖΩΝΕΣ STOP-LOSS &amp; IMBALANCES)</div>", unsafe_allow_html=True)
+    if as_of_date is None:
+        of_tf = st.radio("Χρονικό Πλαίσιο Order Flow:", ["DAILY (1D — 65ημ)", "15m INTRADAY (5ημ)"], horizontal=True, key=f"{key_prefix}_of_tf_{ticker}")
+    else:
+        of_tf = "DAILY (1D — 65ημ)"
+
+    if of_tf.startswith("15m") and as_of_date is None:
+        try:
+            _df_15m = yf.Ticker(ticker).history(period="5d", interval="15m", auto_adjust=False)
+            _of_plot_data = compute_orderflow_and_liquidity(_df_15m) if (_df_15m is not None and len(_df_15m) >= 15) else {"ok": False}
+            _of_df_use = _df_15m
+        except Exception:
+            _of_plot_data = {"ok": False}
+            _of_df_use = None
+    else:
+        _of_df_use = mkt["hist"].tail(65)
+        _of_plot_data = ev.get("of_data") or compute_orderflow_and_liquidity(_of_df_use)
+
+    if _of_plot_data.get("ok") and _of_df_use is not None:
+        st.caption(
+            f"🎯 POC: ${_of_plot_data['vp']['ppoc']:.2f} | VAH: ${_of_plot_data['vp']['pvah']:.2f} | VAL: ${_of_plot_data['vp']['pval']:.2f} "
+            f"| 🧲 Short Stops (BSL): ${_of_plot_data['bsl_lvl']:.2f} | 🧲 Long Stops (SSL): ${_of_plot_data['ssl_lvl']:.2f} "
+            f"| Imbalances (10 bars): 🟢 {_of_plot_data['recent_buy_imbs']} Buy vs 🔴 {_of_plot_data['recent_sell_imbs']} Sell"
+        )
+        st.plotly_chart(
+            plot_orderflow_liquidity_chart(mkt["ticker"], _of_df_use, _of_plot_data, tf_label=of_tf),
+            use_container_width=True,
+            key=f"{key_prefix}_of_chart_{ticker}_{of_tf}_{as_of_date}"
+        )
+    else:
+        st.info("Μη διαθέσιμα δεδομένα Order Flow για αυτό το χρονικό πλαίσιο.")
+
     # 7. LIVE SEC FILING TEXT SCAN
     st.markdown("<div class='sec-hdr'>📑 ΣΑΡΩΣΗ ΚΕΙΜΕΝΟΥ SEC EDGAR (6-K / 10-Q / 10-K / 20-F FORENSIC SCAN)</div>", unsafe_allow_html=True)
     if f_audit.get("scanned_doc"):
@@ -6366,7 +6571,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.6")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.7")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -6441,7 +6646,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.6</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.7</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
