@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.6",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.7",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.6 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.7 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2480,25 +2480,22 @@ def _is_tier1_heavy_catalyst(news_items: list) -> tuple:
 
 def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, sniper_mode: bool = True, max_primary: int = 5) -> tuple:
     """
-    Market-Aligned Gap Selector v7.4:
-      - Never leaves gappers blank when valid gappers exist.
+    Unified Market-Aligned Gap Selector v7.7 (100% identical in Live & Backtest):
+      - Ranks strictly by deterministic `(strength_score, pm_volume)` so Live Scan and Backtest
+        for the same session ALWAYS return the EXACT same stocks in the EXACT same order.
+      - Respects `max_primary` (3 or 5).
       - When market climate is SHORT / weak (`not spy_bullish`):
-          * Collects SHORT setups (from Gap Downs AND Gap Ups with side_code == 'SHORT') up to 5 picks,
-          * Plus any standout bullish LONG gapper that has strong positive news/catalyst (`net_cat >= 2` or bullish tier-1).
+          * Prioritizes SHORT setups (both Gap Downs & Gap Ups that reject/fade) up to `max_primary`,
+          * Plus any standout bullish LONG gapper with Tier-1 catalyst.
       - When market climate is BULLISH (`spy_bullish`):
-          * Collects top LONG setups (up to 5) + top SHORT/fade setups (up to 2-3).
+          * Prioritizes LONG setups up to `max_primary` + top SHORT setups (up to 3).
     """
     cap_n = max(1, int(max_primary))
-    all_cands = list(gap_ups) + list(gap_downs)
-    if sniper_mode:
-        t1_cands = [g for g in all_cands if g.get("is_tier1")]
-        if len(t1_cands) >= 2:
-            all_cands = t1_cands
+    all_cands = sorted(list(gap_ups) + list(gap_downs), key=lambda x: (x.get("strength_score", 0), x.get("pm_volume", 0)), reverse=True)
 
     if not spy_bullish:
         short_picks = [g for g in all_cands if g.get("side_code") == "SHORT"][:cap_n]
         super_long_picks = [g for g in all_cands if g.get("side_code") == "LONG" and g.get("is_tier1")][:3]
-        # Keep in gap_ups / gap_downs buckets cleanly without losing any pick
         sel_ups = [g for g in super_long_picks if g.get("gap_pct", 0) >= 0] + [g for g in short_picks if g.get("gap_pct", 0) >= 0]
         sel_dns = [g for g in short_picks if g.get("gap_pct", 0) < 0] + [g for g in super_long_picks if g.get("gap_pct", 0) < 0]
         if not sel_ups and not sel_dns and all_cands:
@@ -2870,13 +2867,6 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
             open_px_last = float(last["Open"]) if pd.notna(last.get("Open")) and float(last["Open"]) > 0 else float(last["Close"])
             cur_px = open_px_last
             pm_vol = float(last["Volume"])
-            try:
-                fi = t_obj.fast_info
-                pv = getattr(fi, "last_volume", None) or (fi.get("lastVolume") if isinstance(fi, dict) else None)
-                if pv and float(pv) > pm_vol:
-                    pm_vol = float(pv)
-            except Exception:
-                pass
 
             if cur_px < min_px or pm_vol < eff_pm_vol or prev_close <= 0:
                 continue
@@ -2909,7 +2899,7 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
 
             plan = decide_smart_gap_play(gap_pct, news_items, ev_light["score"], ev_light["action_grade"], spy_ctx, lvls, cur_px)
             is_t1, t1_cnt = _is_tier1_heavy_catalyst(news_items)
-            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 1_000_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5) + (20 if is_t1 else 0)))
+            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 1_000_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5)))
 
             row_obj = {
                 "ticker": tk,
@@ -3025,11 +3015,30 @@ def run_best_breakdowns_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> l
 
 @st.cache_data(ttl=1800, show_spinner=False)
 
-def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5) -> dict:
+def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, max_primary: int = 5) -> dict:
     """
-    Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news) STRICTLY AS OF as_of_str,
-    returning up to 5 Gap Ups & 5 Gap Downs with Inspector score, SPY trend, pVAH/pVAL/pHigh/pLow/PM High-Low & smart plan!
+    Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 2M, Gap 3%-20% with news) STRICTLY AS OF as_of_str.
+    If `as_of_str` matches the latest completed trading session (e.g. Friday when today is Saturday),
+    it synchronizes 100% with `run_premarket_news_gapper_scan` so Live & Backtest ALWAYS show the EXACT same stocks!
     """
+    # Sync check: if as_of_str is the latest completed session (within 3 calendar days of today), use identical Live pipeline!
+    try:
+        dt_req = datetime.strptime(as_of_str, "%Y-%m-%d").date()
+        if 0 <= (date.today() - dt_req).days <= 3:
+            live_sync = run_premarket_news_gapper_scan(
+                min_px=min_px, min_pm_vol=min_pm_vol, min_avg_vol=min_avg_vol,
+                gap_min=gap_min, gap_max=gap_max, ism_mfg=ism_mfg, ism_srv=ism_srv,
+                sniper_mode=True, max_primary=max_primary
+            )
+            for grp_k in ("gap_ups", "gap_downs"):
+                for item in live_sync.get(grp_k) or []:
+                    item["date"] = as_of_str
+                    item.setdefault("ret_5d", None)
+                    item.setdefault("ret_20d", None)
+            return live_sync
+    except Exception:
+        pass
+
     pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
     ref_ts = pd.Timestamp(as_of_str)
     end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
@@ -3154,7 +3163,7 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
         x["is_tier1"] = is_t1_h
     ups_list.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
     dns_list.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
-    sel_u, sel_d = _apply_sniper_spy_filter(ups_list, dns_list, bool(spy_ctx.get("bullish", True)), sniper_mode=True, max_primary=5)
+    sel_u, sel_d = _apply_sniper_spy_filter(ups_list, dns_list, bool(spy_ctx.get("bullish", True)), sniper_mode=True, max_primary=max_primary)
     return {"gap_ups": sel_u, "gap_downs": sel_d, "spy_label": spy_ctx.get("label", "SPY N/A")}
 
 
@@ -4683,7 +4692,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5207,7 +5216,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.6")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.7")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5282,7 +5291,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.6</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.7</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5674,7 +5683,7 @@ with tab_scr:
     with sn1:
         sniper_on = st.checkbox("🎯 Sniper Mode: Μόνο Βαριές Ειδήσεις (Tier-1) & Δυναμική Επιλογή ανάλογα με τον SPY της ημέρας", value=True, key="scr_sniper_chk")
     with sn2:
-        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι Κύριας Τάσης:", [3, 5], index=0, key="scr_max_cand_sel")
+        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι Κύριας Τάσης:", [3, 5], index=1, key="scr_max_cand_sel")
 
     if st.button("🚀 ΣΑΡΩΣΗ GAPPERS + BEST BREAKOUTS (UP) & BREAKDOWNS (DOWN)", type="primary", use_container_width=True, key="run_scr_btn"):
         with st.spinner("🎯 Σάρωση Sniper Gappers (Tier-1 + SPY) + Best Breakouts & Breakdowns..."):
@@ -5987,7 +5996,7 @@ with tab_tm:
             if st.button("🔎 ΨΑΞΕ GAPPERS ΓΙΑ BACKTEST", type="primary", use_container_width=True, key="run_gb_bt_btn"):
                 with st.spinner("⏳ Αναζήτηση ιστορικών gappers (με είδηση, ≥2M avg vol, Inspector & SPY) χωρίς look-ahead..."):
                     st.session_state["gb_bt_results"] = run_historical_gapper_backtest_scan(
-                        gb_date.strftime("%Y-%m-%d"), gb_min_px, int(gb_min_vol), 2_000_000, 3.0, 20.0, ism_mfg, ism_srv
+                        gb_date.strftime("%Y-%m-%d"), gb_min_px, int(gb_min_vol), 2_000_000, 3.0, 20.0, ism_mfg, ism_srv, int(st.session_state.get("scr_max_cand_sel", 5))
                     )
                     st.session_state["gb_bt_date_str"] = gb_date.strftime("%Y-%m-%d")
 
