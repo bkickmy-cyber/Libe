@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.0",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.3",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.0 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.3 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1201,6 +1201,114 @@ def match_stock_to_category(ticker: str, sector: str, industry: str) -> str:
     if any(k in blob for k in ("oil", "gas", "energy", "drilling", "mining")):
         return "⛽ Traditional Energy"
     return "🛒 Consumer & Retail"
+
+
+ECOSYSTEM_CHAIN_BY_CATEGORY = {
+    "⚛️ Nuclear & Uranium": {
+        "upstream": [("LEU", "Εμπλουτισμένο Ουράνιο HALEU"), ("CCJ", "Ουράνιο / Καύσιμο"), ("BWXT", "Πυρηνικοί Αντιδραστήρες / Εξαρτήματα")],
+        "drivers": [("MSFT", "AI Data Centers (Ζήτηση Ρεύματος)"), ("AMZN", "AWS Cloud / SMR Deals"), ("NVDA", "Εκρηκτική Κατανάλωση AI GPUs")],
+        "downstream": [("VST", "Δίκτυα Ενέργειας / Utilities"), ("CEG", "Πυρηνική Παραγωγή Ρεύματος"), ("EQIX", "Data Centers")],
+        "thesis": "Όσο εκτοξεύονται τα AI Data Centers (MSFT, AMZN, NVDA), χρειάζονται 24/7 καθαρή ενέργεια — άρα τραβάνε βίαια προς τα πάνω τα SMR/Πυρηνικά & το Ουράνιο!"
+    },
+    "🤖 AI & Semiconductors": {
+        "upstream": [("TSM", "Κατασκευή Chips (Foundry)"), ("ASML", "Μηχανές Λιθογραφίας"), ("OKLO", "Πυρηνική Ενέργεια / Ρεύμα για AI"), ("VRT", "Ψύξη & Ισχύς Data Centers")],
+        "drivers": [("MSFT", "Hyperscaler CapEx"), ("META", "AI Infrastructure Spend"), ("PLTR", "Εταιρική Υιοθέτηση AI")],
+        "downstream": [("PLTR", "AI Software / AIP"), ("CRWD", "AI Cybersecurity"), ("TSLA", "Αυτόνομη Οδήγηση / Robotics")],
+        "thesis": "Τα AI Chips & Software εξαρτώνται από Foundry/Λιθογραφία (TSM, ASML) και κυρίως από Ρεύμα & Ψύξη (OKLO, VST, VRT) — όλη η αλυσίδα τρέφεται από το CapEx των Big Tech."
+    },
+    "🚀 Space & Defense": {
+        "upstream": [("APD", "Καύσιμα Πυραύλων / Βιομηχανικά Αέρια"), ("LIN", "Υγρό Οξυγόνο / Προωθητικά"), ("HWM", "Αεροδιαστημικά Κράματα / Εξαρτήματα")],
+        "drivers": [("LMT", "Αμυντικά Προγράμματα / Πεντάγωνο"), ("PLTR", "Δορυφορικό AI & Άμυνα"), ("T", "Δορυφορική Κινητή (Direct-to-Cell)")],
+        "downstream": [("ASTS", "Δορυφορικές Τηλεπικοινωνίες"), ("PLTR", "Ανάλυση Δορυφορικών Δεδομένων"), ("NOC", "Αμυντικά Συστήματα")],
+        "thesis": "Όταν πολλαπλασιάζονται οι εκτοξεύσεις πυραύλων & δορυφόρων (RKLB, ASTS), ανεβαίνει η ζήτηση για καύσιμα/αέρια (APD, LIN), ειδικά κράματα (HWM) και λογισμικό ανάλυσης (PLTR)."
+    },
+    "🏦 Fintech & Crypto": {
+        "upstream": [("NVDA", "Υποδομές AI & Mining"), ("CLSK", "Ενέργεια & Bitcoin Mining"), ("V", "Δίκτυα Πληρωμών")],
+        "drivers": [("COIN", "Όγκοι Crypto & ETFs"), ("SPY", "Ρευστότητα Αγοράς / Retail Flow"), ("MSTR", "Θεσμικό Bitcoin")],
+        "downstream": [("SOFI", "Ψηφιακή Τραπεζική"), ("HOOD", "Retail Trading & Crypto"), ("NU", "Fintech Λατινικής Αμερικής")],
+        "thesis": "Οι Fintech & Crypto πλατφόρμες τροφοδοτούνται από τη ρευστότητα, τα επιτόκια και την όρεξη για ρίσκο — και στηρίζονται σε δίκτυα πληρωμών & φθηνή ενέργεια."
+    },
+    "🏗️ Homebuilders & Infra": {
+        "upstream": [("URI", "Ενοικίαση Βαρέων Μηχανημάτων"), ("CAT", "Μηχανήματα Έργων"), ("VMC", "Αδρανή Υλικά / Τσιμέντο")],
+        "drivers": [("ITB", "Άδειες Οικοδομής / Ζήτηση Κατοικιών"), ("HD", "Ανακαινίσεις & Υλικά"), ("PWR", "Δίκτυα Ηλεκτροδότησης")],
+        "downstream": [("DHI", "Κατασκευή Κατοικιών"), ("LEN", "Οικιστικά Έργα"), ("LOW", "Εξοπλισμός Σπιτιού")],
+        "thesis": "Αν ανοίξουν οι άδειες οικοδομής (Building Permits) & πέσουν τα στεγαστικά, πρώτα δουλεύουν τα υλικά/μηχανήματα (CAT, URI, VMC) και μετά οι κατασκευαστές (DHI, LEN, KBH)."
+    },
+    "🧬 Biotech & Healthcare": {
+        "upstream": [("TMO", "Εργαστηριακός Εξοπλισμός"), ("DHR", "Βιοτεχνολογικά Αναλώσιμα"), ("IQV", "Κλινικές Δοκιμές")],
+        "drivers": [("LLY", "Φαρμακευτικές Εξαγορές (M&A)"), ("XBI", "Ρευστότητα Κλάδου Biotech"), ("UNH", "Ασφαλιστική Κάλυψη")],
+        "downstream": [("CVS", "Διανομή Φαρμάκων"), ("HIMS", "Τηλεϊατρική / B2C"), ("MCK", "Χονδρική Υγείας")],
+        "thesis": "Οι Biotech εξαρτώνται από εργαστηριακές υποδομές (TMO, DHR) και από την όρεξη των Big Pharma (LLY, AMGN) για εξαγορές μετά από εγκρίσεις FDA."
+    },
+    "⛽ Traditional Energy": {
+        "upstream": [("SLB", "Υπηρεσίες Γεωτρήσεων"), ("HAL", "Εξοπλισμός Πετρελαίου"), ("RIG", "Υπεράκτιες Πλατφόρμες")],
+        "drivers": [("XOM", "CapEx Ενεργειακών Κολοσσών"), ("CL=F", "Τιμή Αργού WTI"), ("CAT", "Βιομηχανική Ζήτηση")],
+        "downstream": [("VLO", "Διυλιστήρια"), ("MPC", "Καύσιμα & Μεταφορές"), ("DAL", "Αεροπορικές (Κόστος Καυσίμου)")],
+        "thesis": "Όταν ανεβαίνει το πετρέλαιο/αέριο, τα μεγάλα CapEx των κολοσσών (XOM, CVX) περνάνε απευθείας στους προμηθευτές γεωτρήσεων (SLB, HAL, RIG)."
+    },
+    "🛒 Consumer & Retail": {
+        "upstream": [("AMZN", "Logistics & Cloud"), ("UPS", "Μεταφορές / Εφοδιαστική"), ("META", "Διαφήμιση / Απόκτηση Πελατών")],
+        "drivers": [("WMT", "Καταναλωτική Δύναμη ΗΠΑ"), ("COST", "Πιστότητα Καταναλωτή"), ("XLY", "Ροές Κατανάλωσης")],
+        "downstream": [("UBER", "Διανομή / Κινητικότητα"), ("SHOP", "E-Commerce"), ("DKNG", "Ψυχαγωγία / Betting")],
+        "thesis": "Το Retail & Consumer στηρίζεται σε logistics (AMZN, UPS) και ψηφιακή διαφήμιση (META) — και ανθεί όταν ο καταναλωτής έχει διαθέσιμο εισόδημα."
+    },
+}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def evaluate_ecosystem_chain_tailwind(ticker: str, sector: str, industry: str, as_of_date: str = None) -> dict:
+    """
+    Maps the company's 3-layer Ecosystem Value Chain (Upstream, Hidden Demand Drivers, Downstream)
+    and checks if the Demand Drivers are in an active uptrend (strictly <= as_of_date -> ZERO look-ahead!).
+    """
+    cat = match_stock_to_category(ticker, sector, industry)
+    spec = ECOSYSTEM_CHAIN_BY_CATEGORY.get(cat, ECOSYSTEM_CHAIN_BY_CATEGORY["🛒 Consumer & Retail"])
+    tk_u = (ticker or "").upper().strip()
+
+    # Check live/historical trend of the 3 Demand Drivers (strictly <= as_of_date!)
+    ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
+    if as_of_date:
+        dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
+        dt_s = dt_e - timedelta(days=95)
+        s_s, e_s = dt_s.strftime("%Y-%m-%d"), dt_e.strftime("%Y-%m-%d")
+
+    driver_checks = []
+    bull_drivers = 0
+    for d_tk, d_role in spec["drivers"]:
+        if d_tk == tk_u:
+            continue
+        d_up = None
+        d_ret1m = None
+        try:
+            h = yf.Ticker(d_tk).history(start=s_s, end=e_s, interval="1d", auto_adjust=False) if as_of_date else yf.Ticker(d_tk).history(period="3mo", interval="1d", auto_adjust=False)
+            if h is not None and not h.empty:
+                c = h["Close"].dropna().copy()
+                idx = pd.to_datetime(c.index)
+                if getattr(idx, "tz", None) is not None:
+                    idx = idx.tz_convert(None)
+                c.index = idx.normalize()
+                if ref_ts is not None:
+                    c = c[c.index <= ref_ts]
+                if len(c) >= 22:
+                    ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+                    d_up = float(c.iloc[-1]) >= ema20
+                    d_ret1m = round((float(c.iloc[-1]) / float(c.iloc[-21]) - 1.0) * 100.0, 1)
+                    if d_up or (d_ret1m >= 2.0):
+                        bull_drivers += 1
+        except Exception:
+            pass
+        driver_checks.append({"ticker": d_tk, "role": d_role, "bullish": d_up, "ret_1m": d_ret1m})
+
+    has_tailwind = bull_drivers >= 2
+    return {
+        "category": cat,
+        "upstream": [x for x in spec["upstream"] if x[0] != tk_u],
+        "drivers": driver_checks,
+        "downstream": [x for x in spec["downstream"] if x[0] != tk_u],
+        "thesis": spec["thesis"],
+        "bull_drivers": bull_drivers,
+        "has_tailwind": has_tailwind,
+    }
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -2520,7 +2628,7 @@ def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
         ),
         template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=390,
         xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=36, b=8),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
+        legend=dict(orientation="h", yanchor="top", y=-0.14, xanchor="center", x=0.5, font=dict(size=9))
     )
     fig.update_xaxes(showgrid=True, gridcolor="#131D31")
     fig.update_yaxes(showgrid=True, gridcolor="#131D31")
@@ -3003,6 +3111,117 @@ def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: in
 
     grand_r = round(sum(t["Αποτέλεσμα (R)"] for t in trades), 2)
     return {"summary": summary_rows, "trades": trades, "grand_total_r": grand_r, "total_trades": len(trades)}
+
+
+WHITELINE_100_POOL = list(dict.fromkeys([
+    "PLTR", "RKLB", "ASTS", "SOFI", "HOOD", "NU", "HIMS", "IONQ", "RGTI", "QBTS",
+    "OKLO", "SMR", "CCJ", "NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "SMCI",
+    "APP", "CVNA", "COIN", "MSTR", "MARA", "CLSK", "WULF", "IREN", "CRWV", "OUST",
+    "UBER", "SHOP", "CRWD", "DDOG", "SNOW", "NET", "PANW", "ZS", "TTD", "ROKU",
+    "AFRM", "UPST", "PYPL", "XYZ", "META", "AMZN", "MSFT", "GOOGL", "AAPL", "TSLA",
+    "NFLX", "ORCL", "CRM", "NOW", "ADBE", "INTC", "QCOM", "TXN", "ON", "ANET",
+    "DHI", "LEN", "KBH", "TOL", "HD", "LOW", "CAT", "DE", "URI", "PWR",
+    "LMT", "RTX", "NOC", "GD", "BA", "GE", "VST", "CEG", "NRG", "XOM",
+    "CVX", "SLB", "HAL", "OXY", "WMT", "COST", "TGT", "CELH", "DKNG", "RBLX",
+    "U", "PATH", "BBAI", "RIVN", "F", "GM", "BABA", "JD", "PDD", "SPOT"
+]))
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def run_whiteline_100_backtest(start_date_str: str = "2024-06-01", max_stocks: int = 100) -> dict:
+    """
+    Backtests up to 100 stocks on the exact White-Line Breakout Strategy:
+      1) Stock is in healthy uptrend / BUY-ready as of `start_date_str` (Close > EMA50).
+      2) Computes Monte Carlo White Line (p50) & Green Bull Target (p90) strictly as of `start_date_str` (ZERO look-ahead!).
+      3) Enters LONG when actual price breaks UP above the White Line (p50 * 1.015).
+      4) Safe Stop-Loss = 6% below the White Line (p50 * 0.94), Target = Green Bull Line (p90) or 1-year hold.
+    """
+    pool = WHITELINE_100_POOL[:max_stocks]
+    dt_s = datetime.strptime(start_date_str, "%Y-%m-%d")
+    fetch_s = (dt_s - timedelta(days=150)).strftime("%Y-%m-%d")
+    fetch_e = min(datetime.utcnow() + timedelta(days=1), dt_s + timedelta(days=380)).strftime("%Y-%m-%d")
+    ref_ts = pd.Timestamp(start_date_str)
+
+    trades = []
+    for tk in pool:
+        try:
+            df = yf.Ticker(tk).history(start=fetch_s, end=fetch_e, interval="1d", auto_adjust=False)
+            if df is None or len(df) < 60:
+                continue
+            df = df.dropna(subset=["Close", "High", "Low"]).copy()
+            idx = pd.to_datetime(df.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert(None)
+            df.index = idx.normalize()
+
+            past_df = df[df.index <= ref_ts]
+            fut_df = df[df.index > ref_ts]
+            if len(past_df) < 40 or len(fut_df) < 20:
+                continue
+
+            # Filter: Uptrend / BUY-ready at start_date_str (Close > EMA50)
+            ema50 = float(past_df["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+            px0 = float(past_df["Close"].iloc[-1])
+            if px0 < ema50:
+                continue
+
+            ghost = compute_mc_price_ghost(past_df, ev_score=74, fin_mc=None, horizon_days=252, n_sims=300)
+            if not ghost.get("ok"):
+                continue
+
+            wl_bo = detect_mc_whiteline_breakout(ghost, fut_df["Close"])
+            if not wl_bo.get("found"):
+                continue
+
+            ent_dt = wl_bo["date"]
+            ent_px = float(wl_bo["price"])
+            p50_at_ent = float(wl_bo["p50"])
+            sl_px = round(p50_at_ent * 0.94, 2)  # Safe stop 6% below white line
+            tp_bull = round(float(ghost["y1_bull"]), 2)
+            risk = max(0.05, ent_px - sl_px)
+
+            after_ent = fut_df[fut_df.index > ent_dt]
+            if after_ent.empty:
+                continue
+
+            exit_px = float(after_ent["Close"].iloc[-1])
+            exit_dt = str(after_ent.index[-1])[:10]
+            outcome = "⏱️ Hold 1Y"
+            for ts_f, r_f in after_ent.iterrows():
+                if float(r_f["Low"]) <= sl_px:
+                    exit_px, exit_dt, outcome = sl_px, str(ts_f)[:10], "🛑 Stop (< White Line)"
+                    break
+                if float(r_f["High"]) >= tp_bull:
+                    exit_px, exit_dt, outcome = tp_bull, str(ts_f)[:10], "🏆 Hit Green Bull (p90)"
+                    break
+
+            ret_pct = round((exit_px / ent_px - 1.0) * 100.0, 1)
+            r_mult = round((exit_px - ent_px) / risk, 2)
+            trades.append({
+                "Ticker": tk,
+                "Ημ. Breakout": wl_bo["date_str"],
+                "Entry ($)": round(ent_px, 2),
+                "Safe SL ($)": sl_px,
+                "Bull Target ($)": tp_bull,
+                "Exit ($)": round(exit_px, 2),
+                "Έκβαση": outcome,
+                "Απόδοση %": ret_pct,
+                "R": r_mult,
+            })
+        except Exception:
+            continue
+
+    n = len(trades)
+    if n == 0:
+        return {"count": 0, "win_rate": 0.0, "avg_ret_pct": 0.0, "total_r": 0.0, "avg_r": 0.0, "trades": []}
+
+    wins = [t for t in trades if t["R"] > 0]
+    wr = round(len(wins) / n * 100.0, 1)
+    avg_ret = round(float(np.mean([t["Απόδοση %"] for t in trades])), 1)
+    tot_r = round(sum(t["R"] for t in trades), 2)
+    avg_r = round(tot_r / n, 2)
+    trades.sort(key=lambda x: x["Απόδοση %"], reverse=True)
+    return {"count": n, "win_rate": wr, "avg_ret_pct": avg_ret, "total_r": tot_r, "avg_r": avg_r, "trades": trades}
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -4489,8 +4708,23 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     elif ocf is not None and ocf > 0:
         runway_months = 999.0
 
+    # v8.2 Smart SPAC / Post-IPO S-1 vs Toxic ATM/424B5 Dilution Filter (fixes false veto on OKLO-style cash-rich IPOs!)
+    dil_forms_list = [d.get("form", "") for d in dil_filings]
+    active_takedown_filings = [f for f in dil_forms_list if f in ("424B5", "424B4", "S-3", "S-3/A", "F-3", "F-3/A")]
+    only_s1_filings = (len(dil_filings) > 0) and (len(active_takedown_filings) == 0)
+    has_cash_fortress = (
+        runway_months == 999.0
+        or (runway_months is not None and runway_months >= 18.0)
+        or (cash >= 100_000_000 and debt <= cash * 0.5)
+    )
+
     dilution_risk = "LOW"
-    if not is_large_cap and (len(dil_filings) >= 2 or (runway_months is not None and runway_months < 6)):
+    if only_s1_filings and has_cash_fortress:
+        dilution_risk = "LOW (POST-IPO/SPAC S-1 — ΑΣΦΑΛΕΣ ΤΑΜΕΙΟ)"
+        score += 4
+        green_flags.append(f"Post-IPO / SPAC S-1 ({len(dil_filings)} καταθέσεις) αλλά με ΙΣΧΥΡΟ ταμείο ({fmt_big_usd(cash)} Cash, Runway ≥ 18μ) — ΟΧΙ τοξικό offering επιβίωσης!")
+        lessons.append("⚖️ **Μάθημα Δικηγόρου (Post-IPO / SPAC `S-1` vs Τοξικό `424B5`):** Οι νέες εταιρείες/SPAC (όπως η OKLO) καταθέτουν υποχρεωτικά `S-1/S-1A` μετά την εισαγωγή τους. Όταν το ταμείο είναι γεμάτο (>18 μήνες runway, σχεδόν μηδενικό χρέος), ΔΕΝ είναι παγίδα dilution!")
+    elif not is_large_cap and ((runway_months is not None and runway_months < 6) or (len(active_takedown_filings) >= 2 and not has_cash_fortress) or (len(dil_filings) >= 2 and not has_cash_fortress)):
         dilution_risk = "HIGH - OFFERING DANGER"
         score -= 24
         red_flags.append(f"Κίνδυνος Offering/Dilution: {len(dil_filings)} καταθέσεις S-3/424B5/S-1 σε 12μ.")
@@ -4499,9 +4733,9 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         wait_reasons.append("Να καθαρίσει το offering")
     elif len(dil_filings) >= 1 or (dil_yoy is not None and dil_yoy > 12):
         dilution_risk = "MEDIUM"
-        score -= 8
-        red_flags.append(f"Μέτριος Κίνδυνος Dilution ({len(dil_filings)} shelf filing(s)" + (f", YoY αύξηση μετοχών: +{dil_yoy:.1f}%)." if dil_yoy else ")."))
-        red_impacts.append("(-8 πόντοι) Μέτριος κίνδυνος Dilution")
+        score -= 6
+        red_flags.append(f"Μέτριος Κίνδυνος Dilution ({len(dil_filings)} filing(s)" + (f", YoY αύξηση μετοχών: +{dil_yoy:.1f}%)." if dil_yoy else ")."))
+        red_impacts.append("(-6 πόντοι) Μέτριος κίνδυνος Dilution")
     else:
         score += 8
         green_flags.append("Καθαρό SEC EDGAR τους τελευταίους 12 μήνες (χωρίς offering hangover).")
@@ -4627,6 +4861,23 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         score += 7
         green_flags.append(f"Ανώμαλος Όγκος (Max 5d RVOL: {mkt['rvol_5d_max']:.2f}x).")
 
+    # v8.2 Secular Megatrend + v8.3 Ecosystem Value-Chain Tailwind!
+    _sec_cat = match_stock_to_category(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""))
+    _is_megatrend = _sec_cat in ("⚛️ Nuclear & Uranium", "🤖 AI & Semiconductors", "🚀 Space & Defense")
+    if _is_megatrend and in_uptrend and (at_breakout_now or mkt["rvol_5d_max"] >= 1.8) and dilution_risk != "HIGH - OFFERING DANGER":
+        score += 10
+        _theme_note = (
+            "Πυρηνική Ενέργεια + Εκρηκτική Ζήτηση AI Data Centers (SMR/Uranium)" if "Nuclear" in _sec_cat
+            else ("Υποδομές AI & Ημιαγωγοί" if "AI" in _sec_cat else "Διάστημα & Εθνική Άμυνα")
+        )
+        green_flags.append(f"🔥 MEGATREND SYNERGY ({_sec_cat}): {_theme_note} + επιβεβαιωμένο Breakout με όγκο!")
+
+    _eco_chain = evaluate_ecosystem_chain_tailwind(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""), as_of_date=mkt.get("as_of_date"))
+    if _eco_chain.get("has_tailwind") and dilution_risk != "HIGH - OFFERING DANGER":
+        score += 5
+        _drv_names = ", ".join([d["ticker"] for d in _eco_chain["drivers"] if d.get("bullish")])
+        green_flags.append(f"🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ (ECOSYSTEM TAILWIND): Οι κινητήριοι πελάτες/κλάδοι ({_drv_names}) είναι σε ανοδική τάση και τραβάνε τη ζήτηση της {mkt['ticker']}!")
+
     score = int(max(0, min(100, score)))
     buy_blocked_by = None
 
@@ -4702,6 +4953,7 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         "default_wait_reason": " • ".join(dict.fromkeys(wait_reasons[:3])),
         "fin_mc": fin_mc,
         "px_ghost": px_ghost,
+        "eco_chain": _eco_chain,
     }
     out["exec_profiles"] = profile_executives(mkt, sec, out)
     return out
@@ -4876,7 +5128,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.3 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4901,7 +5153,7 @@ SEC FILING EXCERPT ({filing_doc}):
 {excerpt[:9500]}
 
 DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thorough, concrete, and street-smart):
-1. **🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ»:** What they actually sell, business model, who pays them, real competitors, and pricing power.
+1. **🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ» & ΚΛΑΔΙΚΗ ΣΥΝΔΕΣΗ (MEGATREND):** What they actually sell, business model, who pays them, real competitors, pricing power, AND explicitly connect their sector to macro megatrends (e.g. Nuclear/SMR powering AI Data Centers, Space/Satellites for Defense/Telcos, etc.)!
 2. **🧪 ΚΑΙΝΟΤΟΜΑ ΠΡΟΪΟΝΤΑ ΣΤΟ ΕΠΑΚΡΟ (ΑΚΡΙΒΗΣ ΤΕΧΝΙΚΗ ΡΟΗ) & «ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ» (2–3 ΝΑΥΑΡΧΙΔΕΣ):** Pick **2 to 3 flagship / innovative products** of {ticker} (e.g., for PLTR: AIP, Foundry, Gotham; for ASTS: BlueBird satellites; for RKLB: Electron, Neutron; for HOOD: Gold, Legend — adapt to {ticker}!). For EACH product explicitly break down:
    - **⚙️ Πώς Δουλεύει Βήμα-Βήμα (Μηχανισμός στο Έπακρο):** Explain the exact technical chain from start to finish (e.g. «ο δορυφόρος/αισθητήρας παίρνει το σήμα -> περνάει από το Χ σύστημα -> το AI/λογισμικό κάνει Υ -> καταλήγει στον πελάτη ως Ζ»). Be super detailed and crystal clear!
    - **🏢 Ποιος το Έχει Αγοράσει (ΥΠΟΧΡΕΩΤΙΚΑ ΟΝΟΜΑΣΤΙΚΑ + TICKERS):** List **at least 3 to 5 SPECIFIC, NAMED real buyers** for this product (exact countries/ministries/agencies like `US Army`, `UK NHS`, `NATO`, `NASA`, AND exact public corporate clients with their **Stock Ticker in parentheses** e.g. `BP (BP)`, `Airbus (AIR.PA)`, `United Airlines (UAL)`, `AT&T (T)`, `Verizon (VZ)`, `Wendy's (WEN)`, `Ferrari (RACE)`). NEVER write vague phrases like «μεγάλες εταιρείες» or «διάφορα κράτη» without naming specific real customers & tickers!
@@ -4909,6 +5161,7 @@ DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thor
      * **Πωλήσεις / Ζήτηση:** Score `/10` + animal/monkey badge (e.g., 🚀 Γορίλας Πωλήσεων vs 🐒 Μαϊμού).
      * **Λειτουργικότητα:** Score `/10` — does it truly work in production or is it hype?
      * **Αν Αντιγράφεται (Moat):** Score `/10` — how easily can rivals copy it and who is trying?
+   - **🔗 Αλυσίδα Εξαρτήσεων Προϊόντος (Ποιον χρειάζεται & Ποιον απογειώνει — ΜΕ TICKERS):** Explicitly map the hidden supply-chain & second-order dependencies of THIS specific product (e.g., «αν εκτοξευθούν οι πύραυλοι, χρειάζονται καύσιμα/αέρια `APD`, `LIN`· αν εκτοξευθεί το AIP της `PLTR`, χρειάζεται data centers & πυρηνικό ρεύμα `OKLO`, `VST`, `VRT`»). Name 2–3 exact public Tickers in this product's chain!
 3. **🧱 ΟΙ ΜΕΓΑΛΥΤΕΡΕΣ ΔΥΣΚΟΛΙΕΣ, ΠΩΣ ΛΥΘΗΚΑΝ & ΠΟΙΟΣ ΤΙΣ ΕΛΥΣΕ:**
    - **Τρέχουσες Μεγαλύτερες Δυσκολίες:** Top 3 real operational, financial, regulatory, or competitive bottlenecks facing {ticker} right now.
    - **Πώς Έλυσε Προηγούμενες Κρίσεις & ΠΟΙΟΣ τις Έλυσε:** Concrete past difficulties the company overcame, **HOW exactly** they solved them, and **WHICH specific executive/person (Name & Role)** spearheaded the solution!
@@ -5128,6 +5381,49 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
     </div>
     """, unsafe_allow_html=True)
 
+    # 2B. TOP-LEVEL WHITE-LINE BREAKOUT ENTRY SIGNAL (p50 -> SAFE STOP BELOW WHITE LINE -> GREEN BULL TARGET p90!)
+    _px_g_top = ev.get("px_ghost") or {}
+    if _px_g_top.get("ok"):
+        _wl_30 = round(float(_px_g_top["p50"][min(21, len(_px_g_top["p50"]) - 1)]), 2)
+        _wl_sl = round(max(0.05, _wl_30 * 0.94), 2)
+        _wl_bull_6m = round(float(_px_g_top["m6_bull"]), 2)
+        _wl_bull_1y = round(float(_px_g_top["y1_bull"]), 2)
+        if as_of_date:
+            _act_top = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370)
+            _wl_bo_top = detect_mc_whiteline_breakout(_px_g_top, _act_top)
+            if _wl_bo_top.get("found"):
+                _bo_sl = round(max(0.05, float(_wl_bo_top["p50"]) * 0.94), 2)
+                st.markdown(
+                    f"<div class='verdict-buynow' style='padding:11px 15px; font-size:0.86rem;'>"
+                    f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT BUY (ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ!):</b> "
+                    f"Στις <b>{_wl_bo_top['date_str']}</b> η κίτρινη γραμμή έσπασε τη λευκή (<code>p50 ${_wl_bo_top['p50']:.2f}</code>) στα <code>${_wl_bo_top['price']:.2f}</code> | "
+                    f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_bo_sl:.2f}</code> | "
+                    f"🟢 <b>Πράσινος Στόχος Bull (6Μ/1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code> | "
+                    f"📈 <b>Πραγματική Απόδοση:</b> <code>{_wl_bo_top['gain_since_bo_pct']:+.1f}%</code> (τώρα <code>${_wl_bo_top['end_price']:.2f}</code>)</div>",
+                    unsafe_allow_html=True
+                )
+            else:
+                st.markdown(
+                    f"<div class='r-result-box' style='margin-top:0;'>"
+                    f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT PLAN:</b> "
+                    f"Entry μόλις περάσει πάνω από τη λευκή γραμμή (<code>~${_wl_30:.2f}</code>) | "
+                    f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_wl_sl:.2f}</code> | "
+                    f"🟢 <b>Πράσινος Στόχος Bull (6Μ / 1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code></div>",
+                    unsafe_allow_html=True
+                )
+        else:
+            _above_wl_now = mkt["price"] >= _wl_30
+            _wl_cls = "verdict-buynow" if (_above_wl_now and ev["score"] >= 62) else "r-result-box"
+            _wl_stat = "✅ ΠΑΝΩ ΑΠΟ ΤΗ ΛΕΥΚΗ ΓΡΑΜΜΗ ΤΩΡΑ!" if _above_wl_now else f"⏳ ΠΕΡΙΜΕΝΟΥΜΕ ΣΠΑΣΙΜΟ ΠΑΝΩ ΑΠΟ ${_wl_30:.2f}"
+            st.markdown(
+                f"<div class='{_wl_cls}' style='padding:11px 15px; font-size:0.86rem; margin-top:0;'>"
+                f"🚀 <b>2ο ΒΑΣΙΚΟ ENTRY — WHITE-LINE BREAKOUT ({_wl_stat}):</b> "
+                f"Λευκή Γραμμή (p50): <code>${_wl_30:.2f}</code> | "
+                f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_wl_sl:.2f}</code> | "
+                f"🟢 <b>Πράσινος Στόχος Bull (6Μ / 1Χ):</b> <code>${_wl_bull_6m:.2f}</code> / <code>${_wl_bull_1y:.2f}</code></div>",
+                unsafe_allow_html=True
+            )
+
     if ev["action_grade"].startswith("🔴") and mkt["price"] >= 7.0:
         sp = build_short_plan(mkt, ev)
         st.markdown(f"""
@@ -5211,6 +5507,25 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
             """, unsafe_allow_html=True)
     if cust_info.get("concentration_warn"):
         st.markdown(f"<div class='filing-scan-warn'>⚠️ <b>ΠΡΟΣΟΧΗ — ΣΥΓΚΕΝΤΡΩΣΗ ΠΕΛΑΤΩΝ (από SEC):</b> «{cust_info['concentration_warn']}»</div>", unsafe_allow_html=True)
+
+    # 4B2. ECOSYSTEM VALUE CHAIN (UPSTREAM SUPPLIERS • HIDDEN DEMAND DRIVERS • DOWNSTREAM)
+    eco = ev.get("eco_chain") or evaluate_ecosystem_chain_tailwind(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""), as_of_date=as_of_date)
+    st.markdown("<div class='sec-hdr'>🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ &amp; ΟΙΚΟΣΥΣΤΗΜΑ (ΤΙ ΧΡΕΙΑΖΕΤΑΙ • ΠΟΙΟΣ ΤΗΝ ΤΡΑΒΑΕΙ • ΠΟΙΟΝ ΤΡΟΦΟΔΟΤΕΙ)</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='intel-box' style='border-left-color:#FACC15;'><b>🧠 Λογική Αλυσίδας ({eco['category']}):</b> {eco['thesis']}</div>", unsafe_allow_html=True)
+    ec1, ec2, ec3 = st.columns(3)
+    with ec1:
+        up_lines = "<br>".join([f"• <code>{t}</code> — {r}" for t, r in (eco.get("upstream") or [])]) or "• —"
+        st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#38BDF8;'>⬆️ UPSTREAM (Τι χρειάζεται για να δουλέψει)</div><div style='font-size:0.81rem; margin-top:5px;'>{up_lines}</div></div>", unsafe_allow_html=True)
+    with ec2:
+        drv_lines = []
+        for d in (eco.get("drivers") or []):
+            st_i = "🟢" if d.get("bullish") else ("🔴" if d.get("bullish") is False else "⚪")
+            r1m = f" ({d['ret_1m']:+.1f}% 1M)" if d.get("ret_1m") is not None else ""
+            drv_lines.append(f"• {st_i} <code>{d['ticker']}</code>{r1m} — {d['role']}")
+        st.markdown(f"<div class='cust-card-gov'><div class='mono' style='font-weight:700; color:#00FF9C;'>🔥 ΚΡΥΦΗ ΖΗΤΗΣΗ (Ποιος την τραβάει μπροστά)</div><div style='font-size:0.81rem; margin-top:5px;'>{'<br>'.join(drv_lines) or '• —'}</div></div>", unsafe_allow_html=True)
+    with ec3:
+        dn_lines = "<br>".join([f"• <code>{t}</code> — {r}" for t, r in (eco.get("downstream") or [])]) or "• —"
+        st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#F59E0B;'>⬇️ DOWNSTREAM (Ποιον τροφοδοτεί)</div><div style='font-size:0.81rem; margin-top:5px;'>{dn_lines}</div></div>", unsafe_allow_html=True)
 
     # 4C. COMPETITORS RADAR (TOP 3 PEERS WITH EXACT SAME SCORE ENGINE + COMPANY ARCHETYPE ICON!)
     st.markdown("<div class='sec-hdr'>⚔️ ΑΝΤΑΓΩΝΙΣΤΕΣ (PEER SCORE ΟΠΩΣ ΤΟ ΔΙΚΟ ΜΑΣ & ΧΑΡΑΚΤΗΡΙΣΜΟΣ ΕΤΑΙΡΕΙΩΝ)</div>", unsafe_allow_html=True)
@@ -5475,7 +5790,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.0")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.3")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5550,7 +5865,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.0</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.3</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -6240,6 +6555,32 @@ with tab_tm:
             if m5_r and m5_r["trades"]:
                 st.markdown("**📋 Αναλυτικά Trades M5 Gappers:**")
                 st.dataframe(pd.DataFrame(m5_r["trades"]), use_container_width=True, hide_index=True, key="m5_trades_df")
+
+        st.divider()
+        st.markdown("**🚀 BACKTEST 100 ΜΕΤΟΧΩΝ: BUY + ΣΠΑΣΙΜΟ ΛΕΥΚΗΣ ΓΡΑΜΜΗΣ MONTE CARLO (p50 → Πράσινο Bull p90):**")
+        wlb1, wlb2 = st.columns([1.2, 1.8])
+        with wlb1:
+            wl_bt_date = st.date_input("Ημερομηνία Εκκίνησης 100 Μετοχών:", value=date(2024, 6, 1), min_value=date(2022, 1, 1), max_value=date.today() - timedelta(days=90), key="wl_100_dt")
+        with wlb2:
+            st.write("")
+            st.write("")
+            if st.button("🚀 ΤΡΕΞΕ BACKTEST 100 ΜΕΤΟΧΩΝ (WHITE-LINE BREAKOUT)", type="primary", use_container_width=True, key="run_wl_100_btn"):
+                with st.spinner("⏳ Σάρωση 100 μετοχών (Zero Look-Ahead) για BUY + Σπάσιμο Λευκής Γραμμής Monte Carlo (p50)..."):
+                    st.session_state["wl_100_res"] = run_whiteline_100_backtest(wl_bt_date.strftime("%Y-%m-%d"), 100)
+
+        wl100 = st.session_state.get("wl_100_res")
+        if wl100:
+            st.markdown(f"""
+            <div class="period-r-box">
+                <b>🏆 ΑΠΟΤΕΛΕΣΜΑ 100 ΜΕΤΟΧΩΝ (WHITE-LINE BREAKOUT):</b>
+                Σήματα: <code>{wl100['count']}</code> &nbsp;|&nbsp;
+                Win Rate: <code>{wl100['win_rate']:.1f}%</code> &nbsp;|&nbsp;
+                Μέση Απόδοση: <code>{wl100['avg_ret_pct']:+.1f}%</code> &nbsp;|&nbsp;
+                Συνολικά R: <b><code>{wl100['total_r']:+.2f}R</code></b> (Μέσο: <code>{wl100['avg_r']:+.2f}R</code>)
+            </div>
+            """, unsafe_allow_html=True)
+            if wl100["trades"]:
+                st.dataframe(pd.DataFrame(wl100["trades"]), use_container_width=True, hide_index=True, key="wl_100_df")
 
     with st.expander("🎯 ΑΝΑΖΗΤΗΣΗ GAPPERS ΓΙΑ BACKTEST ($10+, VOL ≥ 1M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ ΣΕ ΠΑΛΙΑ ΗΜΕΡΟΜΗΝΙΑ)", expanded=True):
         gb1, gb2, gb3, gb4 = st.columns([1.3, 1.1, 1.1, 1.4])
