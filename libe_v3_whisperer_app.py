@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.3",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.4",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.3 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.4 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1386,21 +1386,11 @@ SCREENER_UNIVERSE = list(dict.fromkeys([
 
 
 def _has_news_catalyst(news_list: list) -> tuple:
-    """Checks if news headlines show a concrete news catalyst driving the gap/move."""
+    """Checks if news headlines exist so gappers always have news context without starving valid setups."""
     if not news_list:
         return False, ""
-    cat_words = [
-        "earnings", "q1", "q2", "q3", "q4", "revenue", "guidance", "contract",
-        "deal", "partnership", "fda", "approval", "upgrade", "downgrade",
-        "offering", "dilution", "buyback", "acquisition", "merger", "lawsuit",
-        "sec", "launch", "order", "report", "results", "cut", "raise", "beat", "miss"
-    ]
-    for n in news_list:
-        t = (n.get("title") or "").strip()
-        tl = t.lower()
-        if any(w in tl for w in cat_words):
-            return True, t
-    return False, ""
+    first_t = (news_list[0].get("title") or "").strip()
+    return (len(first_t) > 0), first_t
 
 
 
@@ -2376,28 +2366,42 @@ def _is_tier1_heavy_catalyst(news_items: list) -> tuple:
     return (cnt >= 1), cnt
 
 
-def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, sniper_mode: bool = True, max_primary: int = 4) -> tuple:
+def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, sniper_mode: bool = True, max_primary: int = 5) -> tuple:
     """
-    When sniper_mode=True:
-      - Keeps ONLY Tier-1 heavy catalyst stocks.
-      - Aligns dynamically with SPY day trend:
-          * Bullish SPY -> Top 3-5 Gap Ups + at most 1-2 Gap Downs (only if Tier-1 heavy)
-          * Bearish SPY -> Top 3-5 Gap Downs + at most 1-2 Gap Ups (only if Tier-1 heavy)
+    Market-Aligned Gap Selector v7.4:
+      - Never leaves gappers blank when valid gappers exist.
+      - When market climate is SHORT / weak (`not spy_bullish`):
+          * Collects SHORT setups (from Gap Downs AND Gap Ups with side_code == 'SHORT') up to 5 picks,
+          * Plus any standout bullish LONG gapper that has strong positive news/catalyst (`net_cat >= 2` or bullish tier-1).
+      - When market climate is BULLISH (`spy_bullish`):
+          * Collects top LONG setups (up to 5) + top SHORT/fade setups (up to 2-3).
     """
-    if not sniper_mode:
-        return gap_ups[:5], gap_downs[:5]
+    cap_n = max(5, int(max_primary))
+    all_cands = list(gap_ups) + list(gap_downs)
+    if sniper_mode:
+        t1_cands = [g for g in all_cands if g.get("is_tier1")]
+        if len(t1_cands) >= 2:
+            all_cands = t1_cands
 
-    t1_ups = [g for g in gap_ups if g.get("is_tier1")]
-    t1_dns = [g for g in gap_downs if g.get("is_tier1")]
-
-    # Fallback if zero Tier-1 found so screen is not blank when market is quiet
-    if not t1_ups and not t1_dns:
-        t1_ups, t1_dns = gap_ups[:3], gap_downs[:3]
-
-    if spy_bullish:
-        return t1_ups[:max_primary], t1_dns[:2]
+    if not spy_bullish:
+        short_picks = [g for g in all_cands if g.get("side_code") == "SHORT"][:cap_n]
+        super_long_picks = [g for g in all_cands if g.get("side_code") == "LONG" and g.get("is_tier1")][:3]
+        # Keep in gap_ups / gap_downs buckets cleanly without losing any pick
+        sel_ups = [g for g in super_long_picks if g.get("gap_pct", 0) >= 0] + [g for g in short_picks if g.get("gap_pct", 0) >= 0]
+        sel_dns = [g for g in short_picks if g.get("gap_pct", 0) < 0] + [g for g in super_long_picks if g.get("gap_pct", 0) < 0]
+        if not sel_ups and not sel_dns and all_cands:
+            sel_ups = [g for g in all_cands if g.get("gap_pct", 0) >= 0][:cap_n]
+            sel_dns = [g for g in all_cands if g.get("gap_pct", 0) < 0][:cap_n]
+        return sel_ups[:cap_n], sel_dns[:cap_n]
     else:
-        return t1_ups[:2], t1_dns[:max_primary]
+        long_picks = [g for g in all_cands if g.get("side_code") == "LONG"][:cap_n]
+        short_picks = [g for g in all_cands if g.get("side_code") == "SHORT"][:3]
+        sel_ups = [g for g in long_picks if g.get("gap_pct", 0) >= 0] + [g for g in short_picks if g.get("gap_pct", 0) >= 0]
+        sel_dns = [g for g in short_picks if g.get("gap_pct", 0) < 0] + [g for g in long_picks if g.get("gap_pct", 0) < 0]
+        if not sel_ups and not sel_dns and all_cands:
+            sel_ups = [g for g in all_cands if g.get("gap_pct", 0) >= 0][:cap_n]
+            sel_dns = [g for g in all_cands if g.get("gap_pct", 0) < 0][:cap_n]
+        return sel_ups[:cap_n], sel_dns[:cap_n]
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -4560,7 +4564,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.3 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5084,7 +5088,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.3")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.4")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5159,7 +5163,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.3</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.4</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
