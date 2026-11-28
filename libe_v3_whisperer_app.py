@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.7",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.8",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.7 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.8 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1309,6 +1309,490 @@ def evaluate_ecosystem_chain_tailwind(ticker: str, sector: str, industry: str, a
         "bull_drivers": bull_drivers,
         "has_tailwind": has_tailwind,
     }
+
+
+# ==============================================================================
+# v8.8 PRODUCT ENCYCLOPEDIA, CLICKABLE VALUE-CHAIN SCORER & INSTITUTIONAL FUNDS RADAR
+# ==============================================================================
+PRODUCT_LINKS_BY_TICKER = {
+    "PLTR": "Τροφοδοτείται από AI Data Centers (OKLO, VST, VRT) & τρέχει AIP/Foundry σε κράτη & επιχειρήσεις",
+    "OKLO": "Παράγει 24/7 πυρηνικό ρεύμα (Aurora SMR) που χρειάζονται τα AI Data Centers (MSFT, AMZN, PLTR AIP)",
+    "RKLB": "Εκτοξεύει δορυφόρους (Electron & Neutron) — χρειάζεται καύσιμα/αέρια (APD, LIN) & κράματα (HWM)",
+    "ASTS": "Δορυφορική κινητή 5G (BlueBird) — βασίζεται σε εκτοξεύσεις πυραύλων (RKLB/SpaceX) & telcos (T, VZ)",
+    "RGTI": "Υπεραγώγιμοι κβαντικοί επεξεργαστές (Ankaa / Novera) — χρειάζονται κρυογονικά & cloud (MSFT, AMZN)",
+    "IONQ": "Κβαντικοί υπολογιστές παγιδευμένων ιόντων (Forte / Tempo) — τροφοδοτούν AI & άμυνα μέσω cloud",
+    "NVDA": "GPUs (Blackwell / Hopper) & CUDA — χρειάζονται foundry (TSM), λιθογραφία (ASML) & ρεύμα (OKLO, VRT)",
+    "TSM":  "Κατασκευάζει τα chips της NVDA, AMD, AAPL — εξαρτάται από μηχανές EUV της ASML",
+    "ASML": "Μονοπώλιο μηχανών EUV λιθογραφίας — χωρίς ASML δεν φτιάχνεται κανένα AI chip (TSM, NVDA)",
+    "VRT":  "Υγρή ψύξη & συστήματα ισχύος για AI Data Centers — απαραίτητο για κάθε rack της NVDA",
+    "VST":  "Πυρηνική & συμβατική ενέργεια για Hyperscalers (MSFT, AMZN, META)",
+    "APD":  "Υγρό υδρογόνο/οξυγόνο & βιομηχανικά αέρια — καύσιμο για πυραύλους (RKLB, SpaceX) & fabs (TSM)",
+    "LIN":  "Προωθητικά & ειδικά αέρια υπερ-καθαρότητας για διαστημική (RKLB) και ημιαγωγούς",
+    "HWM":  "Αεροδιαστημικά κράματα τιτανίου/νικελίου για κινητήρες πυραύλων & μαχητικών (RKLB, LMT)",
+    "MSFT": "Azure Cloud & Copilot AI — τεράστιο CapEx που τραβάει NVDA, OKLO, VRT, PLTR",
+    "AMZN": "AWS Cloud — αγοράζει GPUs (NVDA) & συμφωνίες πυρηνικής ενέργειας SMR",
+    "META": "AI Data Centers για Llama & διαφήμιση — μαζικές παραγγελίες NVDA & ενέργειας",
+    "LMT":  "Αμυντικά συστήματα (F-35, πύραυλοι) — συνεργάζεται με PLTR (AI) & HWM (κράματα)",
+    "CRWD": "Πλατφόρμα κυβερνοασφάλειας Falcon — προστατεύει cloud & AI workloads",
+    "TSLA": "FSD Αυτόνομη Οδήγηση, Optimus Robotics & Megapack — τεράστια AI clusters (NVDA)",
+    "LEU":  "Μοναδικός πιστοποιημένος παραγωγός εμπλουτισμένου ουρανίου HALEU στις ΗΠΑ — καύσιμο για OKLO/SMR",
+    "CCJ":  "Κορυφαίος παραγωγός ουρανίου — τροφοδοτεί πυρηνικούς αντιδραστήρες (VST, CEG, OKLO)",
+    "BWXT": "Κατασκευή πυρηνικών αντιδραστήρων & εξαρτημάτων για ναυτικό ΗΠΑ και SMRs",
+    "SMR":  "Μικροί αρθρωτοί αντιδραστήρες NuScale για βιομηχανία & Data Centers",
+}
+
+PRODUCT_ENCYCLOPEDIA_DB = {
+    "PLTR": [
+        {
+            "id": "PLTR_AIP",
+            "name": "Palantir AIP (Artificial Intelligence Platform)",
+            "tagline": "Λειτουργικό Σύστημα AI για Στρατούς, Κράτη & Μεγάλες Επιχειρήσεις",
+            "what_it_is": "Το AIP συνδέει μεγάλα γλωσσικά μοντέλα (LLMs) απευθείας πάνω στα ιδιωτικά δεδομένα, τα εργοστάσια, τις αποθήκες ή τα στρατιωτικά δίκτυα ενός οργανισμού, χωρίς να διαρρέουν δεδομένα έξω.",
+            "how_it_works": "Παίρνει ακατέργαστα δεδομένα από ERP, αισθητήρες, δορυφόρους και βάσεις δεδομένων → τα οργανώνει στην «Οντολογία» (Ontology = ψηφιακό δίδυμο της εταιρείας) → βάζει AI Agents να προτείνουν ή να εκτελούν αποφάσεις σε πραγματικό χρόνο με αυστηρούς κανόνες ασφαλείας (guardrails).",
+            "why_it_exists": "Οι περισσότερες εταιρείες έχουν ChatGPT αλλά δεν μπορούν να το συνδέσουν με ασφάλεια στις πραγματικές τους λειτουργίες. Το AIP λύνει το «τελευταίο μίλι» από το AI-παιχνίδι στο AI που βγάζει χρήματα ή κατευθύνει επιχειρήσεις.",
+            "buyers_and_deals": [
+                "🇬🇧 **UK NHS (Βρετανικό Σύστημα Υγείας):** Συμβόλαιο ~**£330 εκατ. (7 έτη)** για το Federated Data Platform (FDP) — το αγόρασαν για να ενώσουν τα διαλυμένα δεδομένα νοσοκομείων, να μειώσουν τις λίστες αναμονής χειρουργείων και να προβλέπουν κλίνες/υλικά. Υπήρξαν έντονες πολιτικές/μιντιακές αντιδράσεις για το αν μια αμερικανική εταιρεία «κατασκοπείας» πρέπει να ακουμπάει ιατρικά δεδομένα πολιτών.",
+                "🪖 **US Army (TITAN & Maven):** Συμβόλαια **$178M+ (TITAN)** και **$480M (Maven Smart System)** — το AI ενώνει δορυφορικές εικόνες & drones για άμεση στόχευση στο πεδίο μάχης.",
+                "🏢 **Εμπορικοί πελάτες:** United Airlines (`UAL`), BP (`BP`), Wendy's (`WEN`), Airbus (`AIR.PA`), Tampa General Hospital — εκατοντάδες AIP Bootcamps σε 5 ημέρες.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator (Καλό, Κακό & Κουτσομπολιά):** Το AIP είναι το πραγματικό «καύσιμο» που εκτόξευσε την PLTR. Το **καλό**: μόλις μπει η Οντολογία μέσα σε έναν οργανισμό, δεν βγαίνει ποτέ (τρομερό switching cost). Το **ύποπτο/κουτσομπολιό**: η αποτίμηση συχνά τρέχει πολύ μπροστά από τα έσοδα και τα στελέχη (Karp, Thiel) πουλάνε πακέτα μετοχών στα ράλι· επίσης σε Ευρώπη/Ηνωμένο Βασίλειο υπάρχουν πολιτικές πιέσεις για θέματα ιδιωτικότητας (NHS).",
+            "dependencies": [
+                {"label": "⚛️ Aurora SMR (Ρεύμα AI)", "ticker": "OKLO", "prod_id": "OKLO_AURORA"},
+                {"label": "💻 Blackwell GPUs", "ticker": "NVDA", "prod_id": "NVDA_BLACKWELL"},
+                {"label": "☁️ Azure Cloud", "ticker": "MSFT", "prod_id": None},
+                {"label": "🚀 Electron / Δορυφόροι", "ticker": "RKLB", "prod_id": "RKLB_ELECTRON"},
+            ],
+        },
+        {
+            "id": "PLTR_FOUNDRY",
+            "name": "Palantir Foundry",
+            "tagline": "Ψηφιακό Δίδυμο (Ontology) & Ενοποίηση Δεδομένων για Επιχειρήσεις",
+            "what_it_is": "Πλατφόρμα διαχείρισης δεδομένων που μετατρέπει χαοτικά Excel, SAP και αισθητήρες εργοστασίων σε ένα ενιαίο κέντρο ελέγχου.",
+            "how_it_works": "Δημιουργεί pipelines δεδομένων → χτίζει μοντέλα προσομοίωσης (τι θα γίνει αν καθυστερήσει ένα πλοίο ή χαλάσει μια μηχανή) → δίνει έτοιμες εφαρμογές στους υπαλλήλους.",
+            "why_it_exists": "Για να γλιτώνουν δισεκατομμύρια οι μεγάλες βιομηχανίες, αεροπορικές και νοσοκομεία από καθυστερήσεις και λάθη εφοδιαστικής αλυσίδας.",
+            "buyers_and_deals": [
+                "✈️ **Airbus (Skywise):** Ενώνει δεδομένα χιλιάδων αεροσκαφών για πρόβλεψη βλαβών πριν συμβούν.",
+                "🏥 **UK NHS & US CDC:** Χρήση για κατανομή εμβολίων, κλινών και εφοδιασμού νοσοκομείων.",
+                "⛽ **BP (`BP`) & Ferrari (`RACE`):** Βελτιστοποίηση εξόρυξης πετρελαίου και τηλεμετρίας Formula 1.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Παλιότερα το Foundry κατηγορούνταν ότι θέλει στρατό από συμβούλους για να στηθεί. Με το AIP Bootcamps ο χρόνος εγκατάστασης έπεσε από μήνες σε λίγες μέρες — αυτό άλλαξε τα περιθώρια κέρδους.",
+            "dependencies": [
+                {"label": "🤖 Palantir AIP", "ticker": "PLTR", "prod_id": "PLTR_AIP"},
+                {"label": "☁️ AWS Cloud", "ticker": "AMZN", "prod_id": None},
+            ],
+        },
+        {
+            "id": "PLTR_GOTHAM",
+            "name": "Palantir Gotham",
+            "tagline": "Λογισμικό Πληροφοριών, Αντιτρομοκρατίας & Στρατιωτικών Επιχειρήσεων",
+            "what_it_is": "Το αρχικό μυστικό όπλο της Palantir που σχεδιάστηκε για CIA, Πεντάγωνο και συμμαχικούς στρατούς.",
+            "how_it_works": "Συνδέει δορυφορικές εικόνες, τηλεφωνικά σήματα, κινήσεις πλοίων/στρατευμάτων και αναφορές πεδίου σε έναν διαδραστικό χάρτη επιχειρήσεων.",
+            "why_it_exists": "Για να εντοπίζει κρυφά δίκτυα και στόχους σε δευτερόλεπτα αντί για εβδομάδες.",
+            "buyers_and_deals": [
+                "🪖 **US DoD / CIA / NATO / Ουκρανία:** Πολυετή κρατικά συμβόλαια εκατοντάδων εκατομμυρίων δολαρίων.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Σχεδόν απόλυτο κρατικό μονοπώλιο στη Δύση. Το ρίσκο είναι μόνο αν υπάρξουν περικοπές αμυντικού προϋπολογισμού ΗΠΑ.",
+            "dependencies": [
+                {"label": "🛡️ Άμυνα LMT", "ticker": "LMT", "prod_id": None},
+                {"label": "🚀 Δορυφόροι RKLB", "ticker": "RKLB", "prod_id": "RKLB_ELECTRON"},
+            ],
+        },
+    ],
+    "OKLO": [
+        {
+            "id": "OKLO_AURORA",
+            "name": "Oklo Aurora Powerhouse (SMR Fast Reactor)",
+            "tagline": "Μικρός Πυρηνικός Αντιδραστήρας Ταχέων Νετρονίων (15–50 MW) για AI Data Centers",
+            "what_it_is": "Ένας συμπαγής πυρηνικός αντιδραστήρας νέας γενιάς (υγρού νατρίου) που χωράει σε ένα κτίριο και δίνει καθαρό ρεύμα 24/7 για 10–20 χρόνια χωρίς ανεφοδιασμό.",
+            "how_it_works": "Χρησιμοποιεί εμπλουτισμένο καύσιμο HALEU (ή ανακυκλωμένα πυρηνικά απόβλητα) → παράγει θερμότητα με παθητική ασφάλεια (σβήνει μόνος του αν υπερθερμανθεί, χωρίς νερό υψηλής πίεσης) → τροφοδοτεί απευθείας AI Data Centers εκτός του κορεσμένου δικτύου.",
+            "why_it_exists": "Τα AI Data Centers (MSFT, AMZN, META, OpenAI) διψάνε για γιγαβάτ ρεύματος που τα ηλιακά/αιολικά δεν μπορούν να δώσουν 24/7.",
+            "buyers_and_deals": [
+                "🏢 **Equinix (`EQIX`):** Συμφωνία για έως **500 MW** πυρηνικής ισχύος (προπληρωμή $25M) για Data Centers.",
+                "🏢 **Switch Data Centers:** Master Power Agreement-μαμούθ για έως **12 GW** έως το 2044.",
+                "⛽ **Diamondback Energy (`FANG`):** 50 MW για ηλεκτροδότηση εξόρυξης στο Permian Basin.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator (Προσοχή!):** Η OKLO έχει πίσω της τον Sam Altman (OpenAI), γι' αυτό «πετάει» στο ταμπλό. Το **κακό/ύποπτο**: ΔΕΝ έχει ακόμα έσοδα και η αμερικανική NRC είχε απορρίψει την πρώτη της αίτηση το 2022 — η νέα έγκριση αργεί (στόχος 2027–2028) και εξαρτάται απόλυτα από το αν η `LEU` θα έχει αρκετό καύσιμο HALEU!",
+            "dependencies": [
+                {"label": "☢️ Καύσιμο HALEU (LEU)", "ticker": "LEU", "prod_id": None},
+                {"label": "☢️ Ουράνιο (CCJ)", "ticker": "CCJ", "prod_id": None},
+                {"label": "🤖 Palantir AIP", "ticker": "PLTR", "prod_id": "PLTR_AIP"},
+                {"label": "💻 AI GPUs (NVDA)", "ticker": "NVDA", "prod_id": "NVDA_BLACKWELL"},
+            ],
+        },
+        {
+            "id": "OKLO_RECYCLING",
+            "name": "Oklo Nuclear Fuel Recycling",
+            "tagline": "Ανακύκλωση Πυρηνικών Αποβλήτων σε Καύσιμο",
+            "what_it_is": "Τεχνολογία επανεπεξεργασίας χρησιμοποιημένου πυρηνικού καυσίμου από παλιούς αντιδραστήρες για να ταΐσει τους Aurora.",
+            "how_it_works": "Διαχωρίζει το εναπομείναν ενεργό υλικό (πάνω από 90% της ενέργειας μένει αχρησιμοποίητο στους παλιούς αντιδραστήρες) και το ξανακάνει ράβδους καυσίμου.",
+            "why_it_exists": "Λύνει το #1 πρόβλημα της OKLO: την έλλειψη φρέσκου καυσίμου HALEU (που παλιά ερχόταν από τη Ρωσία).",
+            "buyers_and_deals": [
+                "🏛️ **US Department of Energy (DOE) & Idaho National Lab:** Ερευνητικές συνεργασίες & πρόσβαση σε υλικό δοκιμών.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Αν πετύχει εμπορικά, μηδενίζει το κόστος καυσίμου. Προς το παρόν όμως είναι ακόμα σε πιλοτικό/ρυθμιστικό στάδιο.",
+            "dependencies": [
+                {"label": "⚛️ Aurora SMR", "ticker": "OKLO", "prod_id": "OKLO_AURORA"},
+                {"label": "☢️ LEU (HALEU)", "ticker": "LEU", "prod_id": None},
+            ],
+        },
+    ],
+    "RKLB": [
+        {
+            "id": "RKLB_ELECTRON",
+            "name": "Rocket Lab Electron",
+            "tagline": "Ο #2 Πιο Συχνά Εκτοξευόμενος Πύραυλος στις ΗΠΑ (μετά τη SpaceX)",
+            "what_it_is": "Ελαφρύς πύραυλος από ανθρακονήματα (18μ) που βάζει μικρούς δορυφόρους σε ακριβή τροχιά.",
+            "how_it_works": "9 κινητήρες Rutherford (3D-printed με ηλεκτρικές αντλίες) καίνε υγρό οξυγόνο & κηροζίνη → τοποθετούν δορυφόρους έως 300kg σε ειδικές τροχιές μέσα σε λίγες ώρες.",
+            "why_it_exists": "Για εταιρείες & στρατούς που δεν θέλουν να περιμένουν στην ουρά του Falcon 9 της SpaceX.",
+            "buyers_and_deals": [
+                "🏛️ **NASA & US Space Force / NRO:** Δεκάδες εκτοξεύσεις (~$7.5M–$8.5M ανά εκτόξευση).",
+                "🛰️ **BlackSky (`BKSY`), Capella Space, Synspective:** Πολυετή συμβόλαια εκτοξεύσεων.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Αποδεδειγμένο προϊόν με >50 επιτυχημένες εκτοξεύσεις — δεν είναι «χαρτί» όπως άλλες space εταιρείες. Κρατάει τη ρευστότητα όσο χτίζεται ο μεγάλος Neutron.",
+            "dependencies": [
+                {"label": "⛽ Καύσιμα/Αέρια (APD)", "ticker": "APD", "prod_id": None},
+                {"label": "🔩 Κράματα (HWM)", "ticker": "HWM", "prod_id": None},
+                {"label": "🚀 Πύραυλος Neutron", "ticker": "RKLB", "prod_id": "RKLB_NEUTRON"},
+            ],
+        },
+        {
+            "id": "RKLB_NEUTRON",
+            "name": "Rocket Lab Neutron",
+            "tagline": "Επαναχρησιμοποιήσιμος Μεσαίος Πύραυλος — Άμεσος Ανταγωνιστής του Falcon 9",
+            "what_it_is": "Πύραυλος 43 μέτρων που μεταφέρει έως 13 τόνους σε τροχιά και προσγειώνεται πίσω για επαναχρησιμοποίηση.",
+            "how_it_works": "Κινείται με 9 νέους κινητήρες Archimedes (μεθάνιο + υγρό οξυγόνο) και έχει ενσωματωμένο «στόμα» (Hungry Hippo) που ανοίγει, αφήνει τους δορυφόρους και ξανακλείνει για επιστροφή.",
+            "why_it_exists": "Για να χτυπήσει τα συμβόλαια δισεκατομμυρίων του Πενταγώνου (NSSL) και να εκτοξεύει ολόκληρους αστερισμούς δορυφόρων (όπως `ASTS`).",
+            "buyers_and_deals": [
+                "🏛️ **US Space Force (NSSL Lane 1):** Πρόσβαση σε πρόγραμμα $5.6 δισ. μαζί με SpaceX/Blue Origin.",
+                "🛰️ **Εμπορικός Πελάτης Αστερισμού:** Πρώτα συμβόλαια ~$50M–$55M ανά εκτόξευση.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Αυτό είναι το «στοίχημα 10x» της RKLB. Κάθε καθυστέρηση στις δοκιμές του κινητήρα Archimedes φέρνει βουτιά στη μετοχή — η πρώτη επιτυχημένη εκτόξευση την ανεβάζει κατηγορία.",
+            "dependencies": [
+                {"label": "⛽ Καύσιμα/Οξυγόνο (APD)", "ticker": "APD", "prod_id": None},
+                {"label": "⛽ Αέρια (LIN)", "ticker": "LIN", "prod_id": None},
+                {"label": "🛰️ BlueBird Δορυφόροι", "ticker": "ASTS", "prod_id": "ASTS_BLUEBIRD"},
+            ],
+        },
+        {
+            "id": "RKLB_SPACE_SYS",
+            "name": "Rocket Lab Space Systems (Δορυφόροι & Ηλιακά Πάνελ)",
+            "tagline": "Κατασκευή Ολόκληρων Δορυφόρων & Εξαρτημάτων (70% των Εσόδων!)",
+            "what_it_is": "Κατασκευάζει τα σκάφη (Photon), τα ηλιακά πάνελ (SolAero), star trackers και λογισμικό πτήσης για άλλες διαστημικές εταιρείες.",
+            "how_it_works": "Πουλάει έτοιμους δορυφόρους «με το κλειδί στο χέρι» — ο πελάτης δίνει μόνο την κάμερα/αισθητήρα.",
+            "why_it_exists": "Φέρνει σταθερά, υψηλού περιθωρίου έσοδα ανεξάρτητα από το πότε πετάνε οι πύραυλοι.",
+            "buyers_and_deals": [
+                "🏛️ **Space Development Agency (Πεντάγωνο):** Συμβόλαιο **$515 εκατ.** για 18 στρατιωτικούς δορυφόρους.",
+                "🛰️ **Globalstar (`GSAT`) / Apple:** Κατασκευή δορυφόρων για το δορυφορικό SOS των iPhone.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Ο κρυφός θησαυρός της RKLB! Η αγορά τη βλέπει σαν εταιρεία πυραύλων, αλλά το Space Systems είναι που της δίνει πραγματικό moat και backlog >$1 δισ.",
+            "dependencies": [
+                {"label": "🚀 Rocket Lab Electron", "ticker": "RKLB", "prod_id": "RKLB_ELECTRON"},
+                {"label": "🛡️ Άμυνα LMT", "ticker": "LMT", "prod_id": None},
+            ],
+        },
+    ],
+    "ASTS": [
+        {
+            "id": "ASTS_BLUEBIRD",
+            "name": "AST SpaceMobile BlueBird Satellites",
+            "tagline": "Γιγάντιοι Δορυφόροι 5G Απευθείας σε Κανονικά Κινητά Τηλέφωνα",
+            "what_it_is": "Οι μεγαλύτερες εμπορικές κεραίες που μπήκαν ποτέ σε χαμηλή τροχιά — δίνουν 4G/5G internet & φωνή απευθείας στο κινητό που έχεις στην τσέπη σου, χωρίς ειδικό πιάτο Starlink.",
+            "how_it_works": "Το κινητό στέλνει σήμα στον δορυφόρο BlueBird → ο δορυφόρος το περνάει στον επίγειο σταθμό της `AT&T`/`Verizon`/`Vodafone` → συνδέεσαι κανονικά στο 5G στη μέση του ωκεανού ή του βουνού.",
+            "why_it_exists": "Για να καταργήσει τις «νεκρές ζώνες» (dead zones) σε όλο τον πλανήτη χρησιμοποιώντας τους ήδη υπάρχοντες συνδρομητές των εταιρειών κινητής.",
+            "buyers_and_deals": [
+                "📡 **AT&T (`T`) & Verizon (`VZ`):** Συμφωνίες & χρηματοδότηση **$100M+** (Verizon) για κάλυψη 100% των ΗΠΑ.",
+                "📡 **Vodafone, Google (`GOOGL`), Rakuten:** Στρατηγικοί επενδυτές & συμφωνίες με >45 παρόχους (>2.8 δισ. συνδρομητές).",
+                "🏛️ **US Government / SDA:** Πρώτα αμυντικά συμβόλαια για ασφαλείς στρατιωτικές επικοινωνίες.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Τεράστια τεχνολογική καινοτομία (ανταγωνίζεται απευθείας το Starlink Direct-to-Cell). Το **μεγάλο ρίσκο**: κάθε δορυφόρος κοστίζει ~$18M–$20M και χρειάζονται δεκάδες εκτοξεύσεις — άρα υπάρχει πάντα κίνδυνος καθυστερήσεων & dilution αν αργήσει η εμπορική χρέωση.",
+            "dependencies": [
+                {"label": "🚀 Εκτοξεύσεις RKLB", "ticker": "RKLB", "prod_id": "RKLB_NEUTRON"},
+                {"label": "📡 AT&T (T)", "ticker": "T", "prod_id": None},
+                {"label": "📡 Verizon (VZ)", "ticker": "VZ", "prod_id": None},
+            ],
+        },
+    ],
+    "RGTI": [
+        {
+            "id": "RGTI_ANKAA",
+            "name": "Rigetti Ankaa-3 & Novera QPU",
+            "tagline": "Υπεραγώγιμοι Κβαντικοί Επεξεργαστές (84+ Qubits)",
+            "what_it_is": "Κβαντικά chips κατασκευασμένα στο δικό της εργοστάσιο (Fab-1) που λύνουν σύνθετα προβλήματα βελτιστοποίησης & χημείας.",
+            "how_it_works": "Τα υπεραγώγιμα qubits ψύχονται κοντά στο απόλυτο μηδέν (-273°C) → εκτελούν κβαντικές πύλες σε νανοδευτερόλεπτα → προσφέρονται μέσω cloud (AWS Braket, Azure) ή ως on-premise σύστημα (Novera QPU).",
+            "why_it_exists": "Για να φέρει κβαντικό πλεονέκτημα σε κυβερνητικά εργαστήρια, φαρμακευτικές και AI μοντέλα.",
+            "buyers_and_deals": [
+                "🏛️ **UK National Quantum Computing Centre (NQCC) & US DOE / DARPA:** Ερευνητικά συμβόλαια & εγκατάσταση Novera QPU.",
+                "🏢 **Quanta Computer (Ταϊβάν):** Στρατηγική συμφωνία συνεργασίας & επένδυση **$35M** για κλιμάκωση παραγωγής.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator (Ωμή Αλήθεια):** Η RGTI έχει μικρά έσοδα (~$10M–$15M/έτος) και ιστορικό offerings — γι' αυτό ο Inspector συχνά τη βγάζει προσοχή/trap πριν έρθουν μεγάλα εμπορικά συμβόλαια. Κινείται εκρηκτικά σε κύματα hype του κβαντικού κλάδου (μαζί με `IONQ`, `QBTS`), αλλά θέλει αυστηρό Stop-Loss!",
+            "dependencies": [
+                {"label": "💻 AI GPUs (NVDA)", "ticker": "NVDA", "prod_id": "NVDA_BLACKWELL"},
+                {"label": "⚛️ Κβαντικός Peer IONQ", "ticker": "IONQ", "prod_id": None},
+                {"label": "☁️ Amazon AWS", "ticker": "AMZN", "prod_id": None},
+            ],
+        },
+    ],
+    "NVDA": [
+        {
+            "id": "NVDA_BLACKWELL",
+            "name": "NVIDIA Blackwell (B200 / GB200) & CUDA",
+            "tagline": "Οι Κινητήρες της Παγκόσμιας Επανάστασης AI",
+            "what_it_is": "Τα ισχυρότερα AI chips στον κόσμο μαζί με το λογισμικό CUDA που «κλειδώνει» όλους τους προγραμματιστές AI.",
+            "how_it_works": "Δεκάδες χιλιάδες GPUs συνδέονται με NVLink σε υπερ-υπολογιστές (racks 120kW+) για εκπαίδευση & inference μοντέλων AI.",
+            "why_it_exists": "Είναι η υποδομή πάνω στην οποία τρέχουν ChatGPT, Gemini, Llama, Palantir AIP και αυτόνομα οχήματα.",
+            "buyers_and_deals": [
+                "☁️ **Microsoft (`MSFT`), Meta (`META`), Amazon (`AMZN`), Alphabet (`GOOGL`), Tesla (`TSLA`):** Παραγγελίες δεκάδων δισεκατομμυρίων δολαρίων ανά έτος.",
+            ],
+            "investigator_note": "🕵️ **Άποψη Investigator:** Απόλυτο μονοπώλιο (80%+ μερίδιο). Τα μόνα σημεία πίεσης είναι οι περιορισμοί εξαγωγών προς Κίνα, η υπερθέρμανση racks (που απογειώνει τη `VRT`) και η έλλειψη ρεύματος (που απογειώνει τις `OKLO`, `VST`).",
+            "dependencies": [
+                {"label": "🏭 Foundry TSM", "ticker": "TSM", "prod_id": None},
+                {"label": "🔬 Λιθογραφία ASML", "ticker": "ASML", "prod_id": None},
+                {"label": "❄️ Ψύξη VRT", "ticker": "VRT", "prod_id": None},
+                {"label": "⚛️ Πυρηνικό Ρεύμα OKLO", "ticker": "OKLO", "prod_id": "OKLO_AURORA"},
+            ],
+        },
+    ],
+}
+
+
+def navigate_to_ticker_context(new_ticker: str, as_of_date: str = None):
+    """Clicks on ANY ticker open its Dossier in LIVE (if Live) or in TIME MACHINE AT THE EXACT SAME as_of_date (if Backtest!)."""
+    tk_u = (new_ticker or "").upper().strip()
+    if not tk_u:
+        return
+    if as_of_date:
+        tm_acc = load_tm_account()
+        tm_acc["active_ticker"] = tk_u
+        tm_acc["cur_date"] = as_of_date
+        tm_acc["entry_date"] = as_of_date
+        tm_acc["entry_price"] = None
+        tm_acc["history_log"] = []
+        save_tm_account(tm_acc)
+        st.toast(f"⏳ Φορτώθηκε το {tk_u} στο Time Machine στις {as_of_date} (χωρίς look-ahead)!")
+    else:
+        st.session_state["active_ticker"] = tk_u
+        st.toast(f"🔬 Φορτώθηκε το {tk_u} στο Live SPY Dossier!")
+    st.rerun()
+
+
+def open_product_in_encyclopedia(ticker: str, prod_name: str, prod_id: str = None, as_of_date: str = None):
+    """Sets session state to inspect a specific product in the Product Encyclopedia tab (preserving Backtest date!)."""
+    st.session_state["prod_enc_ticker"] = (ticker or "").upper().strip()
+    st.session_state["prod_enc_name"] = prod_name
+    st.session_state["prod_enc_id"] = prod_id
+    st.session_state["prod_enc_as_of"] = as_of_date
+    st.toast(f"🧪 Άνοιξε το Tab «🧪 ΠΡΟΪΟΝΤΑ» για πλήρη φάκελο: {prod_name} ({ticker})!")
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def enrich_ecosystem_with_scores(eco: dict, ism_mfg: float, ism_srv: float, as_of_date: str = None) -> dict:
+    """Computes our exact Inspector Score (/100) in parallel for every ticker in Upstream, Drivers, Downstream (strictly <= as_of_date!)."""
+    tks = []
+    for t, _ in (eco.get("upstream") or []):
+        tks.append(t)
+    for d in (eco.get("drivers") or []):
+        tks.append(d["ticker"])
+    for t, _ in (eco.get("downstream") or []):
+        tks.append(t)
+    uniq_tks = [t for t in dict.fromkeys(tks) if t and "=" not in t]
+
+    def _quick_score(tk):
+        try:
+            m = fetch_market_snapshot(tk, as_of_date=as_of_date)
+            if not m.get("ok"):
+                return tk, None, None
+            s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+            # Lightweight score without nested ecosystem recursion
+            sc = 50
+            if m["above_ema20"] and m["above_ema50"]:
+                sc += 14
+            else:
+                sc -= 8
+            if m["rvol_5d_max"] >= 1.8:
+                sc += 8
+            if m["is_squeezed"]:
+                sc += 6
+            if ism_mfg >= 50 and ism_srv >= 50:
+                sc += 5
+            if s.get("found"):
+                x = s.get("xbrl") or {}
+                if x.get("ocf_latest") and x["ocf_latest"] > 0:
+                    sc += 10
+                if len(s.get("dilution_filings_12m") or []) == 0:
+                    sc += 7
+                elif len(s.get("dilution_filings_12m") or []) >= 2:
+                    sc -= 14
+            sc = int(max(10, min(98, sc)))
+            return tk, sc, round(float(m["price"]), 2)
+        except Exception:
+            return tk, None, None
+
+    scores_map = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for tk, sc, px in ex.map(_quick_score, uniq_tks):
+            scores_map[tk] = {"score": sc, "price": px}
+    return scores_map
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_multisource_cross_news(ticker: str, topic_hint: str = "", as_of_date: str = None) -> list:
+    """Cross-checks news across multiple sources (Google News RSS targeting Reuters, Bloomberg, SeekingAlpha, WSJ, Benzinga, SEC) strictly <= as_of_date."""
+    items, seen = [], set()
+    date_q = ""
+    if as_of_date:
+        dt_e = datetime.strptime(as_of_date, "%Y-%m-%d")
+        dt_s = dt_e - timedelta(days=45)
+        date_q = f" after:{dt_s.strftime('%Y-%m-%d')} before:{(dt_e + timedelta(days=1)).strftime('%Y-%m-%d')}"
+    extra = f" {topic_hint}" if topic_hint else " institutional OR hedge fund OR contract OR product"
+    queries = [
+        f"{ticker} stock{extra}{date_q}",
+        f"{ticker} (Reuters OR Bloomberg OR Seeking Alpha OR WSJ OR Benzinga){date_q}",
+    ]
+    for q in queries:
+        try:
+            url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=en-US&gl=US&ceid=US:en"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+            if r.status_code == 200:
+                root = ET.fromstring(r.content)
+                for it in root.findall(".//item")[:5]:
+                    title = (it.findtext("title") or "").strip()
+                    pub = (it.findtext("pubDate") or "")[:16]
+                    src_el = it.find("source")
+                    src = src_el.text.strip() if (src_el is not None and src_el.text) else "Cross-Check Wire"
+                    link = (it.findtext("link") or "").strip()
+                    if title and title not in seen:
+                        seen.add(title)
+                        items.append({"title": title, "source": src, "date": pub, "link": link})
+        except Exception:
+            continue
+    return items[:8]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_institutional_funds_radar(ticker: str, sec_fund_filings: list, as_of_date: str = None) -> dict:
+    """
+    Retrieves Institutional & Mutual Fund Ownership (Live via yfinance + Historical SC 13D/13G via SEC EDGAR strictly <= as_of_date!).
+    Returns structured holders table + cross-checked institutional news + Inspector explanation.
+    """
+    holders_rows = []
+    if as_of_date is None:
+        try:
+            tk_obj = yf.Ticker(ticker)
+            ih = getattr(tk_obj, "institutional_holders", None)
+            if ih is not None and isinstance(ih, pd.DataFrame) and not ih.empty:
+                for _, r in ih.head(10).iterrows():
+                    holder_n = str(r.get("Holder") or r.iloc[0])
+                    sh = float(r.get("Shares") or 0)
+                    pct_out = r.get("pctHeld") if "pctHeld" in r else r.get("% Out")
+                    val = float(r.get("Value") or 0)
+                    pct_chg = r.get("pctChange")
+                    dt_rep = str(r.get("Date Reported") or "")[:10]
+                    if pct_chg is not None and not pd.isna(pct_chg):
+                        pc = float(pct_chg)
+                        act_tag = f"🟢 ΑΓΟΡΑΣΕ (+{pc*100:.1f}%)" if pc > 0.01 else (f"🔴 ΠΟΥΛΗΣΕ ({pc*100:.1f}%)" if pc < -0.01 else "🟡 ΚΡΑΤΑΕΙ (0%)")
+                    else:
+                        act_tag = "🟡 ΚΑΤΕΧΕΙ"
+                    holders_rows.append({
+                        "Fund / Θεσμικός": holder_n,
+                        "Κίνηση": act_tag,
+                        "Μετοχές": f"{int(sh):,}" if sh > 0 else "N/A",
+                        "% Εταιρείας": f"{float(pct_out)*100:.2f}%" if (pct_out is not None and not pd.isna(pct_out)) else "N/A",
+                        "Αξία ($)": fmt_big_usd(val) if val > 0 else "N/A",
+                        "Ημ. Αναφοράς": dt_rep,
+                    })
+        except Exception:
+            pass
+
+    cross_news = fetch_multisource_cross_news(ticker, "hedge fund OR institutional OR stake OR 13F OR 13G OR 13D OR Vanguard OR BlackRock", as_of_date=as_of_date)
+
+    # Local Inspector synthesis of why funds hold / buy / sell
+    buys_c = sum(1 for h in holders_rows if "ΑΓΟΡΑΣΕ" in h["Κίνηση"])
+    sells_c = sum(1 for h in holders_rows if "ΠΟΥΛΗΣΕ" in h["Κίνηση"])
+    n_13dg = len(sec_fund_filings or [])
+    has_13d = any("13D" in (f.get("form") or "").upper() for f in (sec_fund_filings or []))
+
+    if has_13d:
+        summary_gr = f"🚨 **ΕΝΕΡΓΟ ACTIVIST FUND (SEC SC 13D):** Εντοπίστηκε κατάθεση `SC 13D` (>5% ενεργός επενδυτής που πιέζει τη διοίκηση για αλλαγές/πωλήσεις/deals). Συνήθως προμηνύει μεγάλο εταιρικό καταλύτη!"
+    elif buys_c > sells_c and buys_c >= 2:
+        summary_gr = f"🟢 **ΘΕΣΜΙΚΗ ΣΥΣΣΩΡΕΥΣΗ (NET BUYING):** Περισσότερα μεγάλα funds αύξησαν θέσεις ({buys_c} αγορές vs {sells_c} πωλήσεις) + {n_13dg} SEC `13G/13D` καταθέσεις στο 12μηνο. Τα funds χτίζουν θέση περιμένοντας ανάπτυξη."
+    elif sells_c > buys_c and sells_c >= 2:
+        summary_gr = f"🔴 **ΘΕΣΜΙΚΗ ΜΕΙΩΣΗ ΘΕΣΕΩΝ (NET SELLING):** Τα μεγάλα funds μείωσαν έκθεση ({sells_c} πωλήσεις vs {buys_c} αγορές) — συχνά λόγω ακριβής αποτίμησης, dilution risk ή rebalancing."
+    elif n_13dg > 0:
+        summary_gr = f"🏛️ **ΕΝΕΡΓΕΣ ΚΑΤΑΘΕΣΕΙΣ ΜΕΓΑΛΩΝ FUNDS (>5%):** Βρέθηκαν `{n_13dg}` SEC καταθέσεις `SC 13G/13D` αυστηρά έως {as_of_date or 'σήμερα'} (zero look-ahead). Οι θεσμικοί κατέχουν >5% θέσεις — συνδύασέ το με τις διασταυρωμένες ειδήσεις κάτω."
+    else:
+        summary_gr = "🟡 **ΧΑΜΗΛΗ / ΣΤΑΘΕΡΗ ΘΕΣΜΙΚΗ ΔΡΑΣΤΗΡΙΟΤΗΤΑ:** Χωρίς ακραία μεταβολή 13G/13D στο τελευταίο παράθυρο — η μετοχή κινείται κυρίως από retail ροές και ειδήσεις."
+
+    return {
+        "holders_rows": holders_rows,
+        "sec_13dg": sec_fund_filings or [],
+        "cross_news": cross_news,
+        "summary_gr": summary_gr,
+        "buys_c": buys_c,
+        "sells_c": sells_c,
+    }
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_gemini_funds_analysis(api_key: str, ticker: str, cname: str, holders_txt: str, sec_13dg_txt: str, cross_news_txt: str, price: float, grade: str, as_of_date: str = None) -> str:
+    time_r = f" STRICTLY as of {as_of_date} (ZERO future info after {as_of_date}!)." if as_of_date else ""
+    prompt = f"""Είσαι ο Chief Hedge Fund Inspector. Γράψε σε κοφτερά, ωμά ΕΛΛΗΝΙΚΑ μια σύντομη αλλά ουσιαστική ανάλυση (4 bullets) για τα FUNDS που κατέχουν/αγοράζουν/πουλάνε την **{ticker} ({cname})** (@ ${price:.2f}, Ετυμηγορία: {grade}).{time_r}
+
+ΘΕΣΜΙΚΟΙ / FUNDS HOLDERS:
+{holders_txt}
+
+SEC SC 13D / 13G FILINGS (>5% FUNDS):
+{sec_13dg_txt}
+
+ΔΙΑΣΤΑΥΡΩΜΕΝΑ ΝΕΑ (Reuters/Bloomberg/SeekingAlpha/Google News):
+{cross_news_txt}
+
+ΑΠΑΝΤΗΣΕ ΞΕΚΑΘΑΡΑ:
+1. **🏦 Τι κάνουν τα μεγάλα Funds αυτή τη στιγμή** (μαζεύουν, κρατάνε παθητικά ή ξεφορτώνουν;) και **ΓΙΑΤΙ**;
+2. **🕵️ Τι βλέπει ο Inspector πίσω από τις κινήσεις τους** σε συνδυασμό με τις ειδήσεις;
+3. **⚡ Πώς μας βοηθάει αυτό στο trade μας** (επιβεβαιώνει Long, θέλει προσοχή σε παγίδα ή ευνοεί Short;).
+"""
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
+    for mdl in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
+                headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=40
+            )
+            if r.status_code == 200:
+                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception:
+            continue
+    return ""
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_gemini_product_deep_dive(api_key: str, ticker: str, prod_name: str, cross_news_txt: str, as_of_date: str = None) -> str:
+    time_r = f" ΚΡΙΣΙΜΟ: Η ημερομηνία είναι αυστηρά {as_of_date} — ΜΗΝ αναφέρεις τίποτα μετά τις {as_of_date}!" if as_of_date else ""
+    prompt = f"""Είσαι ο LIBE FUND Product Investigator. Κάνε **εξονυχιστική, λέξη-προς-λέξη ανάλυση στα ΕΛΛΗΝΙΚΑ** για το προϊόν **{prod_name}** της εταιρείας **{ticker}**.{time_r}
+
+ΔΙΑΣΤΑΥΡΩΜΕΝΑ ΝΕΑ ΓΙΑ ΤΟ ΠΡΟΪΟΝ:
+{cross_news_txt}
+
+ΔΩΣΕ ΑΚΡΙΒΩΣ ΑΥΤΕΣ ΤΙΣ 6 ΕΝΟΤΗΤΕΣ:
+1. **🔬 ΤΙ ΑΚΡΙΒΩΣ ΕΙΝΑΙ & ΤΙ ΚΑΝΕΙ (Λέξη προς Λέξη):** Χωρίς φλυαρία, εξήγησέ το σαν να το δείχνεις σε μηχανικό & επενδυτή.
+2. **⚙️ ΠΩΣ ΤΟ ΚΑΝΕΙ ΒΗΜΑ-ΒΗΜΑ & ΓΙΑΤΙ ΤΟ ΚΑΝΕΙ:** Η ακριβής τεχνική ροή και ποιο πρόβλημα δισεκατομμυρίων λύνει.
+3. **💰 ΠΟΙΟΙ ΤΟ ΑΓΟΡΑΣΑΝ, ΓΙΑΤΙ, ΤΙ ΤΟ ΚΑΝΟΥΝ & ΠΟΣΟ ΠΛΗΡΩΣΑΝ:** Ονομαστικά κράτη, υπουργεία, νοσοκομεία ή εισηγμένες εταιρείες (με Tickers!), ακριβή ποσά συμβολαίων αν είναι δημόσια, και τι ακριβώς κάνουν με αυτό το προϊόν στην πράξη.
+4. **🕵️ ΦΑΚΕΛΟΣ INVESTIGATOR (ΚΑΛΟ • ΚΑΚΟ • ΥΠΟΠΤΑ • ΚΟΥΤΣΟΜΠΟΛΙΑ):** Πολιτικές αντιδράσεις, ανταγωνιστές που το αντιγράφουν, τεχνικές αποτυχίες, καθυστερήσεις ή κρυφά πλεονεκτήματα.
+5. **🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ ΠΡΟΪΟΝΤΟΣ (ΜΕ TICKERS):** Τι πρώτες ύλες/ενέργεια/chips χρειάζεται για να δουλέψει (Upstream Tickers) και ποια άλλα προϊόντα/πυραύλους/εταιρείες απογειώνει (Downstream Tickers).
+6. **🐒 ΒΑΘΜΟΛΟΓΙΑ ΜΑΪΜΟΥΔΩΝ:** Πωλήσεις `/10` • Λειτουργικότητα `/10` • Moat (Αν αντιγράφεται) `/10`.
+"""
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
+    for mdl in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
+                headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=50
+            )
+            if r.status_code == 200:
+                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception:
+            continue
+    return ""
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -4827,7 +5311,7 @@ def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_lates
     prim_docs = recent.get("primaryDocument", [])
     descs = recent.get("primaryDocDescription", [])
 
-    dilution_hits, form4_recent, recent_events = [], [], []
+    dilution_hits, form4_recent, recent_events, fund_filings_12m = [], [], [], []
     latest_annual, latest_interim = None, None
     is_foreign_fpi = False
 
@@ -4852,6 +5336,8 @@ def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_lates
             form4_recent.append({"form": f, "date": d, "url": doc_url, "xml_url": raw_xml_url})
         if f in ("8-K", "6-K") and d >= cutoff_180d and len(recent_events) < 8:
             recent_events.append({"form": f, "date": d, "desc": desc or f, "url": doc_url})
+        if any(f.upper().startswith(pfx) for pfx in ("SC 13D", "SC 13G", "SCHEDULE 13D", "SCHEDULE 13G")) and d >= cutoff_365d and len(fund_filings_12m) < 12:
+            fund_filings_12m.append({"form": f, "date": d, "desc": desc or f, "url": doc_url})
 
     insider_txns = []
     if parse_form4_xml and form4_recent:
@@ -5000,6 +5486,7 @@ def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_lates
         "dilution_filings_12m": dilution_hits,
         "form4_6m": form4_recent,
         "recent_events": recent_events,
+        "fund_filings_12m": fund_filings_12m,
         "insider_summary": insider_summary,
         "filing_audit": filing_audit,
         "xbrl": {
@@ -5845,7 +6332,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v8.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.8 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -6228,24 +6715,62 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
     if cust_info.get("concentration_warn"):
         st.markdown(f"<div class='filing-scan-warn'>⚠️ <b>ΠΡΟΣΟΧΗ — ΣΥΓΚΕΝΤΡΩΣΗ ΠΕΛΑΤΩΝ (από SEC):</b> «{cust_info['concentration_warn']}»</div>", unsafe_allow_html=True)
 
-    # 4B2. ECOSYSTEM VALUE CHAIN (UPSTREAM SUPPLIERS • HIDDEN DEMAND DRIVERS • DOWNSTREAM)
+    # 4B2. ECOSYSTEM VALUE CHAIN (WITH OUR INSPECTOR SCORE, PRODUCT LINKS & CLICKABLE TICKERS IN LIVE & BACKTEST!)
     eco = ev.get("eco_chain") or evaluate_ecosystem_chain_tailwind(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""), as_of_date=as_of_date)
-    st.markdown("<div class='sec-hdr'>🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ &amp; ΟΙΚΟΣΥΣΤΗΜΑ (ΤΙ ΧΡΕΙΑΖΕΤΑΙ • ΠΟΙΟΣ ΤΗΝ ΤΡΑΒΑΕΙ • ΠΟΙΟΝ ΤΡΟΦΟΔΟΤΕΙ)</div>", unsafe_allow_html=True)
-    st.markdown(f"<div class='intel-box' style='border-left-color:#FACC15;'><b>🧠 Λογική Αλυσίδας ({eco['category']}):</b> {eco['thesis']}</div>", unsafe_allow_html=True)
+    eco_scores = enrich_ecosystem_with_scores(eco, ism_mfg, ism_srv, as_of_date=as_of_date)
+    st.markdown("<div class='sec-hdr'>🔗 ΑΛΥΣΙΔΑ ΕΞΑΡΤΗΣΕΩΝ &amp; ΟΙΚΟΣΥΣΤΗΜΑ (ΜΕ ΣΚΟΡ • ΠΡΟΪΟΝΤΑ • ΚΛΙΚΑΜΠΛ TICKERS)</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='intel-box' style='border-left-color:#FACC15;'><b>🧠 Λογική Αλυσίδας ({eco['category']}):</b> {eco['thesis']}<br><span style='font-size:0.79rem; color:#94A3B8;'>💡 Κάνε κλικ σε οποιοδήποτε Ticker για να ανοίξεις το Dossier του" + (f" <b>αυστηρά στις {as_of_date} (Backtest)</b>!" if as_of_date else " στο Live!") + "</span></div>", unsafe_allow_html=True)
+
     ec1, ec2, ec3 = st.columns(3)
     with ec1:
-        up_lines = "<br>".join([f"• <code>{t}</code> — {r}" for t, r in (eco.get("upstream") or [])]) or "• —"
-        st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#38BDF8;'>⬆️ UPSTREAM (Τι χρειάζεται για να δουλέψει)</div><div style='font-size:0.81rem; margin-top:5px;'>{up_lines}</div></div>", unsafe_allow_html=True)
+        st.markdown("<div class='cust-card'><div class='mono' style='font-weight:700; color:#38BDF8;'>⬆️ UPSTREAM (Τι χρειάζεται για να δουλέψει)</div></div>", unsafe_allow_html=True)
+        for idx_u, (t_u, r_u) in enumerate(eco.get("upstream") or []):
+            sc_i = (eco_scores.get(t_u) or {}).get("score")
+            sc_badge = f" | {sc_i}/100 {'🟢' if sc_i >= 68 else ('🔴' if sc_i < 48 else '🟡')}" if sc_i is not None else ""
+            p_why = PRODUCT_LINKS_BY_TICKER.get(t_u, r_u)
+            st.markdown(f"<div style='font-size:0.80rem; margin:2px 0 4px 4px;'>• <b><code>{t_u}</code>{sc_badge}</b> — {r_u}<br><span style='color:#94A3B8; font-size:0.75rem;'>↳ {p_why}</span></div>", unsafe_allow_html=True)
+            if "=" not in t_u:
+                if st.button(f"🔎 Άνοιγμα {t_u}{sc_badge}", key=f"{key_prefix}_eco_up_{ticker}_{t_u}_{idx_u}_{as_of_date}", use_container_width=True):
+                    navigate_to_ticker_context(t_u, as_of_date=as_of_date)
+
     with ec2:
-        drv_lines = []
-        for d in (eco.get("drivers") or []):
+        st.markdown("<div class='cust-card-gov'><div class='mono' style='font-weight:700; color:#00FF9C;'>🔥 ΚΡΥΦΗ ΖΗΤΗΣΗ (Ποιος την τραβάει μπροστά)</div></div>", unsafe_allow_html=True)
+        for idx_d, d in enumerate(eco.get("drivers") or []):
+            t_d = d["ticker"]
             st_i = "🟢" if d.get("bullish") else ("🔴" if d.get("bullish") is False else "⚪")
             r1m = f" ({d['ret_1m']:+.1f}% 1M)" if d.get("ret_1m") is not None else ""
-            drv_lines.append(f"• {st_i} <code>{d['ticker']}</code>{r1m} — {d['role']}")
-        st.markdown(f"<div class='cust-card-gov'><div class='mono' style='font-weight:700; color:#00FF9C;'>🔥 ΚΡΥΦΗ ΖΗΤΗΣΗ (Ποιος την τραβάει μπροστά)</div><div style='font-size:0.81rem; margin-top:5px;'>{'<br>'.join(drv_lines) or '• —'}</div></div>", unsafe_allow_html=True)
+            sc_i = (eco_scores.get(t_d) or {}).get("score")
+            sc_badge = f" | {sc_i}/100" if sc_i is not None else ""
+            p_why = PRODUCT_LINKS_BY_TICKER.get(t_d, d["role"])
+            st.markdown(f"<div style='font-size:0.80rem; margin:2px 0 4px 4px;'>• {st_i} <b><code>{t_d}</code>{r1m}{sc_badge}</b> — {d['role']}<br><span style='color:#94A3B8; font-size:0.75rem;'>↳ {p_why}</span></div>", unsafe_allow_html=True)
+            if "=" not in t_d:
+                if st.button(f"🔎 Άνοιγμα {t_d}{sc_badge}", key=f"{key_prefix}_eco_drv_{ticker}_{t_d}_{idx_d}_{as_of_date}", use_container_width=True):
+                    navigate_to_ticker_context(t_d, as_of_date=as_of_date)
+
     with ec3:
-        dn_lines = "<br>".join([f"• <code>{t}</code> — {r}" for t, r in (eco.get("downstream") or [])]) or "• —"
-        st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#F59E0B;'>⬇️ DOWNSTREAM (Ποιον τροφοδοτεί)</div><div style='font-size:0.81rem; margin-top:5px;'>{dn_lines}</div></div>", unsafe_allow_html=True)
+        st.markdown("<div class='cust-card'><div class='mono' style='font-weight:700; color:#F59E0B;'>⬇️ DOWNSTREAM (Ποιον τροφοδοτεί)</div></div>", unsafe_allow_html=True)
+        for idx_n, (t_n, r_n) in enumerate(eco.get("downstream") or []):
+            sc_i = (eco_scores.get(t_n) or {}).get("score")
+            sc_badge = f" | {sc_i}/100 {'🟢' if sc_i >= 68 else ('🔴' if sc_i < 48 else '🟡')}" if sc_i is not None else ""
+            p_why = PRODUCT_LINKS_BY_TICKER.get(t_n, r_n)
+            st.markdown(f"<div style='font-size:0.80rem; margin:2px 0 4px 4px;'>• <b><code>{t_n}</code>{sc_badge}</b> — {r_n}<br><span style='color:#94A3B8; font-size:0.75rem;'>↳ {p_why}</span></div>", unsafe_allow_html=True)
+            if "=" not in t_n:
+                if st.button(f"🔎 Άνοιγμα {t_n}{sc_badge}", key=f"{key_prefix}_eco_dn_{ticker}_{t_n}_{idx_n}_{as_of_date}", use_container_width=True):
+                    navigate_to_ticker_context(t_n, as_of_date=as_of_date)
+
+    # 4B3. CLICKABLE TOP PRODUCTS OF THIS COMPANY -> OPENS PRODUCT ENCYCLOPEDIA TAB!
+    st.markdown("<div class='sec-hdr'>🧪 TOP ΠΡΟΪΟΝΤΑ ΕΤΑΙΡΕΙΑΣ (ΚΛΙΚ ΓΙΑ ΦΑΚΕΛΟ ΠΡΟΪΟΝΤΟΣ, ΑΓΟΡΑΣΤΕΣ, ΠΟΣΑ &amp; INVESTIGATOR)</div>", unsafe_allow_html=True)
+    known_prods = PRODUCT_ENCYCLOPEDIA_DB.get(mkt["ticker"]) or []
+    if known_prods:
+        pr_cols = st.columns(min(3, len(known_prods)))
+        for idx_p, pr in enumerate(known_prods):
+            with pr_cols[idx_p % len(pr_cols)]:
+                st.markdown(f"<div class='cust-card' style='border-left-color:#C084FC;'><div class='mono' style='font-weight:700; color:#C084FC;'>🧪 {pr['name']}</div><div style='font-size:0.79rem; color:#CBD5E1; margin-top:3px;'>{pr['tagline']}</div></div>", unsafe_allow_html=True)
+                if st.button(f"📖 Άνοιγμα Φακέλου: {pr['name'][:26]}", key=f"{key_prefix}_open_prod_{ticker}_{pr['id']}_{as_of_date}", use_container_width=True):
+                    open_product_in_encyclopedia(mkt["ticker"], pr["name"], prod_id=pr["id"], as_of_date=as_of_date)
+    else:
+        if st.button(f"🧪 Εξερεύνηση Προϊόντων της {mkt['ticker']} στην Εγκυκλοπαίδεια Προϊόντων", key=f"{key_prefix}_open_prod_dyn_{ticker}_{as_of_date}", use_container_width=True):
+            open_product_in_encyclopedia(mkt["ticker"], f"Top Προϊόντα {mkt['ticker']}", prod_id=None, as_of_date=as_of_date)
 
     # 4C. COMPETITORS RADAR (TOP 3 PEERS WITH EXACT SAME SCORE ENGINE + COMPANY ARCHETYPE ICON!)
     st.markdown("<div class='sec-hdr'>⚔️ ΑΝΤΑΓΩΝΙΣΤΕΣ (PEER SCORE ΟΠΩΣ ΤΟ ΔΙΚΟ ΜΑΣ & ΧΑΡΑΚΤΗΡΙΣΜΟΣ ΕΤΑΙΡΕΙΩΝ)</div>", unsafe_allow_html=True)
@@ -6264,10 +6789,8 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                     <div style="font-size:0.79rem; color:#CBD5E1; margin-top:4px;">{pc['arch_desc']}</div>
                 </div>
                 """, unsafe_allow_html=True)
-                if as_of_date is None:
-                    if st.button(f"🔎 Άνοιγμα {pc['ticker']}", key=f"{key_prefix}_open_peer_{ticker}_{pc['ticker']}", use_container_width=True):
-                        st.session_state["active_ticker"] = pc["ticker"]
-                        st.rerun()
+                if st.button(f"🔎 Άνοιγμα {pc['ticker']} ({pc['score']}/100)", key=f"{key_prefix}_open_peer_{ticker}_{pc['ticker']}_{as_of_date}", use_container_width=True):
+                    navigate_to_ticker_context(pc["ticker"], as_of_date=as_of_date)
     else:
         st.info("Δεν βρέθηκαν δεδομένα ανταγωνιστών για αυτή τη μετοχή.")
 
@@ -6411,6 +6934,40 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         tx_df["Stake_Sold_Pct"] = tx_df["Stake_Sold_Pct"].map(lambda x: f"{x:.1f}%" if x > 0 else "—")
         tx_df = tx_df.rename(columns={"Persona": "Χαρακτήρας", "Value_USD": "Αξία ($)", "Stake_Sold_Pct": "% Θέσης", "Plan_10b5_1": "10b5-1;", "Reason": "Λόγος / Δικαιολογία (Form 4)"})
         st.dataframe(tx_df, use_container_width=True, hide_index=True, key=f"{key_prefix}_f4df_{ticker}_{as_of_date}")
+
+    # 8B. INSTITUTIONAL FUNDS RADAR (WHO OWNS / BUYS / SELLS + SEC SC 13D/13G + MULTI-SITE NEWS CROSS-CHECK)
+    st.markdown("<div class='sec-hdr'>🏦 FUNDS &amp; INSTITUTIONAL RADAR (ΠΟΙΟΙ ΑΓΟΡΑΖΟΥΝ / ΚΡΑΤΑΝΕ / ΠΟΥΛΑΝΕ + ΔΙΑΣΤΑΥΡΩΣΗ ΝΕΩΝ)</div>", unsafe_allow_html=True)
+    funds_data = fetch_institutional_funds_radar(mkt["ticker"], sec.get("fund_filings_12m", []) if sec.get("found") else [], as_of_date=as_of_date)
+    st.markdown(f"<div class='intel-box' style='border-left-color:#A855F7;'>{funds_data['summary_gr']}</div>", unsafe_allow_html=True)
+
+    f_col1, f_col2 = st.columns([1.35, 1.0])
+    with f_col1:
+        if funds_data["holders_rows"]:
+            st.markdown("**🏛️ Top Institutional Funds (Live Holdings & Μεταβολές):**")
+            st.dataframe(pd.DataFrame(funds_data["holders_rows"]), use_container_width=True, hide_index=True, key=f"{key_prefix}_funds_df_{ticker}_{as_of_date}")
+        elif as_of_date:
+            st.caption(f"⏳ Σε Time Machine Backtest ({as_of_date}), ο πίνακας Live Institutional Holdings κρύβεται για **ZERO Look-Ahead** — χρησιμοποιούνται αυστηρά οι ιστορικές SEC `SC 13D/13G` καταθέσεις & τα νέα της εποχής!")
+        if funds_data["sec_13dg"]:
+            st.markdown(f"**📑 Ιστορικές SEC Καταθέσεις Μεγάλων Funds (`SC 13D / 13G >5%` έως {mkt['last_bar_date']}):**")
+            for f13 in funds_data["sec_13dg"][:6]:
+                st.markdown(f"- `{f13['date']}` — **{f13['form']}** ({f13['desc'][:45]}) — [Άνοιγμα SEC ↗]({f13['url']})")
+    with f_col2:
+        st.markdown("**🌐 Διασταυρωμένα Νέα Funds & Αγοράς (Reuters / Bloomberg / SeekingAlpha / WSJ / Google News):**")
+        if funds_data["cross_news"]:
+            for cn in funds_data["cross_news"][:5]:
+                st.markdown(f"- **[{cn['source']}]** {cn['title']} *({cn['date']})*")
+        else:
+            st.caption("Δεν βρέθηκαν πρόσφατα institutional headlines στο παράθυρο.")
+
+    if gemini_key:
+        if st.button(f"🧠 Ανάλυση Inspector: Γιατί τα Funds αγοράζουν / κρατάνε / πουλάνε τη {mkt['ticker']};", key=f"{key_prefix}_ai_funds_btn_{ticker}_{as_of_date}", use_container_width=True):
+            h_txt = "\n".join([f"- {x['Fund / Θεσμικός']}: {x['Κίνηση']} ({x['% Εταιρείας']}, {x['Αξία ($)']})" for x in funds_data["holders_rows"][:8]]) or "Backtest mode — see SC 13D/13G."
+            s13_txt = "\n".join([f"- [{x['date']}] {x['form']}: {x['desc']}" for x in funds_data["sec_13dg"][:6]]) or "No SC 13D/13G in 12m."
+            cn_txt = "\n".join([f"- [{x['source']} | {x['date']}] {x['title']}" for x in funds_data["cross_news"][:6]]) or "No institutional news."
+            with st.spinner("🧠 Ο Inspector διασταυρώνει Funds, 13D/13G και ειδήσεις από πολλαπλά sites..."):
+                ai_f_res = run_gemini_funds_analysis(gemini_key, mkt["ticker"], sec.get("company_name", mkt["ticker"]), h_txt, s13_txt, cn_txt, mkt["price"], ev["action_grade"], as_of_date=as_of_date)
+            if ai_f_res:
+                st.markdown(f"<div class='boardroom-box'>\n\n{ai_f_res}\n\n</div>", unsafe_allow_html=True)
 
     # 9. FULL AI SPY DOSSIER OR UNIQUE EVIDENCE-BASED BOARDROOM SIMULATOR
     st.markdown("<div class='sec-hdr'>🧠 ΠΛΗΡΗΣ ΑΝΑΛΥΣΗ WHISPERER (ΜΕΤΑΦΡΑΣΗ ΕΤΑΙΡΕΙΑΣ & ΝΕΩΝ + ΜΑΘΗΜΑΤΑ + ΜΕΣΑ ΣΤΟ Δ.Σ.)</div>", unsafe_allow_html=True)
@@ -6571,7 +7128,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.7")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.8")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -6646,7 +7203,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.7</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.8</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -6670,8 +7227,9 @@ with s_col2:
             st.session_state["active_ticker"] = top_ticker
 
 wl_count = len(load_watchlist())
-tab_ins, tab_ov, tab_tr, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
+tab_ins, tab_prod, tab_ov, tab_tr, tab_scan, tab_scr, tab_mac, tab_hold, tab_tm = st.tabs([
     "🔬 SPY DOSSIER",
+    "🧪 ΠΡΟΪΟΝΤΑ (ENCYCLOPEDIA)",
     "🗺️ MARKET OVERVIEW",
     "🔥 TRENDS & SHOCK NEWS",
     "⚡ AUTO-HUNT",
@@ -6694,6 +7252,108 @@ with tab_ins:
             <b>🛰️ ΕΤΟΙΜΟΣ ΓΙΑ ΑΠΟΣΤΟΛΗ:</b> Γράψε ένα Ticker πάνω (π.χ. <code>SOFI</code>, <code>RKLB</code>, <code>KBH</code>) ή πάτα στο Tab <b>⚡ AUTO-HUNT</b> για σημερινά λαβράκια, ή στο <b>⏳ TIME MACHINE</b> για να ταξιδέψεις πίσω στον χρόνο χωρίς look-ahead!
         </div>
         """, unsafe_allow_html=True)
+
+# ==============================================================================
+# TAB 1A2: 🧪 PRODUCT ENCYCLOPEDIA (TOP 3-5 PRODUCTS PER COMPANY • CLICKABLE DEPENDENCIES • INVESTIGATOR)
+# ==============================================================================
+with tab_prod:
+    st.markdown("<div class='sec-hdr'>🧪 ΕΓΚΥΚΛΟΠΑΙΔΕΙΑ ΠΡΟΪΟΝΤΩΝ — ΑΝΑΛΥΣΗ ΛΕΞΗ-ΠΡΟΣ-ΛΕΞΗ, ΑΓΟΡΑΣΤΕΣ, ΠΟΣΑ &amp; INVESTIGATOR</div>", unsafe_allow_html=True)
+    p_as_of = st.session_state.get("prod_enc_as_of")
+    if p_as_of:
+        st.info(f"⏳ **Ενεργό Backtest Context:** `{p_as_of}` — Όποιο Ticker πατήσεις από εδώ θα ανοίξει στο Time Machine αυστηρά στις `{p_as_of}`! (Πάτα Reset για Live.)")
+        if st.button("🔄 Επιστροφή σε Live Mode (Reset Ημερομηνίας)", key="prod_reset_asof"):
+            st.session_state["prod_enc_as_of"] = None
+            st.rerun()
+
+    # Selector bar: choose from catalog OR type ANY ticker + product name
+    cat_tks = sorted(list(PRODUCT_ENCYCLOPEDIA_DB.keys()))
+    def_tk = st.session_state.get("prod_enc_ticker") or st.session_state.get("active_ticker") or "PLTR"
+    pc1, pc2, pc3 = st.columns([1.2, 1.8, 1.2])
+    with pc1:
+        sel_p_tk = st.text_input("🎯 Εταιρεία (Ticker):", value=def_tk, key="prod_enc_tk_in").upper().strip()
+    with pc2:
+        prods_for_tk = PRODUCT_ENCYCLOPEDIA_DB.get(sel_p_tk) or []
+        prod_opts = [p["name"] for p in prods_for_tk] + ["🔍 Ελεύθερη Αναζήτηση Άλλου Προϊόντος..."]
+        cur_pname = st.session_state.get("prod_enc_name")
+        def_idx = prod_opts.index(cur_pname) if cur_pname in prod_opts else 0
+        sel_p_name = st.selectbox("🧪 Επίλεξε Προϊόν:", prod_opts, index=def_idx, key="prod_enc_sel_box")
+    with pc3:
+        st.write("")
+        st.write("")
+        if st.button(f"🔬 Άνοιγμα Dossier {sel_p_tk}", type="primary", use_container_width=True, key="prod_open_main_tk"):
+            navigate_to_ticker_context(sel_p_tk, as_of_date=p_as_of)
+
+    if sel_p_name.startswith("🔍"):
+        custom_prod = st.text_input("Γράψε το όνομα του προϊόντος (π.χ. Electron, AIP, BlueBird, Gold, Falcon):", value="", key="prod_custom_name_in").strip()
+        active_prod_obj = None
+        target_prod_title = custom_prod or f"Top 3 Προϊόντα της {sel_p_tk}"
+    else:
+        active_prod_obj = next((p for p in prods_for_tk if p["name"] == sel_p_name), None)
+        target_prod_title = sel_p_name
+
+    # Show structured encyclopedia card if in DB
+    if active_prod_obj:
+        buyers_html = "<br>".join([f"• {_md_to_html_bold(b)}" for b in active_prod_obj["buyers_and_deals"]])
+        st.markdown(f"""
+        <div class="mkt-overview-box" style="border-left-color:#C084FC;">
+            <div class="mono" style="font-size:1.10rem; font-weight:700; color:#FF9900;">🧪 {active_prod_obj['name']} ({sel_p_tk})</div>
+            <div style="color:#00D4FF; font-size:0.86rem; margin-top:3px;"><b>{active_prod_obj['tagline']}</b></div>
+            <div style="margin-top:10px; line-height:1.55;">
+                <b>1. 🔬 Τι Ακριβώς Είναι:</b> {active_prod_obj['what_it_is']}<br><br>
+                <b>2. ⚙️ Πώς το Κάνει (Βήμα-Βήμα):</b> {active_prod_obj['how_it_works']}<br><br>
+                <b>3. 🎯 Γιατί το Κάνει:</b> {active_prod_obj['why_it_exists']}<br><br>
+                <b>4. 💰 Ποιοι το Αγόρασαν, Γιατί &amp; Πόσο Πλήρωσαν:</b><br>{buyers_html}<br><br>
+                <b>5. 🕵️ Φάκελος Investigator:</b> {_md_to_html_bold(active_prod_obj['investigator_note'])}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        # Clickable Product Dependencies (jump straight to related product OR ticker dossier!)
+        deps = active_prod_obj.get("dependencies") or []
+        if deps:
+            st.markdown("**🔗 ΚΛΙΚΑΜΠΛ ΕΞΑΡΤΗΣΕΙΣ ΠΡΟΪΟΝΤΟΣ (Πάτα για να δεις το συνδεδεμένο προϊόν ή το Dossier της εταιρείας):**")
+            dcols = st.columns(min(4, len(deps)))
+            for idx_dp, dep in enumerate(deps):
+                with dcols[idx_dp % len(dcols)]:
+                    if dep.get("prod_id"):
+                        if st.button(f"🧪 {dep['label']}", key=f"dep_pr_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
+                            # Find target product in DB
+                            tgt_p = next((x for x in PRODUCT_ENCYCLOPEDIA_DB.get(dep["ticker"], []) if x["id"] == dep["prod_id"]), None)
+                            open_product_in_encyclopedia(dep["ticker"], tgt_p["name"] if tgt_p else dep["label"], prod_id=dep["prod_id"], as_of_date=p_as_of)
+                            st.rerun()
+                    if st.button(f"🔎 Dossier {dep['ticker']}", key=f"dep_tk_{active_prod_obj['id']}_{idx_dp}", use_container_width=True):
+                        navigate_to_ticker_context(dep["ticker"], as_of_date=p_as_of)
+
+    # Live / Historical Deep Product Investigator Button (works for ANY stock & ANY product via Gemini + Multi-Site News!)
+    if st.button(f"🕵️ ΤΡΕΞΕ ΒΑΘΙΑ ΕΡΕΥΝΑ INVESTIGATOR ΓΙΑ «{target_prod_title}» ({sel_p_tk}) — ΝΕΑ + ΠΟΣΑ + ΚΟΥΤΣΟΜΠΟΛΙΑ", type="primary", use_container_width=True, key="run_deep_prod_inv_btn"):
+        with st.spinner(f"🕵️ Διασταύρωση ειδήσεων από πολλαπλά sites & βαθιά ανάλυση για {target_prod_title}..."):
+            p_news = fetch_multisource_cross_news(sel_p_tk, target_prod_title, as_of_date=p_as_of)
+            p_news_txt = "\n".join([f"- [{n['source']} | {n['date']}] {n['title']}" for n in p_news]) or "No specific product headlines."
+            if gemini_key:
+                ai_p_dive = run_gemini_product_deep_dive(gemini_key, sel_p_tk, target_prod_title, p_news_txt, as_of_date=p_as_of)
+                st.session_state["prod_deep_dive_out"] = ai_p_dive
+                st.session_state["prod_deep_dive_news"] = p_news
+            else:
+                st.warning("🔑 Βάλε το δωρεάν Gemini API Key στο αριστερό μενού για απεριόριστη ανάλυση οποιουδήποτε προϊόντος!")
+
+    if st.session_state.get("prod_deep_dive_out"):
+        st.markdown(f"<div class='boardroom-box'>\n\n{st.session_state['prod_deep_dive_out']}\n\n</div>", unsafe_allow_html=True)
+    if st.session_state.get("prod_deep_dive_news"):
+        with st.expander("🌐 Διασταυρωμένες Πηγές Ειδήσεων για το Προϊόν"):
+            for pn in st.session_state["prod_deep_dive_news"]:
+                st.markdown(f"- **[{pn['source']}]** [{pn['title']}]({pn['link']}) *({pn['date']})*")
+
+    # Browse ALL cataloged companies & products in clean lists
+    st.divider()
+    st.markdown("<div class='sec-hdr'>📚 ΚΑΤΑΛΟΓΟΣ ΟΛΩΝ ΤΩΝ ΠΡΟΪΟΝΤΩΝ ΑΝΑ ΕΤΑΙΡΕΙΑ (ΚΛΙΚ ΓΙΑ ΑΜΕΣΟ ΑΝΟΙΓΜΑ)</div>", unsafe_allow_html=True)
+    cat_cols = st.columns(3)
+    for idx_cat, tk_cat in enumerate(cat_tks):
+        with cat_cols[idx_cat % 3]:
+            st.markdown(f"<div class='cust-card'><div class='mono' style='font-weight:700; color:#FF9900;'>🏢 {tk_cat}</div></div>", unsafe_allow_html=True)
+            for pr_item in PRODUCT_ENCYCLOPEDIA_DB[tk_cat]:
+                if st.button(f"🧪 {pr_item['name'][:30]}", key=f"cat_btn_{pr_item['id']}", use_container_width=True):
+                    open_product_in_encyclopedia(tk_cat, pr_item["name"], prod_id=pr_item["id"], as_of_date=p_as_of)
+                    st.rerun()
 
 # ==============================================================================
 # TAB 1B: 🗺️ MARKET OVERVIEW, HEATMAP & DAILY MACRO SYNTHESIS
