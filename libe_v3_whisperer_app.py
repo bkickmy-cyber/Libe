@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.7",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.8",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.7 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.8 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -4022,10 +4022,11 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
 
     ins_sum = sec.get("insider_summary", {}) if sec.get("found") else {}
     ins_st = ins_sum.get("status", "NEUTRAL")
-    is_mega_cap = (mcap_eff or 0) >= 10_000_000_000
+    is_mid_or_large = (mcap_eff or 0) >= 2_000_000_000
     sells_usd = float(ins_sum.get("open_sells_usd", 0.0) or 0.0)
     sell_pct_mcap = (sells_usd / float(mcap_eff) * 100.0) if (mcap_eff and mcap_eff > 0) else 0.0
-    severe_insider_dump = (ins_st == "SUSPICIOUS_DUMP") and ((not is_mega_cap) or (sell_pct_mcap >= 0.15))
+    # Hard VETO only for Small/Penny Caps (<$2B) OR massive dumps >= 0.25% of Market Cap on Mid/Large/Mega-Caps!
+    severe_insider_dump = (ins_st == "SUSPICIOUS_DUMP") and ((not is_mid_or_large) or (sell_pct_mcap >= 0.25))
 
     if severe_insider_dump:
         score -= 22
@@ -4033,11 +4034,11 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         red_impacts.append("(-22 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Ύποπτες πωλήσεις insiders εκτός 10b5-1")
         lessons.append("⚖️ **Μάθημα Δικηγόρου (`Code S` εκτός `10b5-1`):** Χειροκίνητη πώληση στελέχους με $0 αγορές = κόκκινο σήμα.")
         wait_reasons.append("Να σταματήσουν οι πωλήσεις insiders")
-    elif ins_st == "SUSPICIOUS_DUMP" and is_mega_cap:
-        # Mega-Cap ($10B+) routine executive sale (<0.15% of MCap): mild note only, NEVER veto a Cash Cow!
+    elif ins_st == "SUSPICIOUS_DUMP" and is_mid_or_large:
+        # Mid/Large/Mega-Cap ($2B+) routine executive sale (<0.25% of MCap): mild note only, NEVER veto a breakout!
         score -= 4
-        red_flags.append(f"Πωλήσεις στελεχών Mega-Cap ({fmt_big_usd(sells_usd)} = {sell_pct_mcap:.4f}% του MCap — μικρό ποσοστό για κολοσσό).")
-        red_impacts.append(f"(-4 πόντοι — ΔΕΝ μπλοκάρει το BUY) Μικρές πωλήσεις στελεχών για Mega-Cap ({sell_pct_mcap:.4f}% MCap)")
+        red_flags.append(f"Πωλήσεις στελεχών ({fmt_big_usd(sells_usd)} = {sell_pct_mcap:.3f}% του MCap — μικρό ποσοστό για εταιρεία $2B+).")
+        red_impacts.append(f"(-4 πόντοι — ΔΕΝ μπλοκάρει το BUY) Μικρές πωλήσεις στελεχών ({sell_pct_mcap:.3f}% MCap)")
     elif ins_st == "BULLISH_CLUSTER":
         score += 14
         green_flags.append(f"ΙΣΧΥΡΗ ΑΓΟΡΑ C-SUITE: {ins_sum.get('headline', '')}")
@@ -4355,7 +4356,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.7 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.8 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4879,7 +4880,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.7")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.8")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4954,7 +4955,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.7</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.8</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5942,21 +5943,21 @@ with tab_tm:
 
         ot1, ot2, ot3, ot4, ot5 = st.columns([1.2, 1.2, 1.2, 1.2, 1.3])
         with ot1:
-            side_choice = st.selectbox("Κατεύθυνση", ["LONG (Αγορά)", "SHORT (Margin)"], key="tm_side_sel")
+            side_choice = st.selectbox("Κατεύθυνση", ["LONG (Αγορά)", "SHORT (Margin)"], key=f"tm_side_sel_{t_tk}_{t_cur}")
         with ot2:
             def_sh = max(1, int((tm_acc["cash_balance"] * 0.20) // max(0.01, px_now)))
-            sh_input = st.number_input("Μετοχές (Shares):", min_value=0.01, value=float(max(1, def_sh)), step=1.0, key="tm_sh_input")
+            sh_input = st.number_input("Μετοχές (Shares):", min_value=0.01, value=float(max(1, def_sh)), step=1.0, key=f"tm_sh_input_{t_tk}_{t_cur}")
         with ot3:
             def_sl = sug_sl_long if side_choice.startswith("LONG") else sug_sl_short
-            inp_sl = st.number_input("🛑 Stop-Loss ($):", min_value=0.01, value=float(def_sl), step=0.05, key="tm_sl_input")
+            inp_sl = st.number_input("🛑 Stop-Loss ($):", min_value=0.01, value=float(def_sl), step=0.05, key=f"tm_sl_input_{t_tk}_{t_cur}")
         with ot4:
             def_tp1 = sug_tp1_long if side_choice.startswith("LONG") else sug_tp1_short
             def_tp2 = sug_tp2_long if side_choice.startswith("LONG") else sug_tp2_short
-            inp_tp1 = st.number_input("🎯 Πρόφιτ 1 ($):", min_value=0.01, value=float(def_tp1), step=0.05, key="tm_tp1_input")
-            inp_tp2 = st.number_input("🎯 Πρόφιτ 2 ($):", min_value=0.01, value=float(def_tp2), step=0.05, key="tm_tp2_input")
+            inp_tp1 = st.number_input("🎯 Πρόφιτ 1 ($):", min_value=0.01, value=float(def_tp1), step=0.05, key=f"tm_tp1_input_{t_tk}_{t_cur}")
+            inp_tp2 = st.number_input("🎯 Πρόφιτ 2 ($):", min_value=0.01, value=float(def_tp2), step=0.05, key=f"tm_tp2_input_{t_tk}_{t_cur}")
         with ot5:
             def_ltp = sug_long_tp if side_choice.startswith("LONG") else sug_long_short
-            inp_long_tp = st.number_input("🏆 Μακροχρόνιο Πρόφιτ ($):", min_value=0.01, value=float(def_ltp), step=0.10, key="tm_ltp_input")
+            inp_long_tp = st.number_input("🏆 Μακροχρόνιο Πρόφιτ ($):", min_value=0.01, value=float(def_ltp), step=0.10, key=f"tm_ltp_input_{t_tk}_{t_cur}")
             st.write("")
             btn_lbl = "🟢 ΑΓΟΡΑ ΤΩΡΑ (LONG)" if side_choice.startswith("LONG") else "🔴 ΣΟΡΤ ΤΩΡΑ (SHORT)"
             if st.button(btn_lbl, type="primary", use_container_width=True, key="tm_exec_order_btn"):
@@ -6011,11 +6012,9 @@ with tab_tm:
                     st.toast(f"🔒 Έκλεισε {p['ticker']} ({pnl_p:+.2f}$)")
                     st.rerun()
 
-    # HISTORICAL MARKET OVERVIEW, MARKET CYCLE, SECTOR TRENDS & SHOCK NEWS STRICTLY AS OF t_cur (ZERO LOOK-AHEAD!)
-    with st.expander(f"🗺️ ΙΣΤΟΡΙΚΟ MARKET OVERVIEW, ΚΥΚΛΟΣ ΑΓΟΡΑΣ, ΚΛΑΔΟΙ & ΝΕΑ ΕΠΟΧΗΣ ({t_cur}) — Πάτα για Άνοιγμα", expanded=False):
-        if st.button(f"📡 ΦΟΡΤΩΣΕ ΚΥΚΛΟ ΑΓΟΡΑΣ, ΚΛΑΔΟΥΣ & ΝΕΑ ΣΤΙΣ {t_cur}", use_container_width=True, key=f"tm_load_mkt_{t_cur}"):
-            st.session_state["tm_mkt_loaded_date"] = t_cur
-        if st.session_state.get("tm_mkt_loaded_date") == t_cur:
+    # HISTORICAL MARKET OVERVIEW, MARKET CYCLE, SECTOR TRENDS & DECODED SHOCK NEWS STRICTLY AS OF t_cur (ZERO LOOK-AHEAD!)
+    with st.expander(f"🗺️ ΙΣΤΟΡΙΚΟ MARKET OVERVIEW, ΚΥΚΛΟΣ ΑΓΟΡΑΣ, ΤΑΣΕΙΣ ΚΛΑΔΩΝ & ΤΡΑΝΤΑΧΤΑ ΝΕΑ ΕΠΟΧΗΣ ({t_cur})", expanded=True):
+        if True:
             with st.spinner(f"⏳ Φόρτωση ιστορικού κύκλου αγοράς, κλάδων & ειδήσεων έως {t_cur}..."):
                 tm_tr = fetch_sector_megatrends_and_shocks(as_of_date=t_cur)
             tm_cyc = tm_tr.get("cycle") or {"name": "🧭 ΚΥΚΛΟΣ ΕΠΟΧΗΣ", "color": "#FF9900", "desc": "", "phase_idx": 3}
@@ -6050,10 +6049,24 @@ with tab_tm:
 
             tm_shocks = tm_tr.get("shocks") or []
             if tm_shocks:
-                st.markdown(f"**🚨 Τρανταχτά Νέα Εποχής (έως {t_cur}):**")
-                tr_tm_sh = run_gemini_translate_news_gr(gemini_key, [s["title"] for s in tm_shocks[:6]]) if gemini_key else [s["title"] for s in tm_shocks[:6]]
-                for sk, gr_t in zip(tm_shocks[:6], tr_tm_sh):
-                    st.markdown(f"- **{gr_t}** *({sk['source']} — {sk['date']})*")
+                st.markdown(f"**🚨 Τρανταχτά Νέα Εποχής (έως {t_cur} — Μετάφραση, Τι Σημαίνει & Μετοχές):**")
+                dec_tm = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in tm_shocks[:6]]) if gemini_key else []
+                for idx_ts, sk in enumerate(tm_shocks[:6]):
+                    d_it = dec_tm[idx_ts] if idx_ts < len(dec_tm) and isinstance(dec_tm[idx_ts], dict) else {}
+                    gr_t = d_it.get("title_gr") or sk["title"]
+                    m_gr = d_it.get("meaning_gr") or ""
+                    t_aff = d_it.get("tickers") or ""
+                    imp_l = d_it.get("impact") or ""
+                    sum_h = f"<div style='font-size:0.82rem; color:#E2E8F0; margin-top:4px;'><b>💡 Τι σημαίνει:</b> {m_gr}</div>" if m_gr else ""
+                    tk_h = f"<div class='mono' style='font-size:0.78rem; color:#00FF9C; margin-top:3px;'><b>🎯 Μετοχές:</b> <code>{t_aff}</code> | {imp_l}</div>" if t_aff else ""
+                    st.markdown(
+                        f'<div class="shock-news-card">'
+                        f'<div style="font-size:0.90rem; font-weight:700; color:#FF9900;">🚨 {gr_t}</div>'
+                        f'{sum_h}{tk_h}'
+                        f'<div class="mono" style="font-size:0.74rem; color:#94A3B8; margin-top:3px;">Πηγή: {sk["source"]} | {sk["date"]}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True
+                    )
 
 
     # Render full Inspector as of t_cur WITH Stop & Profit lines plotted on Chart!
