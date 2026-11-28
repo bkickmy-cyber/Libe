@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.8",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.9",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.8 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.9 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -3177,25 +3177,77 @@ def run_gemini_translate_news_gr(api_key: str, headlines: list) -> list:
     return headlines
 
 
+def _local_decode_single_shock(title: str) -> dict:
+    """Instant local Greek decoder fallback so NO shock news card is ever blank (even on API rate limit)."""
+    tl = (title or "").lower()
+    if any(k in tl for k in ("nvidia", "nvda", "huang", "marvell", "arm ", "amd", "micron", "applied materials", "chip", "semiconductor")):
+        tks = []
+        if "nvidia" in tl or "huang" in tl: tks.append("NVDA")
+        if "marvell" in tl: tks.append("MRVL")
+        if "arm" in tl: tks.append("ARM")
+        if "amd" in tl: tks.append("AMD")
+        if "micron" in tl: tks.append("MU")
+        if "intel" in tl: tks.append("INTC")
+        if not tks: tks = ["NVDA", "AMD", "SMH"]
+        if "SMH" not in tks: tks.append("SMH")
+        is_neg = any(w in tl for w in ("probe", "sec ", "resign", "drop", "slide", "fall", "cut", "ban", "not filing"))
+        return {
+            "title_gr": title,
+            "meaning_gr": (
+                "Αρνητική εξέλιξη / αβεβαιότητα στον κλάδο των ημιαγωγών (AI Chips) — αυξάνει τη μεταβλητότητα και πιέζει τις αποτιμήσεις των tech leaders."
+                if is_neg else
+                "Ισχυρό momentum στον κλάδο AI & ημιαγωγών — οδηγεί τον Nasdaq και τα θεσμικά κεφάλαια σε tech/chips."
+            ),
+            "tickers": ", ".join(tks[:4]),
+            "impact": "🔴 ΑΡΝΗΤΙΚΟ" if is_neg else "🟢 ΘΕΤΙΚΟ",
+        }
+    if any(k in tl for k in ("fed", "powell", "warsh", "rate", "hike", "cut", "bond", "yield", "treasury", "monetary")):
+        is_neg = any(w in tl for w in ("hike", "rattle", "break", "boxed", "inflation"))
+        return {
+            "title_gr": title,
+            "meaning_gr": "Εξέλιξη γύρω από τη Fed, τα επιτόκια και τα ομόλογα — επηρεάζει άμεσα το κόστος χρήματος, τις μετοχές ανάπτυξης (QQQ) και τη ρευστότητα.",
+            "tickers": "SPY, QQQ, TLT, IWM",
+            "impact": "🔴 ΑΡΝΗΤΙΚΟ" if is_neg else "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ",
+        }
+    if any(k in tl for k in ("bitcoin", "btc", "crypto", "ethereum", "solana", "blackrock")):
+        return {
+            "title_gr": title,
+            "meaning_gr": "Θεσμικές ροές και μακροοικονομικές προσδοκίες στα κρυπτονομίσματα — δείκτης όρεξης για ρίσκο (risk-on/risk-off) στην αγορά.",
+            "tickers": "BTC, COIN, MSTR, MARA",
+            "impact": "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ",
+        }
+    if any(k in tl for k in ("hong kong", "china", "beijing", "tariff", "exchange")):
+        return {
+            "title_gr": title,
+            "meaning_gr": "Εξέλιξη στις ασιατικές αγορές / κανονιστικό πλαίσιο — επηρεάζει τη ρευστότητα και τις κινεζικές μετοχές που διαπραγματεύονται στις ΗΠΑ.",
+            "tickers": "BABA, FXI, KWEB, JD",
+            "impact": "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ",
+        }
+    if any(k in tl for k in ("earnings", "nasdaq", "dow", "s&p", "record", "rally")):
+        return {
+            "title_gr": title,
+            "meaning_gr": "Κλίμα ευρύτερης αγοράς και εταιρικών αποτελεσμάτων — καθορίζει αν η τάση ευνοεί breakouts ή κατοχύρωση κερδών.",
+            "tickers": "SPY, QQQ, DIA, IWM",
+            "impact": "🟢 ΘΕΤΙΚΟ" if any(w in tl for w in ("roar", "record", "up", "high", "rising")) else "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ",
+        }
+    return {
+        "title_gr": title,
+        "meaning_gr": "Σημαντική είδηση αγοράς που μπορεί να επηρεάσει το βραχυπρόθεσμο κλίμα και τη μεταβλητότητα.",
+        "tickers": "SPY, QQQ",
+        "impact": "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ",
+    }
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
-def run_gemini_decode_shocks_gr(api_key: str, headlines: list) -> list:
-    """
-    Translates each shock news headline into Greek AND returns a structured summary:
-      - title_gr: Μετάφραση τίτλου στα Ελληνικά
-      - meaning_gr: Τι σημαίνει αυτό για την αγορά (1-2 κοφτερές προτάσεις)
-      - tickers: Μετοχές/ETFs που επηρεάζονται (π.χ. NVDA, AMD, SMH, BTC)
-      - impact: 🟢 ΘΕΤΙΚΟ / 🔴 ΑΡΝΗΤΙΚΟ / 🟡 ΜΙΚΤΟ
-    Uses strict JSON output so it never breaks layout!
-    """
-    if not api_key or not headlines:
-        return []
-    joined = "\n".join([f"{i+1}. {h}" for i, h in enumerate(headlines[:10])])
+def _gemini_decode_shocks_cached(api_key: str, headlines_tuple: tuple) -> list:
+    """Cached Gemini JSON decoder — raises on failure so empty results are NEVER cached!"""
+    joined = "\n".join([f"{i+1}. {h}" for i, h in enumerate(headlines_tuple[:10])])
     prompt = (
-        "Είσαι Hedge Fund Analyst. Για ΚΑΘΕ έναν από τους παρακάτω αγγλικούς τίτλους ειδήσεων, "
-        "επίστρεψε ένα JSON array (ακριβώς τόσα αντικείμενα όσα οι τίτλοι, με την ίδια σειρά) με πεδία:\n"
+        "Είσαι κορυφαίος Hedge Fund Analyst. Για ΚΑΘΕ έναν από τους παρακάτω αγγλικούς τίτλους ειδήσεων, "
+        "επίστρεψε ΜΟΝΟ ένα έγκυρο JSON array (ακριβώς τόσα αντικείμενα όσα οι τίτλοι, με την ίδια σειρά) με αυτά τα 4 πεδία:\n"
         '- "title_gr": φυσική, κοφτερή μετάφραση του τίτλου στα Ελληνικά\n'
         '- "meaning_gr": 1-2 σύντομες προτάσεις στα Ελληνικά τι σημαίνει αυτό στην πράξη για την αγορά\n'
-        '- "tickers": λίστα με τα 2-4 πιο σχετικά tickers/ETFs (π.χ. "NVDA, AMD, SMH" ή "SPY, TLT, QQQ")\n'
+        '- "tickers": 2-4 σχετικά tickers/ETFs με κόμμα (π.χ. "NVDA, AMD, SMH" ή "SPY, TLT, QQQ")\n'
         '- "impact": ένα από "🟢 ΘΕΤΙΚΟ", "🔴 ΑΡΝΗΤΙΚΟ", "🟡 ΠΡΟΣΟΧΗ / ΜΙΚΤΟ"\n\n'
         "ΤΙΤΛΟΙ:\n" + joined
     )
@@ -3204,7 +3256,8 @@ def run_gemini_decode_shocks_gr(api_key: str, headlines: list) -> list:
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"}
     }
-    for mdl in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]:
+    last_err = ""
+    for mdl in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
             r = requests.post(url, headers=hdrs, json=payload, timeout=40)
@@ -3212,11 +3265,43 @@ def run_gemini_decode_shocks_gr(api_key: str, headlines: list) -> list:
                 raw_txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
                 raw_txt = re.sub(r"^```json\s*|\s*```$", "", raw_txt, flags=re.I).strip()
                 parsed = json.loads(raw_txt)
+                if isinstance(parsed, dict):
+                    for v in parsed.values():
+                        if isinstance(v, list):
+                            parsed = v
+                            break
                 if isinstance(parsed, list) and len(parsed) > 0:
                     return parsed
-        except Exception:
+            else:
+                last_err = f"{mdl} HTTP {r.status_code}"
+        except Exception as e:
+            last_err = f"{mdl} {e}"
             continue
-    return []
+    raise RuntimeError(last_err or "Gemini decode failed")
+
+
+def run_gemini_decode_shocks_gr(api_key: str, headlines: list) -> list:
+    """Calls Gemini JSON decoder (never caching errors) and merges with instant local Greek fallback!"""
+    if not headlines:
+        return []
+    hl_slice = [str(h) for h in headlines[:10]]
+    ai_list = []
+    if api_key and api_key.strip():
+        try:
+            ai_list = _gemini_decode_shocks_cached(api_key.strip(), tuple(hl_slice))
+        except Exception:
+            ai_list = []
+    out = []
+    for i, h in enumerate(hl_slice):
+        fb = _local_decode_single_shock(h)
+        item = ai_list[i] if (i < len(ai_list) and isinstance(ai_list[i], dict)) else {}
+        out.append({
+            "title_gr": (item.get("title_gr") or "").strip() or fb["title_gr"],
+            "meaning_gr": (item.get("meaning_gr") or "").strip() or fb["meaning_gr"],
+            "tickers": (item.get("tickers") or "").strip() or fb["tickers"],
+            "impact": (item.get("impact") or "").strip() or fb["impact"],
+        })
+    return out
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -4356,7 +4441,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.8 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.9 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4880,7 +4965,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.8")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.9")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4955,7 +5040,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.8</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.9</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5157,10 +5242,8 @@ with tab_tr:
 
     st.markdown("<div class='sec-hdr'>🚨 ΤΑ ΠΙΟ ΤΡΑΝΤΑΧΤΑ ΝΕΑ, ΣΚΑΝΔΑΛΑ &amp; SHOCKS ΤΗΣ ΑΓΟΡΑΣ (ΜΕΤΑΦΡΑΣΗ + ΤΙ ΣΗΜΑΙΝΕΙ + ΜΕΤΟΧΕΣ)</div>", unsafe_allow_html=True)
     if shocks:
-        decoded_shocks = []
-        if gemini_key:
-            with st.spinner("🧠 Το Gemini μεταφράζει & αναλύει κάθε είδηση (τι σημαίνει + ποιες μετοχές επηρεάζονται)..."):
-                decoded_shocks = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in shocks])
+        with st.spinner("🧠 Ανάλυση & μετάφραση κάθε είδησης (τι σημαίνει + ποιες μετοχές επηρεάζονται)..."):
+            decoded_shocks = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in shocks])
         for idx_sk, sk in enumerate(shocks):
             dec = decoded_shocks[idx_sk] if idx_sk < len(decoded_shocks) and isinstance(decoded_shocks[idx_sk], dict) else {}
             gr_t = dec.get("title_gr") or sk["title"]
@@ -6050,7 +6133,7 @@ with tab_tm:
             tm_shocks = tm_tr.get("shocks") or []
             if tm_shocks:
                 st.markdown(f"**🚨 Τρανταχτά Νέα Εποχής (έως {t_cur} — Μετάφραση, Τι Σημαίνει & Μετοχές):**")
-                dec_tm = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in tm_shocks[:6]]) if gemini_key else []
+                dec_tm = run_gemini_decode_shocks_gr(gemini_key, [s["title"] for s in tm_shocks[:6]])
                 for idx_ts, sk in enumerate(tm_shocks[:6]):
                     d_it = dec_tm[idx_ts] if idx_ts < len(dec_tm) and isinstance(dec_tm[idx_ts], dict) else {}
                     gr_t = d_it.get("title_gr") or sk["title"]
