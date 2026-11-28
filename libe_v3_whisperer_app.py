@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.1",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.2",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -369,7 +369,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.1 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.2 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2080,11 +2080,14 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
         return {"ok": False}
 
     log_rets = np.log(closes / closes.shift(1)).dropna()
-    mu_hist = float(log_rets.mean())
-    sigma = float(log_rets.std())
+    mu_hist = float(log_rets.tail(60).mean()) if len(log_rets) >= 20 else float(log_rets.mean())
+    # Calibrated EWMA + 60d blended volatility for tighter, more realistic cones
+    ewma_vol = float(log_rets.ewm(span=20, adjust=False).std().iloc[-1]) if len(log_rets) >= 10 else float(log_rets.std())
+    base_vol = float(log_rets.tail(60).std())
+    sigma = 0.55 * ewma_vol + 0.45 * base_vol
     if np.isnan(sigma) or sigma <= 0.002:
-        sigma = 0.025
-    sigma = min(sigma, 0.065)
+        sigma = 0.022
+    sigma = min(sigma, 0.052)
 
     # Combine Inspector Score + Financial Monkey into a realistic annualized drift (-25% to +28% / yr)
     score_ann = ((float(ev_score) - 52.0) / 48.0) * 0.18
@@ -2216,8 +2219,8 @@ def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
         ))
 
     fig.add_trace(go.Scatter(
-        x=g_dates, y=ghost["p50"], name="👻 Μέση Πορεία (50%)",
-        line=dict(color="rgba(0, 212, 255, 0.85)", width=1.8, dash="dot")
+        x=g_dates, y=ghost["p50"], name="👻 Φάντασμα (Άσπρη Γραμμή 50%)",
+        line=dict(color="#FFFFFF", width=2.2)
     ))
 
     for m_idx, m_lbl in [(63, "3Μ"), (126, "6Μ"), (252, "1Χ")]:
@@ -2280,7 +2283,7 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
         ghost_lo = open_p0 * np.exp(bar_mu * t_steps - 1.45 * bar_sig * np.sqrt(t_steps))
         fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_hi, name="👻 Gap Ghost Bull", line=dict(color="rgba(0,255,156,0.45)", width=1.1, dash="dash")), row=1, col=1)
         fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_lo, name="👻 Gap Ghost Bear", line=dict(color="rgba(255,51,85,0.45)", width=1.1, dash="dash"), fill="tonexty", fillcolor="rgba(168,85,247,0.10)"), row=1, col=1)
-        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_med, name="👻 Gap Ghost Μέσο", line=dict(color="rgba(0,212,255,0.65)", width=1.3, dash="dot")), row=1, col=1)
+        fig.add_trace(go.Scatter(x=df_3h.index, y=ghost_med, name="👻 Gap Ghost (Άσπρη)", line=dict(color="#FFFFFF", width=1.8)), row=1, col=1)
 
     vcols = ["#00FF9C" if c >= o else "#FF3355" for c, o in zip(df_3h["Close"], df_3h["Open"])]
     fig.add_trace(go.Bar(x=df_3h.index, y=df_3h["Volume"], name="Volume", marker_color=vcols, opacity=0.75), row=2, col=1)
@@ -3940,7 +3943,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.1 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.2 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -3970,19 +3973,36 @@ DELIVER EXACTLY THESE 6 SECTIONS:
 5. **🎭 ΜΕΣΑ ΑΠΟ ΚΛΕΙΣΤΕΣ ΠΟΡΤΕΣ (Διάλογος Δ.Σ. με Ύφος, Κουτσομπολιά & Ωμή Μετάφραση):** Use the real executive names & animal badges, show body language/tone in italics, make them debate the ACTUAL news and {filing_doc} findings, and add **⚖️ Μετάφραση Whisperer** underneath (mark as analytical simulation grounded in filings).
 6. **🎯 ΣΥΜΠΕΡΑΣΜΑ & ΣΧΕΔΙΟ ΜΑΧΗΣ ({grade}):** Action plan today + macro link.
 """
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    clean_key = api_key.strip()
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": clean_key}
+    models_to_try = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
+
+    # Auto-discover active models for this key if needed
+    try:
+        rm = requests.get("https://generativelanguage.googleapis.com/v1beta/models", headers=hdrs, timeout=10)
+        if rm.status_code == 200:
+            live_mdls = [
+                m.get("name", "").replace("models/", "")
+                for m in rm.json().get("models", [])
+                if "generateContent" in (m.get("supportedGenerationMethods") or [])
+                and "flash" in m.get("name", "").lower()
+            ]
+            if live_mdls:
+                models_to_try = list(dict.fromkeys(live_mdls + models_to_try))
+    except Exception:
+        pass
+
     last_err = ""
-    for mdl in models_to_try:
+    for mdl in models_to_try[:5]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
-            hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
             r = requests.post(url, headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=55)
             if r.status_code == 200:
                 data = r.json()
                 return data["candidates"][0]["content"]["parts"][0]["text"]
             last_err = f"{mdl} -> HTTP {r.status_code}: {r.text[:220]}"
             if r.status_code in (400, 403):
-                break  # Invalid API key — no point retrying other models
+                break
         except Exception as e:
             last_err = f"{mdl} -> {e}"
     raise RuntimeError(last_err)
@@ -4444,7 +4464,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.1")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.2")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4519,7 +4539,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.1</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.2</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
