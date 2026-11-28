@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.0",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.1",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -369,7 +369,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.0 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.1 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1409,30 +1409,125 @@ BEARISH_CATALYST_KW = [
 
 @st.cache_data(ttl=600, show_spinner=False)
 def fetch_spy_day_context() -> dict:
-    """Fetches SPY daily trend & last session context to align gap decisions with broad market direction."""
+    """
+    Hedge Fund Manager Multi-Factor Market Brain (v6.1):
+      - Technical Structure: SPY vs EMA20 & EMA50 (never fooled by a 1-day bear-market bounce!)
+      - Breadth: IWM (Small Caps) vs QQQ (Mega Tech)
+      - Fear & Rates: VIX level/move & US 10Y Yield (^TNX)
+      - Calendar Flows: End-of-Month / End-of-Quarter Fund Rebalancing / Window Dressing check
+      - Macro/Political/SEC News Scan: Fed, CPI, Tariffs, Geopolitics, SEC
+    """
     try:
-        h = yf.Ticker("SPY").history(period="2mo", interval="1d", auto_adjust=False)
-        if h is not None and len(h) >= 20:
-            h = h.dropna(subset=["Close"])
-            last = h.iloc[-1]
-            prev = h.iloc[-2]
-            px = float(last["Close"])
-            chg = (px / float(prev["Close"]) - 1.0) * 100.0
-            ema20 = float(h["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
-            ema50 = float(h["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
-            bullish_spy = (px > ema20 and chg >= -0.4) or (chg >= 0.8)
-            return {
-                "ok": True,
-                "price": round(px, 2),
-                "day_chg_pct": round(chg, 2),
-                "above_ema20": px > ema20,
-                "above_ema50": px > ema50,
-                "bullish": bullish_spy,
-                "label": f"SPY ${px:.2f} ({chg:+.2f}%) | {'🟢 ΑΝΟΔΙΚΗ ΤΑΣΗ' if bullish_spy else '🔴 ΠΙΕΣΗ / ΑΔΥΝΑΜΗ'}",
-            }
+        h = yf.Ticker("SPY").history(period="3mo", interval="1d", auto_adjust=False)
+        if h is None or len(h) < 20:
+            raise ValueError("Insufficient SPY history")
+        h = h.dropna(subset=["Close"])
+        last = h.iloc[-1]
+        prev = h.iloc[-2]
+        px = float(last["Close"])
+        chg = (px / float(prev["Close"]) - 1.0) * 100.0
+        ema20 = float(h["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+        ema50 = float(h["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
+        above_20 = px > ema20
+        above_50 = px > ema50
+
+        # Parallel quick pull of VIX, 10Y, IWM, QQQ
+        aux = {}
+        def _p_aux(sym):
+            try:
+                ah = yf.Ticker(sym).history(period="5d", interval="1d", auto_adjust=False)
+                if ah is not None and len(ah) >= 2:
+                    c1, c0 = float(ah["Close"].iloc[-1]), float(ah["Close"].iloc[-2])
+                    return sym, c1, (c1 / c0 - 1.0) * 100.0 if c0 > 0 else 0.0
+            except Exception:
+                pass
+            return sym, None, 0.0
+
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for sym, val, dchg in ex.map(_p_aux, ["^VIX", "^TNX", "IWM", "QQQ"]):
+                aux[sym] = (val, dchg)
+
+        vix_px, vix_chg = aux.get("^VIX", (18.0, 0.0))
+        tnx_px, tnx_chg = aux.get("^TNX", (4.2, 0.0))
+        _, iwm_chg = aux.get("IWM", (0.0, 0.0))
+        _, qqq_chg = aux.get("QQQ", (0.0, 0.0))
+
+        # Score the Market Regime (0..100, >55 = Bullish Risk-On, <45 = Bearish Pressure)
+        m_score = 50
+        notes = []
+
+        if above_20 and above_50:
+            m_score += 18
+            notes.append("Δομή SPY πάνω από EMA20 & EMA50")
+        elif not above_20 and chg > 0.5:
+            m_score -= 12
+            notes.append(f"Bounce ({chg:+.1f}%) αλλά ΚΑΤΩ από EMA20 (δομική πίεση/bear rally)")
+        elif not above_20:
+            m_score -= 18
+            notes.append("SPY κάτω από EMA20 (καθοδική πίεση)")
+
+        # Breadth check (Small caps confirming or diverging?)
+        if iwm_chg > 0.3 and qqq_chg > 0.3:
+            m_score += 10
+            notes.append(f"Ευρύ Breadth (IWM {iwm_chg:+.1f}% / QQQ {qqq_chg:+.1f}%)")
+        elif iwm_chg < -0.5 and qqq_chg > 0.2:
+            m_score -= 8
+            notes.append(f"Κούφιο ράλι — πέφτουν τα Small Caps (IWM {iwm_chg:+.1f}%)")
+        elif iwm_chg < -0.5 and qqq_chg < -0.5:
+            m_score -= 10
+            notes.append(f"Γενικευμένες πωλήσεις (IWM {iwm_chg:+.1f}% / QQQ {qqq_chg:+.1f}%)")
+
+        # VIX & 10Y Rates check
+        if vix_px is not None:
+            if vix_px >= 24.0 or (vix_chg >= 6.0 and chg > 0):
+                m_score -= 14
+                notes.append(f"VIX ψηλά/ανησυχία ({vix_px:.1f}, {vix_chg:+.1f}%) — hedging funds")
+            elif vix_px <= 17.5:
+                m_score += 8
+                notes.append(f"Ήρεμος VIX ({vix_px:.1f})")
+
+        if tnx_px is not None and (tnx_px >= 4.50 or tnx_chg >= 2.2):
+            m_score -= 8
+            notes.append(f"Πίεση από 10ετές ομόλογο ({tnx_px:.2f}%, {tnx_chg:+.1f}%)")
+
+        # Calendar Flow: End-of-Month / End-of-Quarter Fund Rebalancing check!
+        today_d = date.today()
+        if today_d.day >= 26 or today_d.day <= 2:
+            notes.append("📅 Τέλος/Αρχή Μήνα: πιθανό Fund Rebalancing (προσοχή σε ψεύτικα πρωινά gaps)")
+
+        # News / Macro / Political / SEC headline scan
+        macro_warn_hits = []
+        try:
+            for it in (yf.Ticker("SPY").news or [])[:6]:
+                c = it.get("content", it)
+                tl = (c.get("title") or it.get("title") or "").lower()
+                if any(k in tl for k in ("tariff", "war", "geopolit", "sec ", "inflation", "cpi ", "powell", "fed ", "recession", "shutdown", "rebalanc")):
+                    macro_warn_hits.append(tl[:60])
+        except Exception:
+            pass
+        if macro_warn_hits:
+            m_score -= 6
+            notes.append("📰 Ενεργά Macro/Πολιτικά/Fed νέα στο ταμπλό")
+
+        m_score = int(max(0, min(100, m_score)))
+        bullish_spy = m_score >= 54
+        regime_tag = "🟢 RISK-ON" if m_score >= 60 else ("🔴 ΠΙΕΣΗ / ΑΔΥΝΑΜΗ" if m_score <= 46 else "🟡 ΜΙΚΤΗ / ΠΡΟΣΟΧΗ")
+        hf_brief = " • ".join(notes[:4])
+
+        return {
+            "ok": True,
+            "price": round(px, 2),
+            "day_chg_pct": round(chg, 2),
+            "above_ema20": above_20,
+            "above_ema50": above_50,
+            "bullish": bullish_spy,
+            "hf_score": m_score,
+            "hf_brief": hf_brief,
+            "label": f"SPY ${px:.2f} ({chg:+.2f}%) | {regime_tag} (HF {m_score}/100)",
+        }
     except Exception:
         pass
-    return {"ok": False, "price": 0.0, "day_chg_pct": 0.0, "above_ema20": True, "above_ema50": True, "bullish": True, "label": "SPY N/A"}
+    return {"ok": False, "price": 0.0, "day_chg_pct": 0.0, "above_ema20": True, "above_ema50": True, "bullish": True, "hf_score": 55, "hf_brief": "N/A", "label": "SPY N/A"}
 
 
 def compute_key_levels(hist_df: pd.DataFrame, cur_px: float, prev_close: float) -> dict:
@@ -3845,7 +3940,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.1 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -3879,8 +3974,9 @@ DELIVER EXACTLY THESE 6 SECTIONS:
     last_err = ""
     for mdl in models_to_try:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
-            r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=55)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
+            r = requests.post(url, headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=55)
             if r.status_code == 200:
                 data = r.json()
                 return data["candidates"][0]["content"]["parts"][0]["text"]
@@ -4348,7 +4444,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.0")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.1")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4365,7 +4461,7 @@ with st.sidebar:
         manual_key = st.text_input("Αλλαγή API Key (προαιρετικό)", type="password")
         gemini_key = manual_key.strip() if manual_key.strip() else default_secret_key
     else:
-        gemini_key = st.text_input("Paste Δωρεάν Gemini API Key:", type="password", placeholder="AIzaSy...")
+        gemini_key = st.text_input("Paste Δωρεάν Gemini API Key:", type="password", placeholder="AQ.Ab8R... ή AIzaSy...")
         st.caption("Δωρεάν από aistudio.google.com/apikey (δεν ζητάει κάρτα!)")
 
     lang_mode = st.selectbox("Γλώσσα AI Ανάλυσης", [
@@ -4423,7 +4519,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.0</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.1</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -4499,10 +4595,12 @@ with tab_ov:
         regime_txt = "🟡 <b>ΜΙΚΤΗ / ΕΠΙΛΕΚΤΙΚΗ ΑΓΟΡΑ:</b> Παίζουμε αυστηρά μετοχές με βαρύ Tier-1 καταλύτη πάνω σε καθαρά επίπεδα (pVAH/pVAL/PM High-Low)."
 
     news_ov_html = "<br>".join([f"• {hl}" for hl in (ov_data.get("spy_news") or [])[:4]]) or "• Χωρίς έκτακτους τίτλους."
+    hf_ctx = fetch_spy_day_context()
     st.markdown(f"""
     <div class="mkt-overview-box">
-        <b>🧠 ΕΠΕΞΗΓΗΣΗ ΑΓΟΡΑΣ ΣΗΜΕΡΑ (SPY • VIX • ISM PMI {ism_mfg:.1f}/{ism_srv:.1f}):</b><br>
-        {regime_txt}<br><br>
+        <b>🧠 HEDGE FUND MANAGER MARKET BRAIN ({hf_ctx.get('label', 'SPY')} | ISM PMI {ism_mfg:.1f}/{ism_srv:.1f}):</b><br>
+        {regime_txt}<br>
+        <div style="margin-top:6px; color:#00D4FF; font-size:0.85rem;"><b>🔍 Πολυπαραγοντική Ανάγνωση (EMA20/50 • Breadth IWM/QQQ • VIX • 10Y • Rebalancing • Fed/Πολιτικά):</b><br>{hf_ctx.get('hf_brief', '')}</div><br>
         <b>📰 Τι κινεί την αγορά σήμερα (Κύριοι Τίτλοι):</b><br>{news_ov_html}
     </div>
     """, unsafe_allow_html=True)
