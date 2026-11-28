@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.5",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v6.6",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.5 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/6.6 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2788,7 +2788,6 @@ def run_best_breakdowns_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> l
 
 @st.cache_data(ttl=1800, show_spinner=False)
 
-@st.cache_data(ttl=1800, show_spinner=False)
 def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 20_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5) -> dict:
     """
     Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news) STRICTLY AS OF as_of_str,
@@ -3151,8 +3150,6 @@ def run_gemini_trends_and_shocks_brief(api_key: str, sectors_txt: str, shocks_tx
     return ""
 
 
-@st.cache_data(ttl=900, show_spinner=False)
-
 @st.cache_data(ttl=1800, show_spinner=False)
 def run_gemini_translate_news_gr(api_key: str, headlines: list) -> list:
     """Translates a list of English market/shock headlines into crisp Greek using Gemini."""
@@ -3164,7 +3161,7 @@ def run_gemini_translate_news_gr(api_key: str, headlines: list) -> list:
         "Επίστρεψε ΜΟΝΟ τις αριθμημένες γραμμές (1., 2., κ.λπ.) χωρίς εισαγωγή:\n" + joined
     )
     hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key.strip()}
-    for mdl in ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
+    for mdl in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
             r = requests.post(url, headers=hdrs, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30)
@@ -3983,12 +3980,22 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
 
     ins_sum = sec.get("insider_summary", {}) if sec.get("found") else {}
     ins_st = ins_sum.get("status", "NEUTRAL")
-    if ins_st == "SUSPICIOUS_DUMP":
+    is_mega_cap = (mcap_eff or 0) >= 10_000_000_000
+    sells_usd = float(ins_sum.get("open_sells_usd", 0.0) or 0.0)
+    sell_pct_mcap = (sells_usd / float(mcap_eff) * 100.0) if (mcap_eff and mcap_eff > 0) else 0.0
+    severe_insider_dump = (ins_st == "SUSPICIOUS_DUMP") and ((not is_mega_cap) or (sell_pct_mcap >= 0.15))
+
+    if severe_insider_dump:
         score -= 22
         red_flags.append(f"ΥΠΟΠΤΕΣ ΠΩΛΗΣΕΙΣ C-SUITE/Δ.Σ.: {ins_sum.get('headline', '')}")
         red_impacts.append("(-22 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Ύποπτες πωλήσεις insiders εκτός 10b5-1")
         lessons.append("⚖️ **Μάθημα Δικηγόρου (`Code S` εκτός `10b5-1`):** Χειροκίνητη πώληση στελέχους με $0 αγορές = κόκκινο σήμα.")
         wait_reasons.append("Να σταματήσουν οι πωλήσεις insiders")
+    elif ins_st == "SUSPICIOUS_DUMP" and is_mega_cap:
+        # Mega-Cap ($10B+) routine executive sale (<0.15% of MCap): mild note only, NEVER veto a Cash Cow!
+        score -= 4
+        red_flags.append(f"Πωλήσεις στελεχών Mega-Cap ({fmt_big_usd(sells_usd)} = {sell_pct_mcap:.4f}% του MCap — μικρό ποσοστό για κολοσσό).")
+        red_impacts.append(f"(-4 πόντοι — ΔΕΝ μπλοκάρει το BUY) Μικρές πωλήσεις στελεχών για Mega-Cap ({sell_pct_mcap:.4f}% MCap)")
     elif ins_st == "BULLISH_CLUSTER":
         score += 14
         green_flags.append(f"ΙΣΧΥΡΗ ΑΓΟΡΑ C-SUITE: {ins_sum.get('headline', '')}")
@@ -4046,7 +4053,7 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     score = int(max(0, min(100, score)))
     buy_blocked_by = None
 
-    if dilution_risk == "HIGH - OFFERING DANGER" or ins_st == "SUSPICIOUS_DUMP" or len(f_reds) >= 3:
+    if dilution_risk == "HIGH - OFFERING DANGER" or severe_insider_dump or len(f_reds) >= 3:
         score = min(score, 42)
         action_grade = "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
         css_cls = "verdict-avoid"
@@ -4306,7 +4313,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v6.5 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v6.6 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4830,7 +4837,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.5")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v6.6")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -4905,7 +4912,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.5</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v6.6</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5110,13 +5117,16 @@ with tab_tr:
         tr_shock_titles = run_gemini_translate_news_gr(gemini_key, [s["title"] for s in shocks]) if gemini_key else [s["title"] for s in shocks]
         for sk, gr_t in zip(shocks, tr_shock_titles):
             orig_sub = f"<div style='font-size:0.74rem; color:#64748B; margin-top:2px;'>({sk['title']})</div>" if (gemini_key and gr_t != sk["title"]) else ""
-            st.markdown(f"""
-            <div class="shock-news-card">
-                <div style="font-size:0.93rem; font-weight:700; color:#FF9900;">🚨 {gr_t}</div>
-                {orig_sub}
-                <div class="mono" style="font-size:0.76rem; color:#94A3B8; margin-top:4px;">Πηγή: {sk['source']} &nbsp;|&nbsp; {sk['date']} &nbsp;|&nbsp; <a href="{sk['link']}" target="_blank" style="color:#00D4FF;">Άνοιγμα Είδησης ↗</a></div>
-            </div>
-            """, unsafe_allow_html=True)
+            card_html = (
+                f'<div class="shock-news-card">'
+                f'<div style="font-size:0.93rem; font-weight:700; color:#FF9900;">🚨 {gr_t}</div>'
+                f'{orig_sub}'
+                f'<div class="mono" style="font-size:0.76rem; color:#94A3B8; margin-top:4px;">'
+                f'Πηγή: {sk["source"]} &nbsp;|&nbsp; {sk["date"]} &nbsp;|&nbsp; '
+                f'<a href="{sk["link"]}" target="_blank" style="color:#00D4FF;">Άνοιγμα Είδησης ↗</a>'
+                f'</div></div>'
+            )
+            st.markdown(card_html, unsafe_allow_html=True)
     else:
         st.info("Δεν βρέθηκαν έκτακτα shock news αυτή τη στιγμή.")
 
