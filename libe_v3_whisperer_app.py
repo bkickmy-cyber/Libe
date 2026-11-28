@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.9",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v8.0",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -402,7 +402,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.9 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/8.0 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2421,6 +2421,43 @@ def fetch_actual_future_for_ghost_check(ticker: str, as_of_date: str, days_forwa
         return pd.Series(dtype=float)
 
 
+def detect_mc_whiteline_breakout(ghost: dict, actual_fut: pd.Series) -> dict:
+    """
+    Detects when the actual price breaks UP through the Monte Carlo White Median Line (p50)
+    (e.g., PLTR breaking above its white line after a post-dump consolidation -> strong BUY signal!).
+    """
+    if not ghost.get("ok") or actual_fut is None or len(actual_fut) < 5:
+        return {"found": False}
+    g_ser = pd.Series(ghost["p50"], index=pd.to_datetime(ghost["dates"]).normalize())
+    act = actual_fut.copy()
+    act.index = pd.to_datetime(act.index).normalize()
+    aligned = pd.DataFrame({"act": act, "p50": g_ser}).dropna()
+    if len(aligned) < 4:
+        return {"found": False}
+
+    # Find first clean upward breakout above white line (p50) after spending at least 1 bar at/below or pulling back
+    was_below = False
+    for idx_i in range(len(aligned)):
+        dt_i = aligned.index[idx_i]
+        a_v = float(aligned["act"].iloc[idx_i])
+        w_v = float(aligned["p50"].iloc[idx_i])
+        if a_v <= w_v * 1.005:
+            was_below = True
+        elif was_below and a_v > w_v * 1.015:
+            end_px = float(aligned["act"].iloc[-1])
+            gain_pct = (end_px / a_v - 1.0) * 100.0 if a_v > 0 else 0.0
+            return {
+                "found": True,
+                "date": dt_i,
+                "date_str": str(dt_i)[:10],
+                "price": round(a_v, 2),
+                "p50": round(w_v, 2),
+                "end_price": round(end_px, 2),
+                "gain_since_bo_pct": round(gain_pct, 1),
+            }
+    return {"found": False}
+
+
 def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
     """Plots recent Daily Close + translucent Ghost Candlesticks (1Y) + Bull/Bear Cone (+ Actual Realized Path in Backtest!)."""
     hist = mkt["hist"].tail(65)
@@ -2466,6 +2503,15 @@ def plot_mc_ghost_chart(mkt: dict, ghost: dict, actual_fut: pd.Series = None):
             x=actual_fut.index, y=actual_fut.values, name="✅ ΠΡΑΓΜΑΤΙΚΗ ΠΟΡΕΙΑ (ΕΩΣ ΣΗΜΕΡΑ)",
             line=dict(color="#FACC15", width=2.8)
         ))
+        wl_bo = detect_mc_whiteline_breakout(ghost, actual_fut)
+        if wl_bo.get("found"):
+            fig.add_trace(go.Scatter(
+                x=[wl_bo["date"]], y=[wl_bo["price"]], mode="markers+text",
+                marker=dict(symbol="star", size=16, color="#00FF9C", line=dict(width=1.8, color="#FFFFFF")),
+                text=[f"🚀 WHITE-LINE BUY ${wl_bo['price']:.2f}"],
+                textposition="top center", textfont=dict(color="#00FF9C", size=10),
+                name="🚀 White-Line Breakout BUY"
+            ))
 
     fig.update_layout(
         title=dict(
@@ -4499,7 +4545,24 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     # Hard VETO only for Small/Penny Caps (<$2B) OR massive dumps >= 0.25% of Market Cap on Mid/Large/Mega-Caps!
     severe_insider_dump = (ins_st == "SUSPICIOUS_DUMP") and ((not is_mid_or_large) or (sell_pct_mcap >= 0.25))
 
-    if severe_insider_dump:
+    # Check if this is a powerhouse / fortress / monopoly company (CF+ or strong cash/growth/margin & clean SEC)
+    is_powerhouse_biz = (
+        dilution_risk == "LOW"
+        and len(f_reds) == 0
+        and (runway_months == 999.0 or (cash > debt * 1.5 and cash > 100_000_000))
+        and (is_mid_or_large or (mkt.get("gross_margin_yf") or 0) >= 0.55)
+    )
+    dump_wait_mode = False
+
+    if severe_insider_dump and is_powerhouse_biz:
+        # Powerhouse company (e.g. PLTR before AIP wave) with insider cash-out: do NOT crush score! Flag as Wait-Out-Dump!
+        dump_wait_mode = True
+        score -= 6
+        red_flags.append(f"ΠΡΟΣΩΡΙΝΟ INSIDER DUMP ΣΕ ΔΥΝΑΤΗ ΕΤΑΙΡΕΙΑ: {ins_sum.get('headline', '')} — Περιμένουμε να φύγει το dump και μετά πετάμε ψηλά!")
+        red_impacts.append("(-6 πόντοι — ΔΕΝ μηδενίζει την εταιρεία!) Προσωρινό Insider Cash-Out σε ισχυρό business — περιμένουμε να απορροφηθεί το dump")
+        lessons.append("⚖️ **Μάθημα Deal-Maker (Dump σε Δυνατή Εταιρεία):** Σε εταιρείες-μονοπώλια με CF+, τα στελέχη συχνά κάνουν cash-out μήνες πριν σκάσει νέο προϊόν (π.χ. AIP) — μελετάμε και χτυπάμε BUY μόλις απορροφηθεί η πίεση!")
+        wait_reasons.append("Να απορροφηθεί το insider dump & breakout πάνω από τη λευκή γραμμή/EMA50")
+    elif severe_insider_dump:
         score -= 22
         red_flags.append(f"ΥΠΟΠΤΕΣ ΠΩΛΗΣΕΙΣ C-SUITE/Δ.Σ.: {ins_sum.get('headline', '')}")
         red_impacts.append("(-22 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Ύποπτες πωλήσεις insiders εκτός 10b5-1")
@@ -4567,12 +4630,17 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     score = int(max(0, min(100, score)))
     buy_blocked_by = None
 
-    if dilution_risk == "HIGH - OFFERING DANGER" or severe_insider_dump or len(f_reds) >= 3:
+    if dilution_risk == "HIGH - OFFERING DANGER" or (severe_insider_dump and not dump_wait_mode) or len(f_reds) >= 3:
         score = min(score, 42)
         action_grade = "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
         css_cls = "verdict-avoid"
         buy_blocked_by = "ΚΟΚΚΙΝΟ ΒΕΤΟ (Dilution / Suspicious Insider Dump / Τοξικό SEC Filing)"
         exec_mode = "DO NOT TOUCH — Τα Red Flags έριξαν βέτο στην αγορά."
+    elif dump_wait_mode and score >= 58:
+        action_grade = "⏳ ΠΕΡΙΜΕΝΟΥΜΕ ΝΑ ΦΥΓΕΙ ΤΟ DUMP — ΜΕΤΑ ΠΕΤΑΜΕ ΨΗΛΑ!"
+        css_cls = "verdict-spike"
+        buy_blocked_by = "Η εταιρεία είναι ΘΗΡΙΟ (υψηλό σκορ & ισχυρά θεμελιώδη), απλά τώρα υπάρχει προσωρινό Insider Cash-Out/Dump — τη μελετάμε και βαράμε BUY μόλις απορροφηθεί!"
+        exec_mode = f"ΜΗΝ ΤΗΝ ΠΕΤΑΞΕΙΣ! Ισχυρή εταιρεία ({score}/100) σε προσωρινό insider dump. Παρακολούθηση για Breakout πάνω από **${mkt['breakout_lvl']:.2f}** (ή σπάσιμο της λευκής γραμμής Monte Carlo) για δυνατό BUY!"
     elif score < 48:
         action_grade = "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
         css_cls = "verdict-avoid"
@@ -4808,7 +4876,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.9 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v8.0 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -4836,7 +4904,7 @@ DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thor
 1. **🏢 ΑΚΤΙΝΟΓΡΑΦΙΑ «ΜΕΧΡΙ ΚΑΙ ΤΟΥΣ ΤΟΙΧΟΥΣ»:** What they actually sell, business model, who pays them, real competitors, and pricing power.
 2. **🧪 ΚΑΙΝΟΤΟΜΑ ΠΡΟΪΟΝΤΑ ΣΤΟ ΕΠΑΚΡΟ (ΑΚΡΙΒΗΣ ΤΕΧΝΙΚΗ ΡΟΗ) & «ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ» (2–3 ΝΑΥΑΡΧΙΔΕΣ):** Pick **2 to 3 flagship / innovative products** of {ticker} (e.g., for PLTR: AIP, Foundry, Gotham; for ASTS: BlueBird satellites; for RKLB: Electron, Neutron; for HOOD: Gold, Legend — adapt to {ticker}!). For EACH product explicitly break down:
    - **⚙️ Πώς Δουλεύει Βήμα-Βήμα (Μηχανισμός στο Έπακρο):** Explain the exact technical chain from start to finish (e.g. «ο δορυφόρος/αισθητήρας παίρνει το σήμα -> περνάει από το Χ σύστημα -> το AI/λογισμικό κάνει Υ -> καταλήγει στον πελάτη ως Ζ»). Be super detailed and crystal clear!
-   - **Ποιος το έχει αγοράσει:** Name specific countries, governments/agencies, or corporate clients — and **include the client's stock Ticker** whenever the buyer is a publicly traded company!
+   - **🏢 Ποιος το Έχει Αγοράσει (ΥΠΟΧΡΕΩΤΙΚΑ ΟΝΟΜΑΣΤΙΚΑ + TICKERS):** List **at least 3 to 5 SPECIFIC, NAMED real buyers** for this product (exact countries/ministries/agencies like `US Army`, `UK NHS`, `NATO`, `NASA`, AND exact public corporate clients with their **Stock Ticker in parentheses** e.g. `BP (BP)`, `Airbus (AIR.PA)`, `United Airlines (UAL)`, `AT&T (T)`, `Verizon (VZ)`, `Wendy's (WEN)`, `Ferrari (RACE)`). NEVER write vague phrases like «μεγάλες εταιρείες» or «διάφορα κράτη» without naming specific real customers & tickers!
    - **🐒 ΤΕΣΤ ΜΕ ΜΑΪΜΟΥΔΕΣ (3 κριτήρια):**
      * **Πωλήσεις / Ζήτηση:** Score `/10` + animal/monkey badge (e.g., 🚀 Γορίλας Πωλήσεων vs 🐒 Μαϊμού).
      * **Λειτουργικότητα:** Score `/10` — does it truly work in production or is it hype?
@@ -4851,7 +4919,8 @@ DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thor
    - **💰 Πού Επενδύουν Ακριβώς τα Χρήματά τους (από Ισολογισμό / 8-K / 10-K):** Are they letting cash sit/burn, or investing aggressively? Cite **exact** facilities, buildings, data centers, factories, R&D labs, or M&A mentioned in the filings/data — and read between the lines (e.g., «αν αγόρασαν/νοίκιασαν νέα μονάδα ή έριξαν τεράστιο CapEx/R&D εκεί, μάλλον ετοιμάζουν κρυφό υπερ-προϊόν ή μαζική κλιμάκωση!»).
    - **Τι ύποπτο βλέπει ο Inspector κάτω από το χαλί** (αν υπάρχει) που δεν έχει πάρει χαμπάρι ακόμα η αγορά.
    - **Ποιο προϊόν, συμβόλαιο ή κρυφός καταλύτης θα δουλέψει εκρηκτικά** ακόμα κι αν το Monte Carlo διστάζει.
-   - **⏰ ΩΜΗ ΓΝΩΜΗ & TIMING INSPECTOR («Απ' ότι μαθαίνω από την αγορά / τα κουτσομπολιά...»):** Give a bold, concrete timing call grounded in the data & upcoming catalysts: **Αγοράζουμε εδώ ΣΗΜΕΡΑ, ΑΥΡΙΟ, σε 1 ΜΗΝΑ (π.χ. μετά τα earnings / pullback) ή ΜΑΚΡΥΑ;** Explain clearly WHY this exact timing!
+   - **🎭 Το Παιχνίδι των Insiders (Dump / Cash-Out Πριν τον Μεγάλο Καταλύτη & Μονοπώλιο):** Evaluate whether this company is quasi-governmental or near-monopoly with recurring contracts and a huge product wave coming in 3–6 months (like PLTR before AIP exploded). Ask candidly: **Μήπως ο CEO/CFO κάνουν cash-out τώρα για να κλειδώσουν ρευστότητα ή να επαναγοράσουν/ασκήσουν φθηνότερα πριν σκάσουν οι μαζικές πωλήσεις του νέου προϊόντος σε 5–6 μήνες;** Connect the insider selling timeline directly to the product testing/rollout cycle — so if we are in a temporary dump before liftoff, state clearly **«Περιμένουμε να φύγει το dump και μετά βαράμε BUY!»**
+   - **⏰ ΩΜΗ ΓΝΩΜΗ & TIMING INSPECTOR («Απ' ότι μαθαίνω από την αγορά / τα κουτσομπολιά...»):** Give a bold, concrete timing call grounded in the data & upcoming catalysts: **Αγοράζουμε εδώ ΣΗΜΕΡΑ, ΑΥΡΙΟ, σε 1 ΜΗΝΑ (π.χ. μετά τα earnings / pullback / όταν φύγει το dump ή σπάσει η λευκή γραμμή) ή ΜΑΚΡΥΑ;** Explain clearly WHY this exact timing!
 6. **📰 ΜΕΤΑΦΡΑΣΗ ΝΕΩΝ & ΚΥΝΙΚΗ ΑΠΟΨΗ ΤΟΥ INSPECTOR:** Top headlines + «🕵️ Άποψη Inspector: Real fuel or fluff/trap?».
 7. **⚖️ ΜΑΘΗΜΑΤΑ ΔΙΚΗΓΟΡΟΥ & ΟΙΚΟΝΟΜΟΛΟΓΟΥ:** Teach 3-4 key terms relevant to this exact stock in plain street-smart language.
 8. **🎭 ΜΕΣΑ ΑΠΟ ΚΛΕΙΣΤΕΣ ΠΟΡΤΕΣ (Διάλογος Δ.Σ. με Ύφος, Κουτσομπολιά & Ωμή Μετάφραση):** Use the real executive names & animal badges, show body language/tone in italics, make them debate the ACTUAL news, products, difficulties, and {filing_doc} findings, and add **⚖️ Μετάφραση Whisperer** underneath (mark as analytical simulation grounded in filings).
@@ -5377,6 +5446,24 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                 else:
                     verdict_g = f"⚠️ ΕΣΠΑΣΕ ΚΑΤΩ ΑΠΟ ΤΟ BEAR ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Πραγματική τιμή ${p_end_act:.2f} < Bear ${lo_b:.2f} στις {d_end_act}."
                 st.markdown(f"<div class='r-result-box'><b>🎯 ΕΠΑΛΗΘΕΥΣΗ ΦΑΝΤΑΣΜΑΤΟΣ (BACKTEST ΕΩΣ ΣΗΜΕΡΑ):</b> {verdict_g}</div>", unsafe_allow_html=True)
+                wl_bo_info = detect_mc_whiteline_breakout(px_ghost, act_fut)
+                if wl_bo_info.get("found"):
+                    st.markdown(
+                        f"<div class='verdict-buynow' style='padding:10px 14px; font-size:0.86rem;'>"
+                        f"🚀 <b>MONTE CARLO WHITE-LINE BREAKOUT BUY SIGNAL:</b> Στις <b>{wl_bo_info['date_str']}</b> η τιμή έσπασε ανοδικά τη λευκή γραμμή (p50) στα <code>${wl_bo_info['price']:.2f}</code> "
+                        f"(vs p50 <code>${wl_bo_info['p50']:.2f}</code>) → Απόδοση μέχρι σήμερα (<code>${wl_bo_info['end_price']:.2f}</code>): "
+                        f"<b>{wl_bo_info['gain_since_bo_pct']:+.1f}%</b>!</div>",
+                        unsafe_allow_html=True
+                    )
+            elif not as_of_date:
+                idx_1m_wl = min(21, len(px_ghost["p50"]) - 1)
+                wl_1m_px = round(float(px_ghost["p50"][idx_1m_wl]), 2)
+                st.markdown(
+                    f"<div class='r-result-box'><b>🚀 WHITE-LINE BREAKOUT BUY TRIGGER (LIVE):</b> "
+                    f"Αν η μετοχή περάσει και κρατήσει καθαρά πάνω από τη λευκή γραμμή 30ημ (<code>${wl_1m_px:.2f}</code>) με όγκο, "
+                    f"ενεργοποιείται ισχυρό <b>White-Line Outperformance Buy Signal</b>!</div>",
+                    unsafe_allow_html=True
+                )
 
 
     return {"mkt": mkt, "sec": sec, "ev": ev}
@@ -5388,7 +5475,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.9")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v8.0")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5463,7 +5550,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.9</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v8.0</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
