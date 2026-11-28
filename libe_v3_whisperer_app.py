@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v11.2 BACKLOG & ZERO-BUG EDITION",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v11.3 FREE APIs & HOLD DIFF EDITION",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -572,7 +572,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/11.2 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/11.3 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -3142,20 +3142,172 @@ def show_stock_quick_popup(ticker: str, ism_mfg: float, ism_srv: float, as_of_da
             st.markdown(f"- {rf}")
 
     st.divider()
-    pa1, pa2, pa3 = st.columns([1.4, 1.3, 1.1])
+    pa1, pa2, pa3, pa4 = st.columns([1.25, 1.15, 1.1, 0.9])
     with pa1:
-        if st.button(f"🔬 Πλήρες SPY Dossier ({tk})", type="primary", use_container_width=True, key=f"pop_full_dos_{tk}"):
+        if st.button(f"🔬 Πλήρες Dossier", type="primary", use_container_width=True, key=f"pop_full_dos_{tk}"):
             st.session_state.pop("popup_ticker", None)
             navigate_to_ticker_context(tk, as_of_date=as_of_date)
     with pa2:
-        if st.button(f"🧪 Φάκελος Προϊόντων ({tk})", use_container_width=True, key=f"pop_prod_enc_{tk}"):
+        if st.button(f"🧪 Προϊόντα", use_container_width=True, key=f"pop_prod_enc_{tk}"):
             st.session_state.pop("popup_ticker", None)
             open_product_in_encyclopedia(tk, None, as_of_date=as_of_date)
             st.rerun()
     with pa3:
-        if st.button("⬅️ Πίσω / Κλείσιμο", use_container_width=True, key=f"pop_close_{tk}"):
+        wl_p = load_watchlist()
+        if tk not in wl_p:
+            if st.button("🕶️ Βάλε HOLD", use_container_width=True, key=f"pop_add_hold_{tk}"):
+                wl_p[tk] = build_hold_static_snapshot(tk, mkt, sec, ev)
+                save_watchlist(wl_p)
+                st.toast(f"🕶️ {tk} μπήκε στο HOLD ({wl_p[tk]['added_pretty']})!")
+                st.rerun()
+        else:
+            st.button("✅ Στο HOLD", disabled=True, use_container_width=True, key=f"pop_in_hold_{tk}")
+    with pa4:
+        if st.button("⬅️ Πίσω", use_container_width=True, key=f"pop_close_{tk}"):
             st.session_state.pop("popup_ticker", None)
             st.rerun()
+
+
+# ==============================================================================
+# v11.3 FREE APIs HUB ($0 COST — ZERO API KEY REQUIRED!) + GREEK HOLD TIMESTAMP
+# ==============================================================================
+FREE_APIS_REGISTRY = [
+    {"name": "SEC EDGAR API", "type": "Filings / XBRL / Form 4 / 13D-13G", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "Yahoo Finance (yfinance + RSS)", "type": "OHLCV / Options / Fundamentals / News", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "FRED (Federal Reserve St. Louis CSV)", "type": "US Building Permits, Fed Funds, 10Y-2Y, CPI", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "Stooq Historical CSV API", "type": "Backup Daily OHLCV (Anti-Rate-Limit)", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "Google News Multi-Wire RSS", "type": "Reuters / Bloomberg / WSJ / SeekingAlpha / Benzinga", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "Binance Futures Public API", "type": "BTC Funding Rate & Open Interest", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "OKX Perpetuals Public API", "type": "Backup Crypto Funding & Swaps", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+    {"name": "SEC Press & 8-K Wire", "type": "Real-Time Corporate Events & Offerings", "cost": "FREE ($0)", "status": "🟢 ACTIVE"},
+]
+
+GR_WEEKDAYS = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
+
+
+def now_athens_stamp() -> dict:
+    """Returns structured Greece/Athens Day, Date, Time and ISO string for static HOLD snapshots."""
+    try:
+        ts = pd.Timestamp.now(tz="Europe/Athens")
+    except Exception:
+        ts = pd.Timestamp.now()
+    return {
+        "day_gr": GR_WEEKDAYS[ts.weekday()],
+        "date_gr": ts.strftime("%d/%m/%Y"),
+        "time_gr": ts.strftime("%H:%M"),
+        "iso": ts.strftime("%Y-%m-%d %H:%M"),
+        "pretty": f"{GR_WEEKDAYS[ts.weekday()]} {ts.strftime('%d/%m/%Y')} • {ts.strftime('%H:%M')} (GR)",
+    }
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_fred_macro_csv(series_id: str) -> dict:
+    """Fetches official Federal Reserve (FRED) macro data directly via free CSV endpoint — ZERO API key needed!"""
+    try:
+        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+        df = pd.read_csv(url)
+        if df is None or df.empty or len(df.columns) < 2:
+            return {"ok": False}
+        df.columns = ["Date", "Value"]
+        df["Value"] = pd.to_numeric(df["Value"], errors="coerce")
+        df = df.dropna(subset=["Value"])
+        if len(df) < 2:
+            return {"ok": False}
+        last_v = float(df["Value"].iloc[-1])
+        prev_v = float(df["Value"].iloc[-2])
+        last_dt = str(df["Date"].iloc[-1])[:10]
+        chg = last_v - prev_v
+        return {"ok": True, "series_id": series_id, "value": last_v, "prev": prev_v, "chg": chg, "date": last_dt, "series": df.tail(36)}
+    except Exception:
+        return {"ok": False}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_stooq_ohlcv_fallback(ticker: str) -> pd.DataFrame:
+    """Free Stooq Daily OHLCV CSV fallback in case Yahoo Finance rate-limits."""
+    try:
+        sym = f"{ticker.lower().strip()}.us"
+        url = f"https://stooq.com/q/d/l/?s={sym}&i=d"
+        df = pd.read_csv(url)
+        if df is None or df.empty or "Close" not in df.columns:
+            return pd.DataFrame()
+        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+        df = df.dropna(subset=["Date", "Close"]).set_index("Date").sort_index()
+        return df.tail(260)
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_free_multi_wire_news(ticker: str, as_of_date: str = None, max_items: int = 10) -> list:
+    """Aggregates free real-time news from Yahoo Finance RSS + Google News Multi-Wire (Reuters/Bloomberg/WSJ/SeekingAlpha/Benzinga)."""
+    items, seen = [], set()
+    tk = (ticker or "").upper().strip()
+
+    if not as_of_date:
+        try:
+            y_rss = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={urllib.parse.quote(tk)}&region=US&lang=en-US"
+            r = requests.get(y_rss, headers={"User-Agent": "Mozilla/5.0"}, timeout=7)
+            if r.status_code == 200:
+                root = ET.fromstring(r.content)
+                for it in root.findall(".//item")[:6]:
+                    title = (it.findtext("title") or "").strip()
+                    pub = (it.findtext("pubDate") or "")[:16]
+                    link = (it.findtext("link") or "").strip()
+                    if title and title not in seen:
+                        seen.add(title)
+                        items.append({"title": title, "source": "Yahoo Finance RSS", "date": pub, "link": link})
+        except Exception:
+            pass
+
+    for g_it in fetch_multisource_cross_news(tk, "earnings OR contract OR backlog OR insider OR SEC", as_of_date=as_of_date):
+        t = g_it.get("title", "").strip()
+        if t and t not in seen:
+            seen.add(t)
+            items.append(g_it)
+
+    return items[:max_items]
+
+
+def build_hold_static_snapshot(ticker: str, mkt: dict, sec: dict, ev: dict) -> dict:
+    """Creates a frozen static snapshot with Day, Date, Time (Athens GR), Price, Score, Grade, Sales, Insiders, Monkey/Backlog & Headlines."""
+    stmp = now_athens_stamp()
+    ins = (sec.get("insider_summary") or {}) if sec.get("found") else {}
+    cur_p_obj = (PRODUCT_ENCYCLOPEDIA_DB.get(ticker) or [{}])[0]
+    ms = compute_product_monkey_scores(ticker, cur_p_obj, mkt_snap=mkt)
+    rev_g = mkt.get("rev_growth_yf")
+    if rev_g is None and sec.get("found") and (sec.get("xbrl") or {}).get("rev_yoy_pct") is not None:
+        rev_g = sec["xbrl"]["rev_yoy_pct"] / 100.0
+    latest_ev_dt = (sec.get("recent_events") or [{}])[0].get("date", "") if sec.get("found") else ""
+
+    return {
+        "ticker": ticker,
+        "added_at": stmp["iso"],
+        "added_pretty": stmp["pretty"],
+        "added_day_gr": stmp["day_gr"],
+        "added_date_gr": stmp["date_gr"],
+        "added_time_gr": stmp["time_gr"],
+        "added_price": round(float(mkt["price"]), 2),
+        "added_score": int(ev["score"]),
+        "added_grade": str(ev["action_grade"]),
+        "added_uptrend": bool(ev["in_uptrend"]),
+        "added_rvol": round(float(mkt.get("rvol_5d_max", 1.0)), 2),
+        "added_rev_growth": round(float(rev_g) * 100.0, 1) if (rev_g is not None and not np.isnan(rev_g)) else None,
+        "added_dilution_risk": str(ev.get("dilution_risk", "LOW")),
+        "added_insider_status": str(ins.get("status", "NEUTRAL")),
+        "added_insider_buys_usd": float(ins.get("open_buys_usd", 0.0) or 0.0),
+        "added_insider_sells_usd": float(ins.get("open_sells_usd", 0.0) or 0.0),
+        "added_cash": float(ev.get("cash") or 0.0),
+        "added_debt": float(ev.get("debt") or 0.0),
+        "added_monkey_avg": float(ms["avg"]),
+        "added_backlog": float(ms["backlog"]),
+        "added_latest_sec_date": latest_ev_dt,
+        "target_breakout": round(float(mkt["breakout_lvl"]), 2),
+        "support_lvl": round(float(mkt["support_lvl"]), 2),
+        "wait_reason": ev["default_wait_reason"],
+        "keywords": "contract, backlog, refinancing, fda, approval, guidance, offering, dilution, buyout, earnings",
+        "saved_headlines": [n["title"] for n in (mkt.get("news") or [])[:8]],
+    }
 
 
 def build_short_plan(mkt: dict, ev: dict) -> dict:
@@ -6882,7 +7034,11 @@ def fetch_market_snapshot(ticker: str, as_of_date: str = None) -> dict:
         hist = tk.history(period="9mo", interval="1d", auto_adjust=False)
 
     if hist is None or hist.empty or len(hist) < 15:
-        return {"ok": False, "error": f"Ανεπαρκή ημερήσια δεδομένα τιμής για {ticker}" + (f" στις {as_of_date}." if as_of_date else ".")}
+        stooq_df = fetch_stooq_ohlcv_fallback(ticker)
+        if stooq_df is not None and len(stooq_df) >= 15:
+            hist = stooq_df
+        else:
+            return {"ok": False, "error": f"Ανεπαρκή ημερήσια δεδομένα τιμής για {ticker}" + (f" στις {as_of_date}." if as_of_date else ".")}
 
     hist = hist.dropna(subset=["Close", "Volume"]).copy()
     idx_dt = pd.to_datetime(hist.index)
@@ -7530,20 +7686,30 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
 # LIVE WATCHLIST RADAR CHECKER
 # ==============================================================================
 def evaluate_watched_stock_signal(tk: str, watch_item: dict, ism_mfg: float, ism_srv: float) -> dict:
+    """Computes Live Signal + COMPLETE DIFF vs Frozen Static HOLD Snapshot (Price, Score, Status, Sales, Insiders, SEC, Multi-Wire News)."""
     mkt = fetch_market_snapshot(tk)
     sec = fetch_sec_company_data(tk, parse_form4_xml=True, scan_latest_filings=False)
     if not mkt.get("ok"):
-        return {"ok": False, "ticker": tk, "signal": "⚠️ ERROR", "signal_type": "hold", "lead_headline": "Σφάλμα", "mkt": None, "sec": None, "ev": None}
+        return {"ok": False, "ticker": tk, "signal": "⚠️ ERROR", "signal_type": "hold", "lead_headline": "Σφάλμα", "changes": [], "mkt": None, "sec": None, "ev": None}
 
     ev = score_company(mkt, sec, ism_mfg, ism_srv)
     old_titles = set(watch_item.get("saved_headlines") or [])
     custom_kws = [k.strip().lower() for k in (watch_item.get("keywords") or "").split(",") if k.strip()]
 
-    pos_hits, toxic_hits, custom_hits = [], [], []
-    for n in mkt.get("news", []):
-        title = n["title"]
+    combined_news = list(mkt.get("news") or [])
+    seen_t = {n.get("title", "") for n in combined_news}
+    for mw in fetch_free_multi_wire_news(tk, max_items=6):
+        if mw["title"] not in seen_t:
+            seen_t.add(mw["title"])
+            combined_news.append(mw)
+
+    pos_hits, toxic_hits, custom_hits, new_news_list = [], [], [], []
+    for n in combined_news:
+        title = n.get("title", "")
         t_low = title.lower()
         is_new = title not in old_titles
+        if is_new and title:
+            new_news_list.append(n)
         if any(kw in t_low for kw in TOXIC_NEWS_KW):
             toxic_hits.append({**n, "is_new": is_new})
         elif any(kw in t_low for kw in custom_kws):
@@ -7552,28 +7718,87 @@ def evaluate_watched_stock_signal(tk: str, watch_item: dict, ism_mfg: float, ism
             pos_hits.append({**n, "is_new": is_new})
 
     saved_date = (watch_item.get("added_at") or "")[:10]
-    new_dil = [d for d in (sec.get("dilution_filings_12m") or []) if saved_date and d["date"] >= saved_date]
-    price_broke_out = mkt["price"] >= float(watch_item.get("target_breakout") or mkt["breakout_lvl"])
+    new_dil = [d for d in (sec.get("dilution_filings_12m") or []) if d.get("date", "") >= saved_date] if sec.get("found") else []
+    new_8k = [e for e in (sec.get("recent_events") or []) if e.get("date", "") > saved_date] if sec.get("found") else []
+    ins_now = (sec.get("insider_summary") or {}) if sec.get("found") else {}
+    cur_p_obj = (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0]
+    ms_now = compute_product_monkey_scores(tk, cur_p_obj, mkt_snap=mkt)
 
-    if new_dil or toxic_hits or ev["action_grade"].startswith("🔴"):
-        signal = "🚨 ΜΑΚΡΥΑ! (Κίνδυνος / Κακό Νέο)"
-        signal_type = "avoid"
-        lead_headline = (f"Νέο SEC {new_dil[0]['form']} ({new_dil[0]['date']})" if new_dil else (toxic_hits[0]["title"] if toxic_hits else "Ύποπτες πωλήσεις/Dilution"))
-    elif (custom_hits or pos_hits) and ev["score"] >= 62 and ev["in_uptrend"]:
-        signal = "🔥 BUY NOW! (Ήρθε το Νέο + Ανοδική Τάση)"
-        signal_type = "buy"
-        lead_headline = (custom_hits[0]["title"] if custom_hits else pos_hits[0]["title"])
-    elif price_broke_out and ev["in_uptrend"] and ev["score"] >= 66:
-        signal = "🔥 BUY NOW! (Έσπασε το Breakout!)"
-        signal_type = "buy"
-        lead_headline = f"Η τιμή (${mkt['price']:.2f}) έσπασε το Breakout (${watch_item.get('target_breakout', mkt['breakout_lvl']):.2f})"
+    changes = []
+    old_px = float(watch_item.get("added_price") or mkt["price"])
+    cur_px = float(mkt["price"])
+    px_diff_pct = ((cur_px / old_px) - 1.0) * 100.0 if old_px > 0 else 0.0
+    if px_diff_pct >= 2.0:
+        changes.append(f"📈 **Τιμή ΑΝΕΒΗΚΕ:** `${old_px:.2f}` → **`${cur_px:.2f}` ({px_diff_pct:+.1f}%)**")
+    elif px_diff_pct <= -2.0:
+        changes.append(f"📉 **Τιμή ΕΠΕΣΕ:** `${old_px:.2f}` → **`${cur_px:.2f}` ({px_diff_pct:+.1f}%)**")
     else:
-        signal = "🕶️ ΣΕ ΑΝΑΜΟΝΗ (Καμία επιβεβαίωση ακόμα)"
-        signal_type = "hold"
-        lead_headline = mkt["news"][0]["title"] if mkt.get("news") else "Χωρίς νέο καταλύτη."
+        changes.append(f"➖ **Τιμή Σταθερή:** `${old_px:.2f}` → `${cur_px:.2f}` ({px_diff_pct:+.1f}%)")
 
-    return {"ok": True, "ticker": tk, "signal": signal, "signal_type": signal_type, "lead_headline": lead_headline, "mkt": mkt, "sec": sec, "ev": ev}
+    old_sc = watch_item.get("added_score")
+    if old_sc is not None:
+        sc_delta = int(ev["score"]) - int(old_sc)
+        if sc_delta != 0:
+            ic_s = "🟢" if sc_delta > 0 else "🔴"
+            changes.append(f"{ic_s} **Inspector Score:** `{old_sc}/100` → **`{ev['score']}/100` ({sc_delta:+d})**")
+    old_gr = watch_item.get("added_grade")
+    if old_gr and old_gr != ev["action_grade"]:
+        changes.append(f"🚦 **Αλλαγή Στάτους:** `{old_gr}` → **`{ev['action_grade']}`**")
 
+    t_bo = float(watch_item.get("target_breakout") or mkt["breakout_lvl"])
+    t_sl = float(watch_item.get("support_lvl") or mkt["support_lvl"])
+    if cur_px >= t_bo:
+        changes.append(f"🚀 **BREAKOUT TRIGGERED!** Η τιμή πέρασε πάνω από το στόχο Breakout (`${t_bo:.2f}`)!")
+    elif cur_px <= t_sl:
+        changes.append(f"🛑 **ΣΠΑΣΙΜΟ ΣΤΗΡΙΞΗΣ!** Η τιμή έπεσε κάτω από το Stop/Support (`${t_sl:.2f}`)!")
+
+    old_up = watch_item.get("added_uptrend")
+    if old_up is not None and bool(old_up) != bool(ev["in_uptrend"]):
+        changes.append(f"📊 **Αλλαγή Τάσης Daily (EMA50):** `{'UPTREND' if old_up else 'BELOW EMA50'}` → **`{'✅ UPTREND' if ev['in_uptrend'] else '⚠️ BELOW EMA50'}`**")
+
+    cur_rg = mkt.get("rev_growth_yf")
+    cur_rg_pct = round(float(cur_rg) * 100.0, 1) if (cur_rg is not None and not np.isnan(cur_rg)) else None
+    old_rg_pct = watch_item.get("added_rev_growth")
+    if old_rg_pct is not None and cur_rg_pct is not None and abs(cur_rg_pct - old_rg_pct) >= 1.0:
+        changes.append(f"💰 **Πωλήσεις (YoY):** `{old_rg_pct:+.1f}%` → **`{cur_rg_pct:+.1f}%`**")
+    old_mk = watch_item.get("added_monkey_avg")
+    if old_mk is not None and abs(ms_now["avg"] - float(old_mk)) >= 0.2:
+        changes.append(f"🐒 **Μαϊμού / Backlog:** `{float(old_mk):.1f}/10` → **`{ms_now['avg']:.1f}/10` (Backlog {ms_now['backlog']:.1f}/10)**")
+
+    old_buys = float(watch_item.get("added_insider_buys_usd") or 0.0)
+    old_sells = float(watch_item.get("added_insider_sells_usd") or 0.0)
+    cur_buys = float(ins_now.get("open_buys_usd", 0.0) or 0.0)
+    cur_sells = float(ins_now.get("open_sells_usd", 0.0) or 0.0)
+    if cur_buys > old_buys + 5000:
+        changes.append(f"🦈 **ΝΕΕΣ ΑΓΟΡΕΣ INSIDERS (Form 4):** `{fmt_big_usd(old_buys)}` → **`{fmt_big_usd(cur_buys)}`**!")
+    if cur_sells > old_sells + 50000:
+        changes.append(f"🐍 **ΝΕΕΣ ΠΩΛΗΣΕΙΣ INSIDERS (Form 4):** `{fmt_big_usd(old_sells)}` → **`{fmt_big_usd(cur_sells)}`**!")
+
+    if new_dil:
+        changes.append(f"🩸 **ΝΕΟ DILUTION / OFFERING FILING:** `{new_dil[0]['form']}` ({new_dil[0]['date']})!")
+    if new_8k:
+        changes.append(f"📄 **Νέα SEC Filings ({len(new_8k)}):** Τελευταίο `{new_8k[0]['form']}` στις `{new_8k[0]['date']}`")
+    if new_news_list:
+        changes.append(f"📰 **Νέες Ειδήσεις ({len(new_news_list)} από Free Wires):** «{new_news_list[0]['title'][:85]}»")
+    else:
+        changes.append("📰 **Ειδήσεις:** Καμία καινούρια είδηση από τότε που μπήκε στο HOLD.")
+
+    if new_dil or any(t["is_new"] for t in toxic_hits) or ev["dilution_risk"] == "HIGH - OFFERING DANGER":
+        sig_type = "avoid"
+        signal = "🔴 ΜΑΚΡΥΑ / ΠΑΓΙΔΑ (Νέο Offering ή Τοξική Είδηση!)"
+    elif (cur_px >= t_bo and ev["score"] >= 65) or (any(c["is_new"] for c in custom_hits + pos_hits) and ev["in_uptrend"]):
+        sig_type = "buy"
+        signal = f"🟢 ΕΤΟΙΜΗ ΓΙΑ BUY NOW! (${cur_px:.2f} | Score {ev['score']}/100)"
+    else:
+        sig_type = "hold"
+        signal = f"🕶️ ΠΑΡΑΜΕΝΕΙ HOLD (${cur_px:.2f} | {px_diff_pct:+.1f}% | Score {ev['score']}/100)"
+
+    lead_hl = new_news_list[0]["title"] if new_news_list else (combined_news[0]["title"] if combined_news else "Χωρίς πρόσφατο νέο.")
+    return {
+        "ok": True, "ticker": tk, "signal": signal, "signal_type": sig_type,
+        "lead_headline": lead_hl, "changes": changes, "px_diff_pct": px_diff_pct,
+        "mkt": mkt, "sec": sec, "ev": ev
+    }
 
 # ==============================================================================
 # DYNAMIC BOARDROOM SIMULATOR + MULTI-MODEL GEMINI AI WITH AUTOMATIC FALLBACK
@@ -7695,7 +7920,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v11.2 BACKLOG & ZERO-BUG WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v11.3 FREE APIs & HOLD DIFF WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -7910,17 +8135,9 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
         if as_of_date is None:
             if not is_watched:
                 if st.button("🕶️ ΒΑΛΕ ΣΕ HOLD", key=f"{key_prefix}_add_hold_{ticker}", type="primary", use_container_width=True):
-                    wl[ticker] = {
-                        "ticker": ticker,
-                        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                        "added_price": round(mkt["price"], 2),
-                        "target_breakout": round(mkt["breakout_lvl"], 2),
-                        "wait_reason": ev["default_wait_reason"],
-                        "keywords": "contract, refinancing, fda, approval, guidance, offering, dilution, buyout, earnings",
-                        "saved_headlines": [n["title"] for n in mkt.get("news", [])[:8]],
-                    }
+                    wl[ticker] = build_hold_static_snapshot(ticker, mkt, sec, ev)
                     save_watchlist(wl)
-                    st.toast(f"🕶️ Το {ticker} μπήκε στο Radar!")
+                    st.toast(f"🕶️ Το {ticker} αποθηκεύτηκε στο HOLD με στατικό στιγμιότυπο ({wl[ticker]['added_pretty']})!")
                     st.rerun()
             else:
                 if st.button("❌ ΒΓΑΛΕ ΑΠΟ HOLD", key=f"{key_prefix}_rem_hold_{ticker}", use_container_width=True):
@@ -8491,7 +8708,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v11.2")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v11.3")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -8572,7 +8789,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; BACKLOG & ZERO-BUG EDITION v11.2</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; FREE APIs & HOLD DIFF EDITION v11.3</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -9533,7 +9750,23 @@ if _active_section == "scr":
 # TAB 4: 🌍 ΔΕΙΚΤΕΣ (ALL MACRO INDICATORS + GREEN/RED EXPLANATIONS + CHARTS)
 # ==============================================================================
 if _active_section == "mac":
-    st.markdown("<div class='sec-hdr'>🌍 ΟΛΟΙ ΟΙ ΚΡΙΣΙΜΟΙ ΜΑΚΡΟΟΙΚΟΝΟΜΙΚΟΙ ΔΕΙΚΤΕΣ (ISM PMI, BUILDING PERMITS, ΕΠΙΤΟΚΙΑ & ΚΛΑΔΟΙ)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>🌍 ΖΩΝΤΑΝΟΙ ΜΑΚΡΟΟΙΚΟΝΟΜΙΚΟΙ ΔΕΙΚΤΕΣ (FRED + YAHOO) &amp; FREE APIs HUB</div>", unsafe_allow_html=True)
+    with st.expander("🌐 ΕΝΣΩΜΑΤΩΜΕΝΑ FREE APIs ($0 ΚΟΣΤΟΣ — 8 ΕΝΕΡΓΕΣ ΠΗΓΕΣ DATA & NEWS)", expanded=False):
+        st.dataframe(pd.DataFrame(FREE_APIS_REGISTRY), use_container_width=True, hide_index=True, key="df_free_apis_hub")
+
+    # Live Official FRED CSV Data (US Building Permits, Fed Funds, 10Y-2Y Yield Curve, Unemployment)
+    f_c1, f_c2, f_c3, f_c4 = st.columns(4)
+    for col_f, (fid, flbl, funit) in zip([f_c1, f_c2, f_c3, f_c4], [
+        ("PERMIT", "🏗️ US Building Permits (FRED)", "K"),
+        ("DFF", "🏦 Fed Funds Rate (FRED)", "%"),
+        ("T10Y2Y", "📉 10Y-2Y Yield Curve (FRED)", "%"),
+        ("UNRATE", "👷 US Unemployment (FRED)", "%"),
+    ]):
+        fd = fetch_fred_macro_csv(fid)
+        if fd.get("ok"):
+            col_f.metric(flbl, f"{fd['value']:.2f}{funit}", f"{fd['chg']:+.2f}{funit} ({fd['date']})")
+        else:
+            col_f.metric(flbl, "N/A")
     st.caption("🟢 Πράσινο = ευνοϊκός δείκτης / καλό σήμα | 🔴 Κόκκινο = πιεστικός δείκτης / προσοχή, με εξήγηση τι σημαίνει και διάγραμμα πορείας.")
 
     mac_items = fetch_live_macro_indicators(ism_mfg, ism_srv)
@@ -9563,16 +9796,16 @@ if _active_section == "mac":
 # ==============================================================================
 if _active_section == "hold":
     wl = load_watchlist()
-    st.markdown("<div class='sec-hdr'>🕶️ RADAR ΠΑΡΑΚΟΛΟΥΘΗΣΗΣ (HOLD) — ΕΙΔΟΠΟΙΗΣΕΙΣ BUY NOW / ΜΑΚΡΥΑ</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>🕶️ RADAR ΠΑΡΑΚΟΛΟΥΘΗΣΗΣ (HOLD) — ΣΤΑΤΙΚΟ ΣΤΙΓΜΙΟΤΥΠΟ vs ΤΙ ΑΛΛΑΞΕ ΣΗΜΕΡΑ</div>", unsafe_allow_html=True)
     if not wl:
-        st.info("Η λίστα HOLD είναι άδεια. Όταν ελέγχεις μια μετοχή, πάτα **🕶️ ΒΑΛΕ ΣΕ HOLD**!")
+        st.info("Η λίστα HOLD είναι άδεια. Όταν ελέγχεις μια μετοχή (από Dossier ή Quick Popup), πάτα **🕶️ ΒΑΛΕ ΣΕ HOLD** για να καταγραφεί μέρα, ώρα, ημερομηνία & στατικό στάτους!")
     else:
-        if st.button("📡 ΕΛΕΓΧΟΣ ΝΕΩΝ & SEC ΓΙΑ ΟΛΑ ΤΑ HOLD ΤΩΡΑ", type="primary", use_container_width=True, key="check_all_hold_btn"):
+        if st.button("📡 ΕΛΕΓΧΟΣ ΑΛΛΑΓΩΝ (ΤΙΜΗ • ΠΩΛΗΣΕΙΣ • INSIDERS • SEC • FREE NEWS) ΓΙΑ ΟΛΑ ΤΑ HOLD", type="primary", use_container_width=True, key="check_all_hold_btn"):
             alerts = {}
-            prog_h = st.progress(0.0, text="Έλεγχος ειδήσεων & SEC...")
+            prog_h = st.progress(0.0, text="Έλεγχος αλλαγών από τη μέρα που μπήκαν στο HOLD...")
             tks = list(wl.keys())
             for i, tk in enumerate(tks):
-                prog_h.progress((i + 1) / len(tks), text=f"Radar scan: {tk}...")
+                prog_h.progress((i + 1) / len(tks), text=f"Radar Diff Scan: {tk}...")
                 alerts[tk] = evaluate_watched_stock_signal(tk, wl[tk], ism_mfg, ism_srv)
             prog_h.empty()
             st.session_state["hold_radar_results"] = alerts
@@ -9580,27 +9813,46 @@ if _active_section == "hold":
         radar_cache = st.session_state.get("hold_radar_results", {})
         for tk, item in list(wl.items()):
             res = radar_cache.get(tk)
-            sig_label = res["signal"] if res else "🕶️ Πάτα «Έλεγχος Νέων» για ζωντανό σήμα"
+            sig_label = res["signal"] if res else "🕶️ Πάτα «Έλεγχος Αλλαγών» για να δεις τι άλλαξε από τότε που μπήκε"
             sig_type = res["signal_type"] if res else "hold"
-            lead_hl = res["lead_headline"] if res else "—"
 
             box_cls = "alert-trigger-buy" if sig_type == "buy" else ("alert-trigger-avoid" if sig_type == "avoid" else "hold-context-box")
+            added_pretty = item.get("added_pretty") or item.get("added_at", "—")
+            st_sc = item.get("added_score", "N/A")
+            st_gr = item.get("added_grade", "HOLD")
+            st_rg = f"{item['added_rev_growth']:+.1f}% YoY" if item.get("added_rev_growth") is not None else "N/A"
+            st_mk = f"{item['added_monkey_avg']:.1f}/10" if item.get("added_monkey_avg") is not None else "N/A"
+            st_bl = f"{item['added_backlog']:.1f}/10" if item.get("added_backlog") is not None else "N/A"
+            st_ins = f"Buys {fmt_big_usd(item.get('added_insider_buys_usd', 0))} / Sells {fmt_big_usd(item.get('added_insider_sells_usd', 0))}"
+
+            diff_html = ""
+            if res and res.get("changes"):
+                diff_lines = "<br>".join([f"• {_md_to_html_bold(ch)}" for ch in res["changes"]])
+                diff_html = f"""
+                <div style="margin-top:10px; padding:10px 12px; background:rgba(5,8,15,0.65); border-left:3px solid #D4AF37; border-radius:6px;">
+                    <div class="mono" style="font-size:0.80rem; color:#F3D27A; font-weight:700; margin-bottom:4px;">🔄 ΤΙ ΕΧΕΙ ΑΛΛΑΞΕΙ ΑΠΟ ΤΟΤΕ ΠΟΥ ΜΠΗΚΕ ΣΤΟ HOLD:</div>
+                    <div style="font-size:0.85rem; line-height:1.55;">{diff_lines}</div>
+                </div>
+                """
+
             st.markdown(f"""
             <div class="{box_cls}">
-                <div class="mono" style="font-size:1.02rem; font-weight:700;">🕶️ {tk} &nbsp;|&nbsp; {sig_label}</div>
-                <div style="margin-top:4px;"><b>Γιατί την περιμένουμε:</b> {item.get('wait_reason', '')}</div>
-                <div style="font-size:0.84rem; margin-top:4px; opacity:0.9;">
-                    Μπήκε Hold: {item.get('added_at', '')} @ <b>${item.get('added_price', 0):.2f}</b> | Target Breakout: <b>${item.get('target_breakout', 0):.2f}</b><br>
-                    <b>Τελευταίο Νέο:</b> {lead_hl}
+                <div class="mono" style="font-size:1.05rem; font-weight:700;">🕶️ {tk} &nbsp;|&nbsp; {sig_label}</div>
+                <div style="margin-top:6px; padding:8px 10px; background:rgba(0,0,0,0.28); border-radius:6px; font-size:0.82rem;">
+                    <b>📌 ΣΤΑΤΙΚΟ ΣΤΙΓΜΙΟΤΥΠΟ ΕΙΣΟΔΟΥ:</b> <code>{added_pretty}</code><br>
+                    • Τιμή Εισόδου: <b>${item.get('added_price', 0):.2f}</b> | Σκορ: <b>{st_sc}/100</b> | Στάτους: <b>{st_gr}</b> | Breakout Trigger: <b>${item.get('target_breakout', 0):.2f}</b><br>
+                    • Πωλήσεις: <b>{st_rg}</b> | 🐒 Μαϊμού: <b>{st_mk}</b> | 📦 Backlog: <b>{st_bl}</b> | Insiders: <b>{st_ins}</b><br>
+                    • <b>Γιατί την περιμένουμε:</b> {item.get('wait_reason', '')}
                 </div>
+                {diff_html}
             </div>
             """, unsafe_allow_html=True)
 
-            with st.expander(f"⚙️ Κριτήρια / Ενέργειες για {tk}"):
+            with st.expander(f"⚙️ Ενέργειες & Κριτήρια για {tk}"):
                 new_reason = st.text_input("Τι περιμένουμε:", value=item.get("wait_reason", ""), key=f"wr_{tk}")
                 new_kws = st.text_input("Keywords ειδήσεων (αγγλικά, με κόμμα):", value=item.get("keywords", ""), key=f"kw_{tk}")
                 new_bo = st.number_input("Breakout Trigger ($):", value=float(item.get("target_breakout", 1.0)), step=0.10, key=f"bo_{tk}")
-                b1, b2, b3 = st.columns(3)
+                b1, b2, b3, b4 = st.columns(4)
                 with b1:
                     if st.button("💾 Αποθήκευση", key=f"sv_{tk}", use_container_width=True):
                         wl[tk]["wait_reason"] = new_reason
@@ -9610,11 +9862,14 @@ if _active_section == "hold":
                         st.success("Αποθηκεύτηκε!")
                         st.rerun()
                 with b2:
-                    if st.button("🔬 Άνοιγμα Dossier", key=f"op_{tk}", use_container_width=True):
-                        st.session_state["active_ticker"] = tk
+                    if st.button("⚡ Quick Popup", key=f"pop_h_{tk}", use_container_width=True):
+                        st.session_state["popup_ticker"] = tk
                         st.rerun()
                 with b3:
-                    if st.button("🗑️ Διαγραφή", key=f"dl_{tk}", use_container_width=True):
+                    if st.button("🔬 Πλήρες Dossier", key=f"op_{tk}", use_container_width=True):
+                        navigate_to_ticker_context(tk, as_of_date=None)
+                with b4:
+                    if st.button("🗑️ Αφαίρεση", key=f"dl_{tk}", use_container_width=True):
                         wl.pop(tk, None)
                         save_watchlist(wl)
                         st.rerun()
