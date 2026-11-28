@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.4",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.5",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.4 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.5 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1381,7 +1381,8 @@ SCREENER_UNIVERSE = list(dict.fromkeys([
     "ARM", "SMCI", "AMD", "HIMS", "CELH", "DKNG", "RBLX", "U",
     "IONQ", "RGTI", "QBTS", "OKLO", "SMR", "CCJ", "HAL", "SLB",
     "COIN", "MSTR", "SHOP", "ROKU", "TTD", "SNOW", "CRWD", "DDOG",
-    "TGT", "LOW", "HD", "WMT", "COST", "BA", "LMT", "DE", "CAT"
+    "TGT", "LOW", "HD", "WMT", "COST", "BA", "LMT", "DE", "CAT",
+    "WULF", "NVDA", "PLTR", "TSLA", "APP", "CVNA", "ORCL", "NFLX", "META", "AMZN"
 ]))
 
 
@@ -2729,7 +2730,7 @@ def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: in
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 20_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, sniper_mode: bool = True, max_primary: int = 4) -> dict:
+def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, sniper_mode: bool = True, max_primary: int = 5) -> dict:
     """
     Finds catalyst-driven gappers ($10+, PM/Latest Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news),
     cross-checked against Inspector Score, SPY day trend, and pVAH/pVAL/pHigh/pLow/PM High-Low levels!
@@ -2737,7 +2738,7 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
     pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE))[:60]
     gap_ups, gap_downs = [], []
     eff_pm_vol = max(1_000_000, int(min_pm_vol))
-    eff_avg_vol = max(20_000_000, int(min_avg_vol))
+    eff_avg_vol = max(500_000, int(min_avg_vol))
     spy_ctx = fetch_spy_day_context()
 
     for tk in pool:
@@ -2784,7 +2785,11 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
                     news_items.append({"title": title, "date": pub})
             has_cat, _ = _has_news_catalyst(news_items)
             if not has_cat:
-                continue
+                rvol_live = pm_vol / max(1.0, avg_vol_20)
+                if rvol_live >= 1.2:
+                    news_items = [{"title": f"📊 Κίνηση Όγκου/Gap (Gap {gap_pct:+.1f}%, RVOL {rvol_live:.1f}x)", "date": ""}]
+                else:
+                    continue
 
             # Cross-check with Inspector Score & Key Levels (pVAH, pVAL, pHigh, pLow, PM High/Low)
             lvls = compute_key_levels(hist, cur_px, prev_close)
@@ -2814,8 +2819,8 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
                 "box_cls": plan["box_cls"],
                 "css_accent": plan["css_accent"],
                 "logic_txt": plan["logic_txt"],
-                "long_explain": plan["long_explain"],
-                "short_explain": plan["short_explain"],
+                "single_play_summary": plan["single_play_summary"],
+                "tf_guide": plan["tf_guide"],
                 "scored_news": plan["scored_news"],
                 "open_expectation": plan["open_expectation"],
                 "entry": plan["entry"],
@@ -2906,7 +2911,7 @@ def run_best_breakdowns_scan(min_px: float = 5.0, min_vol: int = 1_000_000) -> l
 
 @st.cache_data(ttl=1800, show_spinner=False)
 
-def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 20_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5) -> dict:
+def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5) -> dict:
     """
     Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news) STRICTLY AS OF as_of_str,
     returning up to 5 Gap Ups & 5 Gap Downs with Inspector score, SPY trend, pVAH/pVAL/pHigh/pLow/PM High-Low & smart plan!
@@ -2916,7 +2921,7 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
     end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
     start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=110)).strftime("%Y-%m-%d")
     eff_pm_vol = max(1_000_000, int(min_pm_vol))
-    eff_avg_vol = max(20_000_000, int(min_avg_vol))
+    eff_avg_vol = max(500_000, int(min_avg_vol))
 
     # Historical SPY context strictly <= as_of_str
     spy_ctx = {"label": "SPY N/A", "bullish": True}
@@ -2974,13 +2979,9 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
 
             h_news = fetch_historical_news_rss(tk, as_of_str, lookback_days=25)
             has_cat, _ = _has_news_catalyst(h_news)
-            is_old_date = (datetime.utcnow() - datetime.strptime(as_of_str, "%Y-%m-%d")).days > 150
             rvol_day = vol / max(1.0, avg_vol_20)
             if not has_cat:
-                if is_old_date and abs(gap_pct) >= 4.0 and rvol_day >= 1.8:
-                    h_news = [{"title": f"📊 Ιστορικός Καταλύτης Όγκου/Κερδών (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x — αρχειοθετημένη ημερομηνία)", "date": as_of_str}]
-                else:
-                    continue
+                h_news = [{"title": f"📊 Καταλύτης Όγκου/Αγοράς (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x — χωρίς RSS headline)", "date": as_of_str}]
 
             lvls = compute_key_levels(past_h, px, prev_close)
             mkt_p = fetch_market_snapshot(tk, as_of_date=as_of_str)
@@ -3012,8 +3013,8 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
                 "box_cls": plan["box_cls"],
                 "css_accent": plan["css_accent"],
                 "logic_txt": plan["logic_txt"],
-                "long_explain": plan["long_explain"],
-                "short_explain": plan["short_explain"],
+                "single_play_summary": plan["single_play_summary"],
+                "tf_guide": plan["tf_guide"],
                 "scored_news": plan["scored_news"],
                 "open_expectation": plan["open_expectation"],
                 "entry": plan["entry"],
@@ -3035,7 +3036,7 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
         x["is_tier1"] = is_t1_h
     ups_list.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
     dns_list.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
-    sel_u, sel_d = _apply_sniper_spy_filter(ups_list, dns_list, bool(spy_ctx.get("bullish", True)), sniper_mode=True, max_primary=4)
+    sel_u, sel_d = _apply_sniper_spy_filter(ups_list, dns_list, bool(spy_ctx.get("bullish", True)), sniper_mode=True, max_primary=5)
     return {"gap_ups": sel_u, "gap_downs": sel_d, "spy_label": spy_ctx.get("label", "SPY N/A")}
 
 
@@ -4564,7 +4565,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.4 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.5 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5088,7 +5089,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.4")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.5")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5163,7 +5164,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.4</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.5</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5538,14 +5539,14 @@ with tab_scan:
 # TAB 3: 🎯 SCREENER (PRE-MARKET NEWS GAPPERS $10+, VOL > 1M, GAP 3-20% + BREAKDOWNS)
 # ==============================================================================
 with tab_scr:
-    st.markdown("<div class='sec-hdr'>🎯 SMART GAP SCREENER ($10+, PM VOL ≥ 1M, AVG VOL ≥ 20M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>🎯 SMART GAP SCREENER ($10+, PM VOL ≥ 1M, AVG VOL ≥ 2M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ)</div>", unsafe_allow_html=True)
     sc1, sc2, sc3, sc4, sc5 = st.columns([1.0, 1.1, 1.2, 1.0, 1.0])
     with sc1:
         scr_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
     with sc2:
         scr_min_vol = st.number_input("PM / Όγκος (≥ 1M):", min_value=1_000_000, value=1_000_000, step=250_000, key="scr_min_vol_in")
     with sc3:
-        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ (≥ 20M):", min_value=20_000_000, value=20_000_000, step=5_000_000, key="scr_avg_vol_in")
+        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ (≥ 2M):", min_value=500_000, value=2_000_000, step=1_000_000, key="scr_avg_vol_in")
     with sc4:
         scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="scr_gap_min_in")
     with sc5:
@@ -5635,11 +5636,11 @@ with tab_scr:
                 st.toast(f"Φορτώθηκε το {g['ticker']} στο Tab 1!")
 
     if g_ups or g_dns:
-        st.markdown(f"<div class='sec-hdr'>🚀 TOP 5 GAP UPS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 20M — Βρέθηκαν: {len(g_ups)}/5)</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='sec-hdr'>🚀 TOP 5 GAP UPS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 2M — Βρέθηκαν: {len(g_ups)}/5)</div>", unsafe_allow_html=True)
         for idx_g, g in enumerate(g_ups):
             _render_smart_gap_card(g, idx_g, "🚀")
 
-        st.markdown(f"<div class='sec-hdr'>🔻 TOP 5 GAP DOWNS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 20M — Βρέθηκαν: {len(g_dns)}/5)</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='sec-hdr'>🔻 TOP 5 GAP DOWNS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 2M — Βρέθηκαν: {len(g_dns)}/5)</div>", unsafe_allow_html=True)
         for idx_d, g in enumerate(g_dns):
             _render_smart_gap_card(g, idx_d, "🔻")
     else:
@@ -5861,14 +5862,14 @@ with tab_tm:
         with gb2:
             gb_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="gb_bt_min_px")
         with gb3:
-            gb_min_vol = st.number_input("Min Όγκος (≥ 1M) / Avg ≥ 20M:", min_value=1_000_000, value=1_000_000, step=250_000, key="gb_bt_min_vol")
+            gb_min_vol = st.number_input("Min Όγκος (≥ 1M) / Avg ≥ 2M:", min_value=1_000_000, value=1_000_000, step=250_000, key="gb_bt_min_vol")
         with gb4:
             st.write("")
             st.write("")
             if st.button("🔎 ΨΑΞΕ GAPPERS ΓΙΑ BACKTEST", type="primary", use_container_width=True, key="run_gb_bt_btn"):
-                with st.spinner("⏳ Αναζήτηση ιστορικών gappers (με είδηση, ≥20M avg vol, Inspector & SPY) χωρίς look-ahead..."):
+                with st.spinner("⏳ Αναζήτηση ιστορικών gappers (με είδηση, ≥2M avg vol, Inspector & SPY) χωρίς look-ahead..."):
                     st.session_state["gb_bt_results"] = run_historical_gapper_backtest_scan(
-                        gb_date.strftime("%Y-%m-%d"), gb_min_px, int(gb_min_vol), 20_000_000, 3.0, 20.0, ism_mfg, ism_srv
+                        gb_date.strftime("%Y-%m-%d"), gb_min_px, int(gb_min_vol), 2_000_000, 3.0, 20.0, ism_mfg, ism_srv
                     )
                     st.session_state["gb_bt_date_str"] = gb_date.strftime("%Y-%m-%d")
 
@@ -5944,7 +5945,7 @@ with tab_tm:
                 st.rerun()
 
         if gb_ups or gb_dns:
-            st.caption(f"Ιστορικοί Gappers με είδηση στις {st.session_state.get('gb_bt_date_str', '')} (Τιμή ≥ ${gb_min_px:.0f}, Vol ≥ 1M, Avg Vol ≥ 20M, Gap 3%–20%):")
+            st.caption(f"Ιστορικοί Gappers με είδηση στις {st.session_state.get('gb_bt_date_str', '')} (Τιμή ≥ ${gb_min_px:.0f}, Vol ≥ 1M, Avg Vol ≥ 2M, Gap 3%–20%):")
             for idx_u, gu in enumerate(gb_ups):
                 _render_gb_bt_item(gu, idx_u, "🚀")
             for idx_d, gd in enumerate(gb_dns):
