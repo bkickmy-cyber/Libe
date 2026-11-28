@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.1",
+    page_title="LIBE INTEL // BLOOMBERG SPY TERMINAL v7.3",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -384,7 +384,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.1 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundSpyTerminal/7.3 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -1650,10 +1650,11 @@ def _score_catalyst_headline(headline: str) -> tuple:
 
 def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int, inspector_grade: str, spy_ctx: dict, lvls: dict, cur_px: float) -> dict:
     """
-    Meir Barak Style Single-Direction Intraday Gap Execution Engine (1m / 5m / 15m):
-      - Commits to ONE decisive direction per gap setup (either SHORT or LONG — NEVER two conflicting signals).
-      - Combines ALL data: Gap %, Catalyst sentiment, Inspector Score & Grade, Market Regime (SPY/HF score), and Key Levels.
-      - Explains the exact WHY for Entry, Stop-Loss, TP1 & TP2 across 1m (εκτέλεση/trigger), 5m (δομή/Value Area) & 15m (τάση/επιβεβαίωση).
+    Meir Barak 5-Minute Structure & Market-Aligned Single-Direction Gap Engine (v7.2):
+      - Keeps Entry close to the opening/5m structure (never miles away at prior-day lows).
+      - Respects weak SPY regimes: avoids blind counter-trend LONGs when SPY is under pressure,
+        and for dip-then-rip names (like WULF) guides to wait for 5m reclaim/higher-low instead of catching the open flush.
+      - Outputs ONE decisive direction (SHORT or LONG) + exact WHY for Entry, Stop & Profit across 1m / 5m / 15m.
     """
     scored_news = []
     net_cat = 0
@@ -1674,118 +1675,117 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
     pm_lo = float(lvls["pm_low"])
     pvah = float(lvls["pvah"])
     pval = float(lvls["pval"])
-    phigh = float(lvls["phigh"])
-    plow = float(lvls["plow"])
 
-    min_risk = max(0.08, round(cur_px * 0.010, 2))
-    max_risk = max(0.24, round(cur_px * 0.028, 2))
+    # Tight 5-minute risk bounds around cur_px (realistic intraday 5m stop, never huge!)
+    min_risk = max(0.06, round(cur_px * 0.008, 2))
+    max_risk = max(0.16, round(cur_px * 0.022, 2))
 
-    # Decide ONE decisive side: SHORT vs LONG
-    go_short = False
-    if gap_pct > 0:
-        if net_cat <= -1 or (not spy_bull and not strong_fund) or weak_or_trap:
-            go_short = True
+    # Decide ONE decisive direction aligned with Market (SPY), Catalyst & Inspector Score
+    if not spy_bull:
+        # Weak market: prefer SHORT unless catalyst is super-bullish on a strong stock
+        go_short = not (gap_pct > 0 and net_cat >= 2 and strong_fund)
     else:
-        if net_cat <= -1 or not spy_bull or weak_or_trap or (not strong_fund and net_cat <= 0):
-            go_short = True
+        # Bullish market: go SHORT on negative catalyst / trap / gap-down breakdown
+        go_short = (net_cat <= -1) or weak_or_trap or (gap_pct < 0 and not strong_fund)
 
     if go_short:
         side_code = "SHORT"
-        direction = "🔴 ΣΟΡΤ (ΑΠΟΡΡΟΦΗΣΗ & ΞΕΦΟΥΣΚΩΜΑ — 1m / 5m / 15m)" if gap_pct > 0 else "🔴 ΣΟΡΤ (ΙΝΤΡΑΝΤΕΪ ΣΥΝΕΧΙΣΗ ΠΤΩΣΗΣ — 1m / 5m / 15m)"
+        direction = "🔴 ΣΟΡΤ (5m ΑΠΟΡΡΟΦΗΣΗ & ΞΕΦΟΥΣΚΩΜΑ)" if gap_pct > 0 else "🔴 ΣΟΡΤ (5m ΣΥΝΕΧΙΣΗ ΠΤΩΣΗΣ)"
         box_cls = "gap-short-box"
         css_accent = "#FF3355"
 
-        # Pick clean structural short entry below PM Low / pVAL / pLow
-        candidates_ent = [x for x in [pm_lo, pval, plow] if x < cur_px * 1.01]
-        entry_px = round(max(candidates_ent) if candidates_ent else round(pm_lo, 2), 2)
+        # Keep 5m SHORT entry tight near current/5m breakdown zone (within ~0.5% of cur_px, never distant prior lows!)
+        near_short_candidates = [x for x in [pm_lo, cur_px * 0.996] if (cur_px * 0.985) <= x <= (cur_px * 1.003)]
+        entry_px = round(min(near_short_candidates) if near_short_candidates else (cur_px * 0.996), 2)
         if entry_px >= cur_px:
-            entry_px = round(min(pm_lo, cur_px * 0.992), 2)
+            entry_px = round(cur_px * 0.996, 2)
 
-        # Stop-loss above PM High / pVAH / pHigh with disciplined ATR/risk cap
-        candidates_sl = [x for x in [pm_hi, pvah, phigh] if x > entry_px]
-        raw_sl = min(candidates_sl) if candidates_sl else (entry_px + min_risk)
+        # 5m Stop-Loss just above the 5m rejection / PM High zone
+        sl_candidates = [x for x in [pm_hi, entry_px + min_risk * 1.4] if x > entry_px]
+        raw_sl = min(sl_candidates) if sl_candidates else (entry_px + min_risk * 1.4)
         risk_d = max(min_risk, min(max_risk, raw_sl - entry_px))
         sl_px = round(entry_px + risk_d, 2)
-        tp1_px = round(max(0.25, entry_px - 2.0 * risk_d), 2)
-        tp2_px = round(max(0.20, entry_px - 3.0 * risk_d), 2)
+        tp1_px = round(max(0.20, entry_px - 2.0 * risk_d), 2)
+        tp2_px = round(max(0.15, entry_px - 3.0 * risk_d), 2)
 
         why_entry = (
-            f"Μπαίνουμε **SHORT στα `${entry_px:.2f}`** (κάτω από το PM Low `${pm_lo:.2f}` / Value Area `${pval:.2f}`–`${pvah:.2f}`) "
-            f"γιατί ο συνδυασμός του **Gap {gap_pct:+.1f}%**, των **επιδόσεων/καταλύτη**, του **Inspector ({inspector_score}/100)** "
-            f"και του **αγοραίου κλίματος ({spy_lbl})** δείχνει ότι οι αγοραστές χάνουν τον έλεγχο στο άνοιγμα."
+            f"5λεπτο **SHORT Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` και στο 5m breakdown/rejection zone, όχι μακριά): "
+            f"το **Gap {gap_pct:+.1f}%**, το **αγοραίο κλίμα ({spy_lbl})**, ο **καταλύτης** και το σκορ **Inspector ({inspector_score}/100)** "
+            f"δείχνουν αδυναμία διατήρησης της κίνησης στο 5λεπτο."
         )
         why_stop = (
-            f"**Stop-Loss στα `${sl_px:.2f}`** (ακριβώς πάνω από τη ζώνη ακύρωσης / PM High `${pm_hi:.2f}`): "
-            f"αν η τιμή κλείσει πάνω από εκεί σε **5m/15m**, η απορρόφηση αποτυγχάνει και οι shorts κινδυνεύουν να πιεστούν — κόβουμε άμεσα τη ζημιά (-1R)."
+            f"**5λεπτο Stop-Loss στα `${sl_px:.2f}`** (πάνω από το 5m high/rejection zone): "
+            f"αν η τιμή κάνει καθαρό 5λεπτο κλείσιμο πάνω από `${sl_px:.2f}`, η πίεση ακυρώνεται και κλείνουμε άμεσα (-1R)."
         )
         why_profit = (
             f"**Πρόφιτ 1 στα `${tp1_px:.2f}` (+2R)** και **Πρόφιτ 2 στα `${tp2_px:.2f}` (+3R)**: "
-            f"κλειδώνουμε τμηματικά κέρδη σε λογικά intraday επίπεδα ρευστότητας/στήριξης πριν εξαντληθεί η ορμή του πρώτου 1–3ώρου."
+            f"κλειδώνουμε γρήγορα intraday R στο 5λεπτο/15λεπτο χωρίς να περιμένουμε ακραίους στόχους."
         )
         tf_guide = (
-            f"• <b>1m (Είσοδος/Trigger):</b> Ψάχνουμε απόρριψη/lower high κοντά στο `${pm_hi:.2f}` και καθαρή διάσπαση/retest κάτω από τα `${entry_px:.2f}`.<br>"
-            f"• <b>5m (Δομή):</b> Επιβεβαιώνουμε κλείσιμο κάτω από το επίπεδο εισόδου `${entry_px:.2f}` με πωλητικό όγκο.<br>"
-            f"• <b>15m (Τάση/Άνοιγμα):</b> Η κατεύθυνση μένει **ΜΟΝΟ SHORT** όσο η 15λεπτη δομή παραμένει κάτω από το `${sl_px:.2f}`."
+            f"• <b>5m (Κύρια Δομή/Entry):</b> Κλείνουμε/εκτελούμε SHORT κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}`.<br>"
+            f"• <b>1m (Ακριβής Trigger):</b> Ψάχνουμε απόρριψη/lower high στο 1λεπτο πριν ή ακριβώς στο σπάσιμο των `${entry_px:.2f}`.<br>"
+            f"• <b>15m (Φίλτρο Αγοράς):</b> Ελέγχουμε αν ο <b>SPY</b> συνεχίζει να βαραίνει — αν γυρίσει έντονα ανοδικά σε 15m, προσέχουμε το ξεφούσκωμα."
         )
         single_play_summary = (
-            f"<b>🔴 ΜΟΝΟ ΣΟΡΤ ΠΛΑΝΟ (1m / 5m / 15m):</b> Entry <code>${entry_px:.2f}</code> | "
+            f"<b>🔴 ΜΟΝΟ ΣΟΡΤ ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
             f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 Πρόφιτ 1 <code>${tp1_px:.2f}</code> | 🏆 Πρόφιτ 2 <code>${tp2_px:.2f}</code><br>"
             f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
             f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
             f"• <b>Γιατί αυτό το Profit:</b> {why_profit}"
         )
         logic_txt = (
-            f"Αποφασιστικό σήμα **SHORT** για το **Gap {gap_pct:+.1f}%** (Άνοιγμα `${cur_px:.2f}`): "
-            f"συνδυάζουμε την πίεση/δομή της αγοράς (**{spy_lbl}**), τα δεδομένα των ειδήσεων/καταλύτη, "
-            f"τη βαθμολογία Inspector (**{inspector_score}/100 — {inspector_grade}**) και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
+            f"Σήμα **SHORT** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
+            f"συνδυάζει την αγορά (**{spy_lbl}**), τα νέα/καταλύτη, τον **Inspector ({inspector_score}/100 — {inspector_grade})** "
+            f"και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
         )
     else:
         side_code = "LONG"
-        direction = "🟢 LONG (ΙΝΤΡΑΝΤΕΪ ΣΥΝΕΧΙΣΗ — 1m / 5m / 15m)" if gap_pct > 0 else "🟢 LONG (ΑΝΑΚΤΗΣΗ / RECLAIM — 1m / 5m / 15m)"
+        direction = "🟢 LONG (5m BREAKOUT / RECLAIM)" if gap_pct > 0 else "🟢 LONG (5m RECLAIM ΜΕΤΑ ΑΠΟ ΠΤΩΣΗ)"
         box_cls = "gap-long-box"
         css_accent = "#00FF9C"
 
-        candidates_ent = [x for x in [pm_hi, pvah, phigh] if x >= cur_px * 0.99]
-        entry_px = round(min(candidates_ent) if candidates_ent else round(pm_hi, 2), 2)
-        if entry_px <= cur_px * 0.985:
-            entry_px = round(max(pm_hi, cur_px * 1.005), 2)
+        # 5m LONG entry right near current/5m reclaim or breakout trigger (within ~0.6% of cur_px)
+        near_long_candidates = [x for x in [pm_hi, cur_px * 1.004] if (cur_px * 0.996) <= x <= (cur_px * 1.015)]
+        entry_px = round(min(near_long_candidates) if near_long_candidates else (cur_px * 1.004), 2)
+        if entry_px <= cur_px * 0.995:
+            entry_px = round(cur_px * 1.004, 2)
 
-        candidates_sl = [x for x in [pm_lo, pvah, pval] if x < entry_px]
-        raw_sl = max(candidates_sl) if candidates_sl else (entry_px - min_risk)
+        sl_candidates = [x for x in [pm_lo, entry_px - min_risk * 1.4] if x < entry_px]
+        raw_sl = max(sl_candidates) if sl_candidates else (entry_px - min_risk * 1.4)
         risk_d = max(min_risk, min(max_risk, entry_px - raw_sl))
         sl_px = round(max(0.05, entry_px - risk_d), 2)
         tp1_px = round(entry_px + 2.0 * risk_d, 2)
         tp2_px = round(entry_px + 3.0 * risk_d, 2)
 
+        dip_note = " (Αν ανοίξει πρώτα με βουτιά/flush στο άνοιγμα, περιμένουμε πρώτα 5λεπτο higher-low/reclaim πάνω από `${entry_px:.2f}` και ΔΕΝ πιάνουμε το μαχαίρι στο άνοιγμα!)" if gap_pct < 0 else ""
         why_entry = (
-            f"Μπαίνουμε **LONG στα `${entry_px:.2f}`** (πάνω από το PM High `${pm_hi:.2f}` / Value Area `${pvah:.2f}`) "
-            f"γιατί το **Gap {gap_pct:+.1f}%**, ο θετικός/καταλυτικός χαρακτήρας των ειδήσεων, ο **Inspector ({inspector_score}/100)** "
-            f"και ο **SPY ({spy_lbl})** στηρίζουν τη συνέχιση των αγοραστών."
+            f"5λεπτο **LONG Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` / 5m reclaim level): "
+            f"το **Gap {gap_pct:+.1f}%**, ο **καταλύτης**, το σκορ **Inspector ({inspector_score}/100)** και ο **SPY ({spy_lbl})** στηρίζουν την άνοδο.{dip_note}"
         )
         why_stop = (
-            f"**Stop-Loss στα `${sl_px:.2f}`** (κάτω από το PM Low/στήριξη): "
-            f"αν η τιμή γυρίσει κάτω από αυτό το επίπεδο σε **5m/15m**, το breakout είναι ψεύτικο και κλείνουμε άμεσα τη θέση (-1R)."
+            f"**5λεπτο Stop-Loss στα `${sl_px:.2f}`** (κάτω από το 5m swing/στήριξη): "
+            f"αν κλείσει 5λεπτο κάτω από `${sl_px:.2f}`, το 5m setup ακυρώνεται και βγαίνουμε (-1R)."
         )
         why_profit = (
             f"**Πρόφιτ 1 στα `${tp1_px:.2f}` (+2R)** και **Πρόφιτ 2 στα `${tp2_px:.2f}` (+3R)**: "
-            f"παίρνουμε σταθερά κέρδη στη διαδρομή του momentum χωρίς να αφήνουμε κέρδη να χαθούν σε ενδιάμεσο pullback."
+            f"κλειδώνουμε κέρδη βήμα-βήμα στην ανοδική κίνηση."
         )
         tf_guide = (
-            f"• <b>1m (Είσοδος/Trigger):</b> Καθαρή διάσπαση ή retest πάνω από τα `${entry_px:.2f}` με αύξηση όγκου.<br>"
-            f"• <b>5m (Δομή):</b> Κλείσιμο κεριού πάνω από `${entry_px:.2f}` με στήριξη πάνω από το Value Area.<br>"
-            f"• <b>15m (Τάση/Άνοιγμα):</b> Η κατεύθυνση παραμένει **ΜΟΝΟ LONG** όσο η τιμή σέβεται το `${sl_px:.2f}`."
+            f"• <b>5m (Κύρια Δομή/Entry):</b> Κλείνουμε/εκτελούμε LONG κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}`.<br>"
+            f"• <b>1m (Ακριβής Trigger):</b> Περιμένουμε 1λεπτη απορρόφηση/reclaim πάνω από `${entry_px:.2f}` (όχι στο πρώτο κακό κερί αν πέφτει).<br>"
+            f"• <b>15m (Φίλτρο Αγοράς):</b> Επιβεβαιώνουμε ότι η 15λεπτη τάση & ο <b>SPY</b> κρατάνε θετικό momentum."
         )
         single_play_summary = (
-            f"<b>🟢 ΜΟΝΟ LONG ΠΛΑΝΟ (1m / 5m / 15m):</b> Entry <code>${entry_px:.2f}</code> | "
+            f"<b>🟢 ΜΟΝΟ LONG ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
             f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 Πρόφιτ 1 <code>${tp1_px:.2f}</code> | 🏆 Πρόφιτ 2 <code>${tp2_px:.2f}</code><br>"
             f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
             f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
             f"• <b>Γιατί αυτό το Profit:</b> {why_profit}"
         )
         logic_txt = (
-            f"Αποφασιστικό σήμα **LONG** για το **Gap {gap_pct:+.1f}%** (Άνοιγμα `${cur_px:.2f}`): "
-            f"συνδυάζουμε το κλίμα αγοράς (**{spy_lbl}**), τα δεδομένα των ειδήσεων/καταλύτη, "
-            f"τη βαθμολογία Inspector (**{inspector_score}/100 — {inspector_grade}**) και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
+            f"Σήμα **LONG** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
+            f"συνδυάζει την αγορά (**{spy_lbl}**), τα νέα/καταλύτη, τον **Inspector ({inspector_score}/100 — {inspector_grade})** "
+            f"και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
         )
 
     return {
@@ -4560,7 +4560,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v7.1 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v7.3 ULTIMATE WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -5084,7 +5084,7 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.1")
+    st.markdown("## 🕵️ LIBE SPY TERMINAL v7.3")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -5159,7 +5159,7 @@ with st.sidebar:
 ai_badge = "<span class='spy-badge'>AI BRAIN: ONLINE</span>" if gemini_key else "<span class='spy-badge-amber'>AI BRAIN: INSERT KEY</span>"
 st.markdown(f"""
 <div class="spy-topbar">
-    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.1</div>
+    <div class="spy-title">🕵️ LIBE FUND // BLOOMBERG SPY TERMINAL v7.3</div>
     <div>
         {ai_badge}
         <span class="spy-badge-purple">TIME MACHINE: READY</span>
@@ -5591,8 +5591,19 @@ with tab_scr:
                 </div>
                 <div style="margin-top:7px;"><b>📰 ΕΙΔΗΣΕΙΣ &amp; ΚΑΤΑΛΥΤΕΣ:</b><br>{news_html}</div>
                 <div style="margin-top:7px; color:#E2E8F0;"><b>🧠 ΛΟΓΙΚΗ &amp; ΣΥΓΚΡΙΣΗ (ΚΑΤΑΛΥΤΗΣ + INSPECTOR + SPY):</b> {_md_to_html_bold(g['logic_txt'])}</div>
-                <div style="margin-top:7px; color:#F8FAFC;">{_md_to_html_bold(g.get('single_play_summary', ''))}</div>
-                <div style="margin-top:6px; color:#00D4FF; font-size:0.82rem;"><b>🕒 ΧΡΟΝΙΚΑ ΠΛΑΙΣΙΑ (1m / 5m / 15m):</b><br>{_md_to_html_bold(g.get('tf_guide', ''))}</div>
+                <div style="margin-top:8px; padding:9px 12px; background-color:#070E1A; border:1px solid #FF9900; border-radius:6px;">
+                    <div class="mono" style="font-size:0.92rem; font-weight:700; color:#FFFFFF;">
+                        🎯 ΠΛΑΝΟ ({g['side_code']}): &nbsp;
+                        <span style="color:#C084FC;">ΕΝΤΡΥ: <code>${float(g.get('entry', g['price'])):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#FF5577;">ΣΤΟΠ: <code>${float(g.get('sl', g['price']*0.99)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 (2R): <code>${float(g.get('tp1', g['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 (3R): <code>${float(g.get('tp2', g['price']*1.03)):.2f}</code></span>
+                    </div>
+                    <div style="margin-top:6px; font-size:0.83rem; color:#F8FAFC; line-height:1.5;">
+                        {_md_to_html_bold(g.get('single_play_summary') or '<b>Γιατί εδώ:</b> Συνδυασμός Gap, καταλύτη, Inspector &amp; SPY.')}
+                    </div>
+                </div>
+                <div style="margin-top:6px; color:#00D4FF; font-size:0.82rem;"><b>🕒 ΧΡΟΝΙΚΑ ΠΛΑΙΣΙΑ (1m / 5m / 15m):</b><br>{_md_to_html_bold(g.get('tf_guide') or '• <b>5m:</b> Κύρια δομή • <b>1m:</b> Trigger • <b>15m:</b> Φίλτρο SPY.')}</div>
             </div>
             """, unsafe_allow_html=True)
             tf_g = st.radio("Διάγραμμα Gap:", ["15m (3 Ώρες)", "5m (3 Ώρες)", "1m (3 Ώρες)", "Daily (1D)"], horizontal=True, key=f"scr_tf_{bucket_tag}_{g['ticker']}_{idx_num}")
@@ -5880,8 +5891,19 @@ with tab_tm:
                 </div>
                 <div style="margin-top:5px;"><b>📰 Ειδήσεις εποχής:</b><br>{n_html}</div>
                 <div style="margin-top:5px;"><b>🧠 Λογική:</b> {_md_to_html_bold(gbi['logic_txt'])}</div>
-                <div style="margin-top:6px; color:#F8FAFC;">{_md_to_html_bold(gbi.get('single_play_summary', ''))}</div>
-                <div style="margin-top:5px; color:#00D4FF; font-size:0.81rem;"><b>🕒 ΧΡΟΝΙΚΑ ΠΛΑΙΣΙΑ (1m / 5m / 15m):</b><br>{_md_to_html_bold(gbi.get('tf_guide', ''))}</div>
+                <div style="margin-top:7px; padding:9px 12px; background-color:#070E1A; border:1px solid #FF9900; border-radius:6px;">
+                    <div class="mono" style="font-size:0.90rem; font-weight:700; color:#FFFFFF;">
+                        🎯 ΠΛΑΝΟ ({gbi.get('side_code', 'LONG')}): &nbsp;
+                        <span style="color:#C084FC;">ΕΝΤΡΥ: <code>${float(gbi.get('entry', gbi['price'])):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#FF5577;">ΣΤΟΠ: <code>${float(gbi.get('sl', gbi['price']*0.99)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00D4FF;">ΠΡΟΦΙΤ 1 (2R): <code>${float(gbi.get('tp1', gbi['price']*1.02)):.2f}</code></span> &nbsp;|&nbsp;
+                        <span style="color:#00FF9C;">ΠΡΟΦΙΤ 2 (3R): <code>${float(gbi.get('tp2', gbi['price']*1.03)):.2f}</code></span>
+                    </div>
+                    <div style="margin-top:5px; font-size:0.82rem; color:#F8FAFC; line-height:1.5;">
+                        {_md_to_html_bold(gbi.get('single_play_summary') or '<b>Γιατί εδώ:</b> Συνδυασμός Gap, καταλύτη, Inspector &amp; SPY.')}
+                    </div>
+                </div>
+                <div style="margin-top:5px; color:#00D4FF; font-size:0.81rem;"><b>🕒 ΧΡΟΝΙΚΑ ΠΛΑΙΣΙΑ (1m / 5m / 15m):</b><br>{_md_to_html_bold(gbi.get('tf_guide') or '• <b>5m:</b> Κύρια δομή • <b>1m:</b> Trigger • <b>15m:</b> Φίλτρο SPY.')}</div>
             </div>
             """, unsafe_allow_html=True)
 
