@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.2 IRON-MAN GRID MAP • 3-YEAR HONEST AUTOPSY BACKTEST",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.3 MACRO-VP CHARTS • SYNCED MONTE CARLO • CLEAN STEALTH & AUTO-HUNT",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.2 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.3 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2903,27 +2903,29 @@ def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 5
 
 
 @st.cache_data(ttl=1200, show_spinner=False)
-def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as_of_date: str = None, creme_only: bool = False) -> list:
+def run_stealth_accumulation_scan(min_px: float = 0.40, max_px: float = 600.0, as_of_date: str = None, creme_only: bool = False) -> list:
     """
-    Inspector Stealth Accumulation Radar (Κρυφή Συσσώρευση — ZERO look-ahead in Backtest!):
-    Detects under-the-radar stocks showing quiet institutional buying BEFORE the big breakout:
-      1) Tight Base / Bollinger Squeeze (price compressed, NOT already +60% parabolic!)
-      2) Quiet Abnormal Volume Footprints (days with RVOL >= 1.7x while daily move is controlled <= 9%)
-      3) Rising CVD / Bullish Order-Flow Absorption (CVD climbing while price stays flat or dips)
-      4) Price holding constructively near POC/VAL or reclaiming EMA20
+    🤫 INSPECTOR STEALTH ACCUMULATION RADAR v13.3 (LIVE & BACKTEST — ZERO LOOK-AHEAD!):
+    Scans WEALTH_BUILDER_UNIVERSE + EMERGING_GEMS + PENNY/MID for quiet institutional accumulation
+    in Stage 1 bases & post-correction washouts (NO stupid EMA50 rejection!):
+      - Tight Stage 1 Base / Bollinger Squeeze (NOT already extended at top!)
+      - Quiet Institutional Volume Footprints (RVOL >= 1.55x on controlled moves)
+      - Rising CVD / Bullish Order-Flow Absorption
+      - Outputs exact Macro VP Timing: `pmVAL`, `pmVAH (50%)`, `pQVAH/AVWAP (50%)`, `Base SL` & `2x Free-Roll`!
     """
+    wb_tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
     em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
-    pool = list(dict.fromkeys(em_tks + PENNY_UNIVERSE + MID_LARGE_UNIVERSE))[:95]
+    pool = list(dict.fromkeys(wb_tks + em_tks + PENNY_UNIVERSE + MID_LARGE_UNIVERSE))[:120]
     _mt_st = get_market_tide_as_of(as_of_date)
     _spy_1m_st = float(_mt_st.get("spy_1m_pct", 0.0))
     ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
 
     if as_of_date:
         dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
-        dt_s = dt_e - timedelta(days=150)
+        dt_s = dt_e - timedelta(days=380)
         data = yf.download(pool, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
     else:
-        data = yf.download(pool, period="5mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+        data = yf.download(pool, period="14mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
 
     if data is None or data.empty:
         return []
@@ -2937,12 +2939,10 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
                 continue
             sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
             idx = pd.to_datetime(sub.index)
-            if getattr(idx, "tz", None) is not None:
-                idx = idx.tz_convert(None)
-            sub.index = idx.normalize()
+            sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
             if ref_ts is not None:
                 sub = sub[sub.index <= ref_ts]
-            if len(sub) < 35:
+            if len(sub) < 45:
                 continue
 
             c = sub["Close"].astype(float)
@@ -2951,121 +2951,123 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
             v = sub["Volume"].astype(float)
             px = float(c.iloc[-1])
             avg_v20 = float(v.tail(20).mean())
-            if not (min_px <= px <= max_px) or avg_v20 < 80_000:
+            if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 100_000:
                 continue
 
-            # 1. Tight Base / Squeeze check (not already parabolic!)
+            # Anti-Top / Anti-Climax Guard ONLY (NO EMA50 rejection!)
+            ema50_st = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+            ext50_st = (px / max(0.01, ema50_st) - 1.0) * 100.0
             r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
-            if r_1m > 42.0:
-                continue  # Already exploded — not stealth anymore!
+            if ext50_st > 18.0 or r_1m > 28.0:
+                continue  # Already exploded — not stealth!
+
+            hi_252 = float(h.tail(252).max())
+            dd_52 = (px / max(0.01, hi_252) - 1.0) * 100.0
 
             sma20 = c.rolling(20).mean()
             std20 = c.rolling(20).std()
             bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
             bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 50.0
-            bb_med = float(bb_w.tail(55).median()) if bb_w.tail(55).notna().any() else 50.0
-            is_sq = bb_now < (bb_med * 0.92)
+            bb_med = float(bb_w.tail(70).median()) if bb_w.tail(70).notna().any() else 50.0
+            is_sq = bb_now < (bb_med * 0.94)
 
-            rng20_pct = (float(h.tail(20).max()) - float(l.tail(20).min())) / max(0.01, px) * 100.0
-            tight_base = rng20_pct <= 24.0
+            base_win = sub.tail(35)
+            base_hi = float(base_win["High"].iloc[:-1].max())
+            base_lo = float(base_win["Low"].min())
+            rng35_pct = (base_hi - base_lo) / max(0.01, base_lo) * 100.0
 
-            # 2. Quiet Institutional Volume Footprints in last 15 bars
-            vol_ma = v.rolling(20, min_periods=10).mean().replace(0, np.nan)
+            vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
             rvol_s = (v / vol_ma).fillna(1.0)
             pct_abs = c.pct_change().abs().fillna(0.0)
-            quiet_vol_days = int(((rvol_s.tail(15) >= 1.65) & (pct_abs.tail(15) <= 0.09)).sum())
+            quiet_vol_days = int(((rvol_s.tail(20) >= 1.55) & (pct_abs.tail(20) <= 0.11)).sum())
             max_rvol_10 = float(rvol_s.tail(10).max())
 
-            # 3. Order Flow / CVD Absorption check
             of_d = compute_orderflow_and_liquidity(sub.tail(60))
             if not of_d.get("ok"):
                 continue
+            mvp_st = compute_macro_vp_and_avwap(sub)
+            if not mvp_st.get("ok"):
+                continue
+
             cvd_up = bool(of_d["cvd_rising"])
             of_bias = of_d["bias"]
             buy_imbs = int(of_d["recent_buy_imbs"])
             sell_imbs = int(of_d["recent_sell_imbs"])
-            poc = float(of_d["vp"]["ppoc"])
-            bo_lvl = round(float(h.tail(21).iloc[:-1].max()), 2)
-            sl_pool = float(of_d["ssl_lvl"])
 
-            # Compute Stealth Accumulation Score (0-100)
-            st_sc = 32
+            # Stealth Accumulation Score (0-100) — Stealth THRIVES during corrections!
+            st_sc = 34
             reasons = []
             if of_bias == "BULLISH_OF":
                 st_sc += 24
-                reasons.append("Ανοδικό CVD / Bullish Absorption")
+                reasons.append("🟢 Bullish CVD Absorption")
             elif cvd_up:
-                st_sc += 12
-                reasons.append("Θετική κλίση CVD")
+                st_sc += 13
+                reasons.append("Ανοδικό CVD")
             else:
-                st_sc -= 10
+                st_sc -= 8
+
+            if dd_52 <= -20.0:
+                st_sc += 10
+                reasons.append(f"Μετά από διόρθωση {dd_52:.0f}%")
 
             if is_sq:
-                st_sc += 18
-                reasons.append(f"Bollinger Squeeze (BB {bb_now:.1f}% < {bb_med:.1f}%)")
-            elif tight_base:
+                st_sc += 16
+                reasons.append(f"Bollinger Squeeze (BB {bb_now:.0f}%)")
+            elif rng35_pct <= 34.0:
                 st_sc += 10
-                reasons.append(f"Σφιχτή Βάση 20ημ ({rng20_pct:.0f}% εύρος)")
+                reasons.append(f"Επίπεδη βάση 35ημ ({rng35_pct:.0f}%)")
 
             if quiet_vol_days >= 2:
-                st_sc += 18
-                reasons.append(f"{quiet_vol_days} μέρες ήσυχου θεσμικού όγκου (RVOL≥1.65x)")
-            elif quiet_vol_days == 1 or max_rvol_10 >= 1.8:
-                st_sc += 9
-                reasons.append(f"Ίχνος όγκου (Max 10d RVOL {max_rvol_10:.1f}x)")
+                st_sc += 16
+                reasons.append(f"{quiet_vol_days} ήσυχα vol spikes (RVOL≥1.55x)")
+            elif quiet_vol_days == 1 or max_rvol_10 >= 1.75:
+                st_sc += 8
+                reasons.append(f"Ίχνος όγκου ({max_rvol_10:.1f}x)")
 
             if buy_imbs > sell_imbs:
-                st_sc += 8
-                reasons.append(f"{buy_imbs} Buy Imbalances vs {sell_imbs} Sell")
-
-            if px >= poc * 0.97:
-                st_sc += 5
+                st_sc += 6
+                reasons.append(f"{buy_imbs} Buy Imb")
 
             rs_st = round(r_1m - _spy_1m_st, 1)
-            if rs_st >= 8.0:
-                st_sc += 10
-                reasons.append(f"Κόντρα στην αγορά (RS {rs_st:+.1f}% vs SPY)")
-            elif _mt_st.get("regime_code") == "BEAR_CRASH" and rs_st < 5.0:
-                st_sc -= 12
+            if rs_st >= 6.0:
+                st_sc += 8
+                reasons.append(f"Κόντρα σε SPY (RS {rs_st:+.1f}%)")
+            elif _mt_st.get("regime_code") == "BEAR_CRASH" and rs_st < 0.0:
+                st_sc -= 4  # Gentle penalty only — stealth happens during market fear!
 
             st_sc = int(max(10, min(99, st_sc)))
-            min_gate = 74 if creme_only else 58
+            min_gate = 68 if creme_only else 56
             if st_sc < min_gate:
                 continue
 
+            pl_st = compute_wealth_builder_plan(px, base_hi, base_lo, account_capital=4000.0, risk_pct=2.5, macro_vp=mvp_st, hi_52w=hi_252)
             verdict_st = (
-                "🚀 ΚΡΥΦΟ ΜΑΖΕΜΑ ΚΟΝΤΡΑ ΣΤΗΝ ΑΓΟΡΑ" if (_mt_st.get("regime_code") == "BEAR_CRASH" and rs_st >= 8.0 and st_sc >= 74)
-                else ("🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (CRÈME)" if st_sc >= 78
-                else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 68 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ"))
+                "🚀 ΚΡΥΦΟ ΜΑΖΕΜΑ ΚΟΝΤΡΑ ΣΤΗΝ ΑΓΟΡΑ" if (_mt_st.get("regime_code") == "BEAR_CRASH" and rs_st >= 6.0 and st_sc >= 72)
+                else ("🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STAGE 1→2)" if st_sc >= 76
+                else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 66 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ"))
             )
-            # Enforce tight disciplined Entry / 100% SL / TP1 / TP2 / Long-Term on EVERY Stealth row!
-            ema50_st = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
-            ext50_st = (px / max(0.01, ema50_st) - 1.0) * 100.0
-            if ext50_st > 16.0 or r_1m > 25.0:
-                continue  # Anti-Climax Guard: Stealth MUST NOT be overextended at top!
-            st_ent = round(bo_lvl * 1.002, 2)
-            st_sl = round(min(max(sl_pool, st_ent * 0.915), st_ent * 0.965), 2)
-            st_rk = max(0.05, st_ent - st_sl)
-            st_tp1 = round(st_ent + 2.0 * st_rk, 2)
-            st_tp2 = round(st_ent + 3.5 * st_rk, 2)
-            st_lt = round(st_ent + 5.5 * st_rk, 2)
             hits.append({
                 "Ticker": tk,
                 "Προϊόν": get_flagship_product_name(tk),
                 "Stealth Score": st_sc,
                 "Σήμα Inspector": verdict_st,
                 "Τιμή ($)": round(px, 2),
+                "Διόρθ. 52W": f"{dd_52:.0f}%",
                 "RS vs SPY": f"{rs_st:+.1f}%",
-                "Pending Εντολή": f"BUY STOP @ ${st_ent:.2f}",
-                "Entry ($)": st_ent,
-                "Breakout ($)": st_ent,
-                "100% SL ($)": st_sl,
-                "Long Stops ($)": st_sl,
-                "TP1 ($)": st_tp1,
-                "TP2 ($)": st_tp2,
-                "Μακροχρόνιος ($)": st_lt,
+                "Monthly pmVAL": round(mvp_st["pmVAL"], 2),
+                "Monthly pmVAH (50%)": pl_st["t1_pmvah"],
+                "Quarterly pQVAH/AVWAP (50%)": pl_st["t2_pqvah"],
+                "Pending Εντολή": pl_st["order_str"],
+                "Entry ($)": pl_st["t2_pqvah"],
+                "Breakout ($)": pl_st["t2_pqvah"],
+                "Base SL ($)": pl_st["sl"],
+                "100% SL ($)": pl_st["sl"],
+                "Long Stops ($)": pl_st["sl"],
+                "🎯 2x Free-Roll": pl_st["tp_freeroll_2x"],
+                "🏆 52W Reclaim": pl_st["tp_reclaim_52w"],
+                "TP1 ($)": pl_st["tp_freeroll_2x"],
+                "TP2 ($)": pl_st["tp_reclaim_52w"],
                 "Side": "LONG",
-                "1M %": round(r_1m, 1),
                 "Ήσυχα Vol Spikes": quiet_vol_days,
                 "Order Flow": "🟢 ABS/BUY" if of_bias == "BULLISH_OF" else "🟡 CVD+",
                 "Γιατί βλέπει Κρυφή Συσσώρευση ο Inspector": " • ".join(reasons[:3]),
@@ -3075,7 +3077,6 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
 
     hits.sort(key=lambda x: (x["Stealth Score"], x["Ήσυχα Vol Spikes"]), reverse=True)
     return [{"#": i_r, **h} for i_r, h in enumerate(hits[:20], 1)]
-
 
 def compute_disciplined_trade_plan(mkt: dict, ev: dict = None) -> dict:
     """
@@ -3276,9 +3277,9 @@ def verify_historical_picks_forward(picks_list: list, as_of_date: str, hold_days
 
 @st.cache_data(ttl=1200, show_spinner=False)
 def run_auto_hunt_scan(
-    min_px: float = 1.0,
+    min_px: float = 0.40,
     max_px: float = 150.0,
-    min_vol: int = 150_000,
+    min_vol: int = 120_000,
     ism_mfg: float = 55.5,
     ism_srv: float = 54.5,
     as_of_date: str = None,
@@ -3286,102 +3287,50 @@ def run_auto_hunt_scan(
     creme_only: bool = True,
 ) -> dict:
     """
-    ⚡ UNIFIED AUTO-HUNT ENGINE v12.5 — IDENTICAL IN LIVE & BACKTEST (STRICT ZERO LOOK-AHEAD!):
-    Screens Movers/Emerging/Showcase pool through ALL 7 Iron-Clad Gates (White-Line Sweet Spot, Anti-Climax Cap,
-    Anti-Top HOOD Distribution Shield, Market Tide, SEC Dilution & Form 4 XML).
-    Returns:
-      - `long_rows`: Clean Top Longs (with full Pending Entry, 100% SL, TP1, TP2, Long-Term Target & White-Line %!)
-      - `short_rows`: Top 💀 Πτώματα / Short Candidates > $7 (with full Short Entry, 100% SL, TP1, TP2 & Squeeze Risk!)
+    ⚡ UNIFIED AUTO-HUNT ENGINE v13.3 — IDENTICAL IN LIVE & BACKTEST (ZERO EMA50 VETO • ZERO LOOK-AHEAD!):
+    Rebuilt on the Wealth-Builder + Stealth Accumulation + Macro VP (`pmVAH / pQVAH / AVWAP`) philosophy:
+      - `long_rows`: Top 0–6 Stage 1→2 Post-Correction Accumulation & Future Monopoly setups (NO chasing parabolic tops!)
+      - `short_rows`: Top 3–5 💀 Πτώματα / Short Targets > $7 (falling traps & dilution candidates)
     """
-    mt = get_market_tide_as_of(as_of_date)
-    em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
-    live_m = [] if as_of_date else fetch_live_movers()
-    pool = list(dict.fromkeys(live_m + BACKTEST_SHOWCASE_POOL + em_tks[:25] + MID_LARGE_UNIVERSE[:20]))[:65]
-
-    tech_hits = []
-    short_cands_m = []
-
-    def _fast_tech(tk):
-        try:
-            m = fetch_market_snapshot(tk, as_of_date=as_of_date)
-            if not m.get("ok"):
-                return None
-            px = float(m["price"])
-            if not (float(min_px) <= px <= float(max_px)) or float(m.get("avg_vol_20d") or 0) < int(min_vol):
-                return None
-            # Reject climax overextended tops right at the tech gate (>16% above EMA50!)
-            ext50 = (px / max(0.01, float(m["ema50"])) - 1.0) * 100.0
-            t_sc = (
-                (24 if (m["above_ema20"] and m["above_ema50"]) else -12)
-                + (18 if m["is_squeezed"] else 0)
-                + min(20, float(m["rvol_5d_max"]) * 6.5)
-                + (10 if m["broke_out_today"] else 0)
-                + (-25 if ext50 > 16.0 else 0)
-            )
-            return (t_sc, m)
-        except Exception:
-            return None
-
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        for res in ex.map(_fast_tech, pool):
-            if res is None:
-                continue
-            t_sc, m = res
-            tech_hits.append((t_sc, m))
-            if float(m["price"]) >= 7.0 and not (m["above_ema20"] and m["above_ema50"]):
-                short_cands_m.append(m)
-
-    tech_hits.sort(key=lambda x: x[0], reverse=True)
-    shortlist = [m for _, m in tech_hits[:14]]
-
+    wb_res = run_wealth_builder_hunter_scan(
+        min_px=min_px, max_px=max_px, as_of_date=as_of_date,
+        account_capital=4000.0, risk_pct=2.5,
+        max_picks=(5 if creme_only else 10), strict_top_only=creme_only,
+    )
     long_rows = []
-    for m in shortlist:
-        try:
-            tk = m["ticker"]
-            s = fetch_sec_company_data(tk, parse_form4_xml=parse_form4_xml, scan_latest_filings=False, as_of_date=as_of_date)
-            ev = score_company(m, s, ism_mfg, ism_srv)
-            tier = ev.get("buy_tier", "HOLD")
-            if creme_only and tier not in ("BUY_FULL", "BUY_STAGED", "DUMP_WAIT"):
-                continue
-            if tier in ("AVOID", "SHORT", "TOP_TRAP", "OVEREXTENDED"):
-                continue
-            tp = ev.get("trade_plan") or compute_disciplined_trade_plan(m, ev)
-            ceo_badge = ev["exec_profiles"][0]["animal"].split(" ")[0] if ev.get("exec_profiles") else "🐒"
-            wl_s = f"{tp['wl_dist_pct']:+.1f}%" if tp.get("wl_dist_pct") is not None else "—"
-            long_rows.append({
-                "Ticker": tk,
-                "Ετυμηγορία": ev["action_grade"],
-                "Φίλτρα": f"{ev.get('gates_passed', 0)}/7",
-                "Score": ev["score"],
-                "CEO": ceo_badge,
-                "Τιμή ($)": round(m["price"], 2),
-                "White-Line ($)": tp.get("wl_p50") or "—",
-                "Απόστ. WL": wl_s,
-                "RS vs SPY": f"{ev.get('rs_vs_spy_1m', 0):+.1f}%",
-                "Pending Εντολή": tp["order_str"],
-                "Entry ($)": tp["entry"],
-                "Breakout ($)": tp["entry"],
-                "100% SL ($)": tp["sl"],
-                "TP1 ($)": tp["tp1"],
-                "TP2 ($)": tp["tp2"],
-                "Μακροχρόνιος ($)": tp["long_tp"],
-                "Side": "LONG",
-                "Dilution": ev["dilution_risk"],
-            })
-        except Exception:
-            continue
-
-    long_rows.sort(key=lambda x: (1 if "BUY FULL" in x["Ετυμηγορία"] else (0.5 if "ΣΤΑΔΙΑΚΟ" in x["Ετυμηγορία"] else 0), x["Score"]), reverse=True)
+    for r in (wb_res.get("picks") or []):
+        long_rows.append({
+            "Ticker": r["Ticker"],
+            "Ετυμηγορία": r["Στάδιο & Σήμα"],
+            "Score": r["Wealth Score"],
+            "Κλάδος": r["Κλάδος Μέλλοντος"],
+            "Τιμή ($)": r["Τιμή ($)"],
+            "Διόρθ. 52W": r["Διόρθ. 52W"],
+            "Monthly pmVAH (50%)": r["Monthly pmVAH (50%)"],
+            "Quarterly pQVAH/AVWAP (50%)": r["Quarterly pQVAH/AVWAP (50%)"],
+            "Base SL ($)": r["Base SL ($)"],
+            "100% SL ($)": r["Base SL ($)"],
+            "🎯 2x Free-Roll": r["🎯 2x Free-Roll (50%)"],
+            "🏆 52W Reclaim": r["🏆 52W Reclaim"],
+            "TP1 ($)": r["🎯 2x Free-Roll (50%)"],
+            "TP2 ($)": r["🏆 52W Reclaim"],
+            "Pending Εντολή": r["Pending Εντολή"],
+            "Entry ($)": r["Entry ($)"],
+            "Breakout ($)": r["Entry ($)"],
+            "Θεμελιώδη & SEC": r["Θεμελιώδη & SEC"],
+            "Side": "LONG",
+        })
 
     # Top 💀 Πτώματα / Shorts > $7 (Zero Look-Ahead!)
+    short_pool = ["RIVN", "SNAP", "INTC", "PLUG", "MARA", "SMCI", "UPST", "PATH", "LCID", "OPEN", "DNA", "BBAI"]
     short_rows = []
-    seen_sh = set()
-    for m_c in short_cands_m[:12]:
-        tk_c = m_c["ticker"]
-        if tk_c in seen_sh:
-            continue
-        seen_sh.add(tk_c)
+    for tk_c in short_pool:
         try:
+            m_c = fetch_market_snapshot(tk_c, as_of_date=as_of_date)
+            if not m_c.get("ok") or float(m_c["price"]) < 7.0 or float(m_c["price"]) > float(max_px):
+                continue
+            if m_c["above_ema20"] and m_c["above_ema50"]:
+                continue
             s_c = fetch_sec_company_data(tk_c, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
             ev_c = score_company(m_c, s_c, ism_mfg, ism_srv)
             if ev_c["score"] <= 54 or ev_c["buy_tier"] in ("SHORT", "AVOID"):
@@ -3392,13 +3341,11 @@ def run_auto_hunt_scan(
                     "Ετυμηγορία": ev_c["action_grade"],
                     "Short Score": sp_c["short_score"],
                     "Τιμή ($)": round(m_c["price"], 2),
-                    "RS vs SPY": f"{ev_c.get('rs_vs_spy_1m', 0):+.1f}%",
                     "Pending Εντολή": tp_s["order_str"],
                     "Entry ($)": tp_s["entry"],
                     "100% SL ($)": tp_s["sl"],
                     "TP1 ($)": tp_s["tp1"],
                     "TP2 ($)": tp_s["tp2"],
-                    "Μακροχρόνιος ($)": tp_s["long_tp"],
                     "Side": "SHORT",
                     "Squeeze Risk": "🚨 HIGH" if "ΥΨΗΛΟΣ" in sp_c["squeeze_warn"] else ("⚠️ MED" if "Μέτριος" in sp_c["squeeze_warn"] else "✅ LOW"),
                     "Γιατί Καταρρέει": sp_c["why_dying"][:75],
@@ -3408,14 +3355,13 @@ def run_auto_hunt_scan(
     short_rows.sort(key=lambda x: x["Short Score"], reverse=True)
 
     return {
-        "long_rows": long_rows[:12],
+        "long_rows": long_rows,
         "top3_longs": [r["Ticker"] for r in long_rows[:3]],
         "short_rows": short_rows[:5],
         "top3_shorts": [r["Ticker"] for r in short_rows[:3]],
-        "market_tide": mt,
-        "scanned": len(pool),
+        "market_tide": wb_res.get("market_tide") or get_market_tide_as_of(as_of_date),
+        "scanned": wb_res.get("scanned", 65),
     }
-
 
 @st.cache_data(ttl=1200, show_spinner=False)
 def run_creme_de_la_creme_sniper_scan(min_px: float = 1.0, max_px: float = 150.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None, max_picks: int = 5) -> dict:
@@ -6467,15 +6413,25 @@ def run_financial_mc_and_monkey(mkt: dict, ev: dict, n_sims: int = 1000) -> dict
     }
 
 
-def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = None, horizon_days: int = 252, n_sims: int = 800, has_spike_catalyst: bool = False, mkt_meta: dict = None, market_tide: dict = None, is_decoupler: bool = False) -> dict:
+def compute_mc_price_ghost(
+    hist_df: pd.DataFrame,
+    ev_score: int,
+    fin_mc: dict = None,
+    horizon_days: int = 252,
+    n_sims: int = 800,
+    has_spike_catalyst: bool = False,
+    mkt_meta: dict = None,
+    market_tide: dict = None,
+    is_decoupler: bool = False,
+    holistic_fusion_score: float = None,
+    ironman_bonus: float = 0.0,
+) -> dict:
     """
-    Calibrated Smart Ghost Engine v6.4 (3M, 6M, 1Y, 5Y, 10Y + Translucent Ghost Candlesticks):
-      - Fixes the classic Monte Carlo volatility-drag bug (-0.5*sigma^2) that flattened high-vol winners!
-      - Combines:
-          1) Inspector Score (0-100)
-          2) Financial Efficiency "Monkey" (Cash Flow probability & Debt/Crunch risk)
-          3) Fair Value / Growth Magnet (Revenue Growth + Trailing vs Forward P/E earnings acceleration)
-          4) Calibrated EWMA + 60d blended volatility
+    Synchronized Multi-Factor Monte Carlo Ghost Engine v13.3 (3M, 6M, 1Y, 5Y, 10Y):
+      - Integrates ALL real factors when `holistic_fusion_score` is provided:
+        Products/Backlog/Monkey + Financials + Insiders + Funds/SC 13D + News + Ecosystem + Iron-Man Grid Moat!
+      - Eliminates the old bug where a post-washout rocket (like QUBT/PL/VERA with huge Cash & Rev growth)
+        got dragged flat/downward by backward-looking 60d downtrend `mu_hist`!
     """
     closes = hist_df["Close"].dropna()
     if len(closes) < 15:
@@ -6490,46 +6446,54 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
         sigma = 0.020
     sigma = min(sigma, 0.048)
 
-    # 1) Score component (-20% to +26% annualized)
-    score_ann = ((float(ev_score) - 52.0) / 48.0) * 0.24
+    # 1) Synchronized Multi-Factor Core (prefers Holistic 6-Pillar Fusion when available!)
+    if holistic_fusion_score is not None:
+        # Fusion 72/100 -> +26%/yr core | Fusion 85 -> +40%/yr | Fusion 50 -> +2%/yr | Fusion 30 -> -20%/yr
+        core_ann = ((float(holistic_fusion_score) - 48.0) / 38.0) * 0.38 + float(ironman_bonus)
+    else:
+        core_ann = ((float(ev_score) - 50.0) / 48.0) * 0.28 + float(ironman_bonus)
 
     # 2) Financial Monkey component
     fin_ann = 0.0
     if isinstance(fin_mc, dict):
         cf_p = float(fin_mc.get("prob_cf_positive", 50.0))
         cr_p = float(fin_mc.get("prob_cash_crunch", 20.0))
-        fin_ann = ((cf_p - 50.0) / 50.0) * 0.14 - (cr_p / 100.0) * 0.22
+        fin_ann = ((cf_p - 50.0) / 50.0) * 0.14 - (cr_p / 100.0) * 0.18
         if "ΖΟΜΠΙ" in str(fin_mc.get("monkey", "")) or "ΒΑΜΠΙΡ" in str(fin_mc.get("monkey", "")):
-            fin_ann -= 0.14
+            fin_ann -= 0.12
 
-    # 3) Fair Value / Earnings Acceleration Magnet (Rev Growth + Trailing vs Forward P/E)
+    # 3) Growth / Earnings Acceleration Magnet
     fv_ann = 0.0
     if isinstance(mkt_meta, dict):
         rg = mkt_meta.get("rev_growth_yf")
         if rg is not None and not np.isnan(rg):
-            fv_ann += float(np.clip(rg * 0.35, -0.10, 0.16))
+            fv_ann += float(np.clip(rg * 0.28, -0.08, 0.18))
         pe_t = mkt_meta.get("pe_trailing")
         pe_f = mkt_meta.get("pe_forward")
         if pe_t and pe_f and pe_t > 0 and pe_f > 0:
-            # If Forward P/E is much lower than Trailing P/E -> earnings are expanding fast!
             eps_accel = (pe_t / pe_f) - 1.0
-            fv_ann += float(np.clip(eps_accel * 0.12, -0.08, 0.14))
+            fv_ann += float(np.clip(eps_accel * 0.10, -0.06, 0.12))
 
-    # 4) Market Tide Alignment (v12.3: Ghost NEVER projects blindly upward when SPY/QQQ is crashing unless stock proves decoupling!)
+    # 4) Market Tide (gentle macro overlay so strong 1Y-5Y fundamentals aren't inverted by a 3-week SPY dip!)
     mkt_ann = 0.0
     if isinstance(market_tide, dict) and market_tide.get("ok"):
         raw_drag = float(market_tide.get("mc_drag", 0.0))
-        mkt_ann = (raw_drag * 0.25) if (is_decoupler and raw_drag < 0) else raw_drag
+        if holistic_fusion_score is not None and float(holistic_fusion_score) >= 64.0 and raw_drag < 0:
+            mkt_ann = raw_drag * 0.22
+        else:
+            mkt_ann = (raw_drag * 0.25) if (is_decoupler and raw_drag < 0) else (raw_drag * 0.55)
 
-    # Target MEDIAN annualized return (explicitly compensated for lognormal drift + Market Tide awareness!)
-    ann_median_drift = float(np.clip(mu_hist * 252.0 * 0.18 + score_ann + fin_ann + fv_ann + mkt_ann, -0.40, 0.42))
+    # 5) Mild historical momentum (capped at -0.05 downside so washout bottoms don't kill forward upside!)
+    hist_ann = float(np.clip(mu_hist * 252.0 * 0.06, -0.05, 0.10))
+
+    # Target MEDIAN annualized return (synchronized across ALL factors!)
+    ann_median_drift = float(np.clip(hist_ann + core_ann + fin_ann * 0.65 + fv_ann * 0.65 + mkt_ann, -0.38, 0.52))
     mu_daily_median = ann_median_drift / 252.0
 
     last_px = float(closes.iloc[-1])
     last_dt = pd.Timestamp(closes.index[-1])
 
     rng = np.random.default_rng(123)
-    # Center the log-shocks directly on mu_daily_median (zero artificial volatility-drag penalty on median!)
     dt_shocks = rng.normal(mu_daily_median, sigma, size=(n_sims, horizon_days))
     if has_spike_catalyst and horizon_days >= 25:
         dt_shocks[:, :20] += 0.0040
@@ -6564,8 +6528,7 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
     idx_6m = min(126, horizon_days)
     idx_1y = min(252, horizon_days)
 
-    # Long-term 5Y & 10Y bands (mean-reverting long-run growth cap +-22%/yr for realism)
-    lt_drift = float(np.clip(ann_median_drift * 0.65, -0.22, 0.22))
+    lt_drift = float(np.clip(ann_median_drift * 0.68, -0.22, 0.28))
     ann_sig = min(0.38, sigma * np.sqrt(252.0))
     def _yr_band(yrs: float):
         med = last_px * np.exp(lt_drift * yrs)
@@ -6578,7 +6541,7 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
 
     prob_up25 = float(np.mean(np.any(paths[:, :idx_6m + 1] >= last_px * 1.25, axis=1)) * 100.0)
     prob_dn15 = float(np.mean(np.any(paths[:, :idx_6m + 1] <= last_px * 0.85, axis=1)) * 100.0)
-    dir_lbl = "🟢 ΑΝΟΔΙΚΗ ΠΟΡΕΙΑ ΦΑΝΤΑΣΜΑΤΟΣ" if ann_median_drift >= 0.03 else ("🔴 ΠΤΩΤΙΚΗ ΠΟΡΕΙΑ ΦΑΝΤΑΣΜΑΤΟΣ" if ann_median_drift <= -0.03 else "🟡 ΠΛΑΓΙΑ / ΟΥΔΕΤΕΡΗ ΠΟΡΕΙΑ")
+    dir_lbl = "🟢 ΑΝΟΔΙΚΗ ΠΟΡΕΙΑ ΦΑΝΤΑΣΜΑΤΟΣ (SYNCED ALL-FACTORS)" if ann_median_drift >= 0.03 else ("🔴 ΠΤΩΤΙΚΗ ΠΟΡΕΙΑ ΦΑΝΤΑΣΜΑΤΟΣ" if ann_median_drift <= -0.03 else "🟡 ΠΛΑΓΙΑ / ΟΥΔΕΤΕΡΗ ΠΟΡΕΙΑ")
 
     return {
         "ok": True,
@@ -6595,7 +6558,6 @@ def compute_mc_price_ghost(hist_df: pd.DataFrame, ev_score: int, fin_mc: dict = 
         "y10_bear": y10_bear, "y10_med": y10_med, "y10_bull": y10_bull,
         "prob_up25": prob_up25, "prob_dn15": prob_dn15,
     }
-
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_actual_future_for_ghost_check(ticker: str, as_of_date: str, days_forward: int = 190) -> pd.Series:
@@ -7221,17 +7183,18 @@ def compute_holistic_tv_projection(
 
     # Map Fusion Score (0..100) to Expected Annualized Return (Year 1) + Smooth Multi-Year Tapering
     # Score 85 -> ~+38% yr1 | Score 70 -> ~+22% yr1 | Score 50 -> ~0% | Score 30 -> ~-24% yr1
-    _mkt_cagr_adj = (float(_mt_hol.get("mc_drag", 0.0)) * (0.25 if _is_dec_hol else 1.0))
-    yr1_cagr = float(np.clip(((fusion_score - 50.0) / 36.0) * 0.36 + _mkt_cagr_adj * 0.65, -0.48, 0.48))
-    # Short-term 3M/6M alignment with BOTH Stock Order Flow & Market Tide (candles drop realistically in Bear Crashes!)
+    # v13.3 Calibrated Multi-Factor CAGR: strong fundamentals/products/13D (>=64) aren't flattened by a brief SPY dip!
+    _raw_mdrag = float(_mt_hol.get("mc_drag", 0.0))
+    _mkt_cagr_adj = (_raw_mdrag * 0.25) if (_is_dec_hol or (fusion_score >= 64.0 and _raw_mdrag < 0)) else _raw_mdrag
+    yr1_cagr = float(np.clip(((fusion_score - 48.0) / 36.0) * 0.42 + _mkt_cagr_adj * 0.55, -0.45, 0.55))
     if _mt_hol.get("regime_code") == "BEAR_CRASH" and not _is_dec_hol:
-        short_boost = -0.14
+        short_boost = -0.05 if fusion_score >= 66.0 else -0.12
     elif _is_dec_hol and ev.get("in_uptrend"):
         short_boost = 0.08
     elif ev.get("in_uptrend") and of_bias == "BULLISH_OF":
-        short_boost = 0.04
+        short_boost = 0.05
     elif (not ev.get("in_uptrend")) and of_bias == "BEARISH_OF":
-        short_boost = -0.06
+        short_boost = -0.04
     else:
         short_boost = 0.0
 
@@ -7339,7 +7302,7 @@ def compute_holistic_tv_projection(
     }
 
 
-def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "1Χ", actual_fut: pd.Series = None):
+def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "1Χ", actual_fut: pd.Series = None, macro_vp: dict = None, wb_plan: dict = None):
     """
     True TradingView-Style Dark Candlestick Projection Chart:
       - Left: Historical Real Candlesticks (cleanly scaled to match horizon granularity)
@@ -7407,13 +7370,31 @@ def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "
         line=dict(color="#2962FF", width=1.7)
     ), row=1, col=1)
 
-    # 6. CURRENT / AS-OF PRICE IN BRIGHT YELLOW LINE (TradingView Style!)
+    # 6. CURRENT / AS-OF PRICE + MACRO VP INSTITUTIONAL LEVELS (pmVAH • pQVAH • AVWAP • pmVAL • Base SL)
     fig.add_hline(
         y=last_px, line_dash="solid", line_color="#FACC15", line_width=2.0,
         annotation_text=f"🟡 ΤΩΡΙΝΗ ΤΙΜΗ ${last_px:.2f}",
         annotation_font_color="#05070B", annotation_bgcolor="#FACC15",
         annotation_font_size=10, annotation_position="top left", row=1, col=1
     )
+    if isinstance(macro_vp, dict) and macro_vp.get("ok"):
+        _y_hi_ref = max(float(h_use["High"].max()), float(proj_df["Bull"].max()))
+        _y_lo_ref = min(float(h_use["Low"].min()), float(proj_df["Bear"].min()))
+        _lvl_specs = [
+            (macro_vp.get("pmVAH"), "Monthly pmVAH", "#00FF9C", "dash", "top right"),
+            (macro_vp.get("pQVAH"), "Quarterly pQVAH", "#00D4FF", "dash", "top right"),
+            (macro_vp.get("avwap_65"), "⚓ AVWAP (65d)", "#C084FC", "dot", "bottom left"),
+            (macro_vp.get("pmVAL"), "Monthly pmVAL", "#60A5FA", "dot", "bottom right"),
+        ]
+        if isinstance(wb_plan, dict) and wb_plan.get("sl"):
+            _lvl_specs.append((wb_plan["sl"], "🛑 Base SL", "#FF3355", "dot", "bottom left"))
+        for _yv, _lbl, _col, _dsh, _pos in _lvl_specs:
+            if _yv and (_y_lo_ref * 0.70 <= float(_yv) <= _y_hi_ref * 1.15):
+                fig.add_hline(
+                    y=float(_yv), line_dash=_dsh, line_color=_col, line_width=1.1,
+                    annotation_text=f"{_lbl} ${float(_yv):.2f}", annotation_font_color=_col,
+                    annotation_font_size=9, annotation_position=_pos, row=1, col=1
+                )
 
     # Target Price Annotation at the end of the projection
     ret_sign = "+" if tgt["ret_pct"] >= 0 else ""
@@ -7544,20 +7525,32 @@ def compute_orderflow_and_liquidity(df_in: pd.DataFrame) -> dict:
     }
 
 
-def plot_orderflow_liquidity_chart(ticker: str, df_in: pd.DataFrame, of_data: dict, tf_label: str = "DAILY (1D)"):
-    """Plots Candlesticks + POC/VAH/VAL + Buy/Sell Stop-Loss Liquidity Pools + Imbalance Markers + Delta/CVD."""
+def plot_orderflow_liquidity_chart(ticker: str, df_in: pd.DataFrame, of_data: dict, tf_label: str = "DAILY (1D)", macro_vp: dict = None):
+    """v13.3 Institutional Order Flow & Liquidity Map: Candlesticks + Anchored VWAP + Rolling VWAP + POC/VAH/VAL + pHigh/pLow + Stop Pools + CVD."""
     df = df_in.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
     vp = of_data["vp"]
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.70, 0.30])
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.72, 0.28])
 
     fig.add_trace(go.Candlestick(
         x=df.index, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"],
         name=f"{ticker} ({tf_label})",
-        increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
-        increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355"
+        increasing_line_color="#089981", decreasing_line_color="#F23645",
+        increasing_fillcolor="#089981", decreasing_fillcolor="#F23645"
     ), row=1, col=1)
 
-    # Shaded Value Area (VAL -> VAH)
+    # Rolling VWAP & Anchored VWAP from swing high of visible window!
+    tp_of = (df["High"] + df["Low"] + df["Close"]) / 3.0
+    r_vwap = (tp_of * df["Volume"]).rolling(20, min_periods=5).sum() / df["Volume"].rolling(20, min_periods=5).sum().replace(0, np.nan)
+    fig.add_trace(go.Scatter(x=df.index, y=r_vwap, name="🌊 VWAP (20)", line=dict(color="rgba(56,189,248,0.72)", width=1.4)), row=1, col=1)
+
+    hi_p_of = int(np.argmax(df["High"].values))
+    av_seg = df.iloc[hi_p_of:]
+    if len(av_seg) >= 2:
+        av_tp = (av_seg["High"] + av_seg["Low"] + av_seg["Close"]) / 3.0
+        av_of = (av_tp * av_seg["Volume"]).cumsum() / av_seg["Volume"].cumsum().replace(0, np.nan)
+        fig.add_trace(go.Scatter(x=av_of.index, y=av_of.values, name="⚓ Anchored VWAP", line=dict(color="#C084FC", width=2.0)), row=1, col=1)
+
+    # Shaded Value Area (VAL -> VAH) + POC + pHigh + pLow + Quarterly pQVAH
     fig.add_hrect(y0=vp["pval"], y1=vp["pvah"], fillcolor="rgba(56, 189, 248, 0.08)", line_width=0, row=1, col=1)
     fig.add_hline(y=vp["ppoc"], line_dash="solid", line_color="#FACC15", line_width=1.8,
                   annotation_text=f"🎯 POC ${vp['ppoc']:.2f}", annotation_font_color="#FACC15", annotation_position="top left", row=1, col=1)
@@ -7565,49 +7558,55 @@ def plot_orderflow_liquidity_chart(ticker: str, df_in: pd.DataFrame, of_data: di
                   annotation_text=f"VAH ${vp['pvah']:.2f}", annotation_font_color="#38BDF8", annotation_position="top left", row=1, col=1)
     fig.add_hline(y=vp["pval"], line_dash="dash", line_color="#60A5FA", line_width=1.2,
                   annotation_text=f"VAL ${vp['pval']:.2f}", annotation_font_color="#60A5FA", annotation_position="bottom left", row=1, col=1)
+    fig.add_hline(y=vp["phigh"], line_dash="dot", line_color="#94A3B8", line_width=1.0,
+                  annotation_text=f"pHigh ${vp['phigh']:.2f}", annotation_font_color="#94A3B8", annotation_position="top right", row=1, col=1)
+    fig.add_hline(y=vp["plow"], line_dash="dot", line_color="#94A3B8", line_width=1.0,
+                  annotation_text=f"pLow ${vp['plow']:.2f}", annotation_font_color="#94A3B8", annotation_position="bottom right", row=1, col=1)
+
+    if isinstance(macro_vp, dict) and macro_vp.get("ok"):
+        pq_v = float(macro_vp["pQVAH"])
+        if float(df["Low"].min()) * 0.90 <= pq_v <= float(df["High"].max()) * 1.10:
+            fig.add_hline(y=pq_v, line_dash="dash", line_color="#00FF9C", line_width=1.3,
+                          annotation_text=f"🏆 pQVAH ${pq_v:.2f}", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
 
     # Estimated Stop-Loss Liquidity Pools (BSL = Short Stops above, SSL = Long Stops below)
-    bsl = of_data["bsl_lvl"]
-    ssl = of_data["ssl_lvl"]
-    fig.add_hline(y=bsl, line_dash="dot", line_color="#00FF9C", line_width=1.4,
-                  annotation_text=f"🧲 SHORT STOPS / BSL ${bsl:.2f}", annotation_font_color="#00FF9C", annotation_position="top right", row=1, col=1)
-    fig.add_hline(y=ssl, line_dash="dot", line_color="#FF3355", line_width=1.4,
-                  annotation_text=f"🧲 LONG STOPS / SSL ${ssl:.2f}", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1)
+    bsl, ssl = of_data["bsl_lvl"], of_data["ssl_lvl"]
+    fig.add_hline(y=bsl, line_dash="dot", line_color="#00FF9C", line_width=1.3,
+                  annotation_text=f"🧲 BSL/Short Stops ${bsl:.2f}", annotation_font_color="#00FF9C", annotation_position="bottom right", row=1, col=1)
+    fig.add_hline(y=ssl, line_dash="dot", line_color="#FF3355", line_width=1.3,
+                  annotation_text=f"🧲 SSL/Long Stops ${ssl:.2f}", annotation_font_color="#FF5577", annotation_position="top right", row=1, col=1)
 
-    # Big-Volume Imbalance Markers
     if len(of_data["buy_imb_idx"]) > 0:
         fig.add_trace(go.Scatter(
             x=of_data["buy_imb_idx"], y=of_data["buy_imb_px"], mode="markers",
-            marker=dict(symbol="triangle-up", size=11, color="#00FF9C", line=dict(width=1, color="#FFFFFF")),
-            name="🔥 Buy Imbalance (RVOL≥2.2x)"
+            marker=dict(symbol="triangle-up", size=10, color="#00FF9C", line=dict(width=1, color="#FFFFFF")),
+            name="🔥 Buy Imbalance"
         ), row=1, col=1)
     if len(of_data["sell_imb_idx"]) > 0:
         fig.add_trace(go.Scatter(
             x=of_data["sell_imb_idx"], y=of_data["sell_imb_px"], mode="markers",
-            marker=dict(symbol="triangle-down", size=11, color="#FF3355", line=dict(width=1, color="#FFFFFF")),
-            name="🔥 Sell Imbalance (RVOL≥2.2x)"
+            marker=dict(symbol="triangle-down", size=10, color="#FF3355", line=dict(width=1, color="#FFFFFF")),
+            name="🔥 Sell Imbalance"
         ), row=1, col=1)
 
-    # Bottom Panel: Estimated Bar Delta + Cumulative Volume Delta (CVD)
     d_vals = of_data["delta"]
-    d_cols = ["#00FF9C" if v >= 0 else "#FF3355" for v in d_vals]
-    fig.add_trace(go.Bar(x=df.index, y=d_vals, name="Est. Bar Delta", marker_color=d_cols, opacity=0.55), row=2, col=1)
-    fig.add_trace(go.Scatter(x=df.index, y=of_data["cvd"], name="⚡ CVD (Cumulative Delta)", line=dict(color="#00D4FF", width=2.2)), row=2, col=1)
+    d_cols = ["#089981" if v >= 0 else "#F23645" for v in d_vals]
+    fig.add_trace(go.Bar(x=df.index, y=d_vals, name="Est. Delta", marker_color=d_cols, opacity=0.55), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=of_data["cvd"], name="⚡ CVD", line=dict(color="#00D4FF", width=2.2)), row=2, col=1)
     fig.add_hline(y=0, line_dash="dot", line_color="#475569", line_width=1, row=2, col=1)
 
     fig.update_layout(
         title=dict(
-            text=f"⚡ {ticker} — ORDER FLOW & LIQUIDITY MAP ({tf_label}) | {of_data['signal_lbl']}",
+            text=f"⚡ {ticker} — ORDER FLOW, VWAP & LIQUIDITY MAP ({tf_label}) | {of_data['signal_lbl']}",
             font=dict(family="JetBrains Mono, monospace", size=11, color="#00D4FF"), x=0.01, y=0.98
         ),
-        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=440,
-        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=36, b=8),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=490,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=58, t=36, b=8),
         legend=dict(orientation="h", yanchor="top", y=-0.14, xanchor="center", x=0.5, font=dict(size=9))
     )
     fig.update_xaxes(showgrid=True, gridcolor="#131D31")
-    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31", side="right")
     return fig
-
 
 def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, session_date: str, entry_px: float, sl_px: float, tp1_px: float, tp2_px: float, key_levels: dict = None, trade_res: dict = None, side_code: str = None, why_lbl: str = ""):
     """TradingView-Style Dark Intraday Chart with Pre-Market/RTH shading, nearby Levels, Entry/SL/TP/Exit markers & Mirror-Wave Momentum Oscillator."""
@@ -9771,12 +9770,12 @@ def fetch_market_snapshot(ticker: str, as_of_date: str = None) -> dict:
     tk = yf.Ticker(ticker)
     if as_of_date:
         end_dt = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=5)
-        start_dt = end_dt - timedelta(days=340)
+        start_dt = end_dt - timedelta(days=730)
         hist = tk.history(start=start_dt.strftime("%Y-%m-%d"), end=end_dt.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
         if hist is None or hist.empty:
             hist = tk.history(period="2y", interval="1d", auto_adjust=False)
     else:
-        hist = tk.history(period="9mo", interval="1d", auto_adjust=False)
+        hist = tk.history(period="2y", interval="1d", auto_adjust=False)
 
     if hist is None or hist.empty or len(hist) < 15:
         stooq_df = fetch_stooq_ohlcv_fallback(ticker)
@@ -11070,160 +11069,123 @@ DELIVER EXACTLY THESE 9 DEEP, HIGH-SIGNAL SECTIONS (do NOT cut short — be thor
 # ==============================================================================
 # BLOOMBERG-STYLE DAILY (1D) CHART
 # ==============================================================================
-def plot_spy_daily_chart(mkt: dict, interval_label: str = "DAILY (1D)", entry_price: float = None, custom_sl: float = None, custom_tp1: float = None, custom_tp2: float = None, custom_long_tp: float = None, key_levels: dict = None):
-    hist = mkt["hist"].copy()
-    if interval_label == "WEEKLY (1W)":
-        hist = hist.resample("W").agg({
+def plot_spy_daily_chart(
+    mkt: dict,
+    interval_label: str = "1Χ (DAILY 1D)",
+    entry_price: float = None,
+    custom_sl: float = None,
+    custom_tp1: float = None,
+    custom_tp2: float = None,
+    custom_long_tp: float = None,
+    key_levels: dict = None,
+    macro_vp: dict = None,
+    wb_plan: dict = None,
+):
+    """
+    v13.3 Institutional Multi-Horizon Chart (6Μ | 1Χ | 2Χ | WEEKLY 1W):
+      - Plots clean Candlesticks + Volume + Anchored VWAP (65d High) + Rolling 20d VWAP
+      - Overlays real Higher-Timeframe Value Levels: Monthly `pmVAH / pmPOC / pmVAL`, Quarterly `pQVAH`, `pHigh / pLow` & `Base SL`!
+      - Cleanly zoomed to show the FULL Stage 1→2 base & washout structure (ZERO cluttered Bollinger noise!).
+    """
+    full_hist = mkt["hist"].dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+    mvp = macro_vp if (isinstance(macro_vp, dict) and macro_vp.get("ok")) else compute_macro_vp_and_avwap(full_hist)
+
+    if "WEEKLY" in interval_label.upper():
+        hist = full_hist.resample("W").agg({
             "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
         }).dropna()
-        hist["EMA20"] = hist["Close"].ewm(span=10, adjust=False).mean()
-        hist["EMA50"] = hist["Close"].ewm(span=25, adjust=False).mean()
         hist["Vol20"] = hist["Volume"].rolling(10).mean()
-        hist["BB_Upper"] = hist["Close"].rolling(10).mean() + 2 * hist["Close"].rolling(10).std()
-        hist["BB_Lower"] = hist["Close"].rolling(10).mean() - 2 * hist["Close"].rolling(10).std()
+        tp_s = (hist["High"] + hist["Low"] + hist["Close"]) / 3.0
+        hist["VWAP_20"] = (tp_s * hist["Volume"]).rolling(10, min_periods=3).sum() / hist["Volume"].rolling(10, min_periods=3).sum().replace(0, np.nan)
+    else:
+        if "6Μ" in interval_label:
+            hist = full_hist.tail(126).copy()
+        elif "2Χ" in interval_label:
+            hist = full_hist.tail(504).copy()
+        else:  # Default 1Y (252 trading days) — ideal Stage 1→2 perspective!
+            hist = full_hist.tail(252).copy()
+        hist["Vol20"] = hist["Volume"].rolling(20).mean()
+        tp_s = (hist["High"] + hist["Low"] + hist["Close"]) / 3.0
+        hist["VWAP_20"] = (tp_s * hist["Volume"]).rolling(20, min_periods=5).sum() / hist["Volume"].rolling(20, min_periods=5).sum().replace(0, np.nan)
 
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.74, 0.26])
+    # Compute exact Anchored VWAP curve from the 65-day Swing High (or peak of visible window on Weekly)
+    av_src = hist.tail(min(len(hist), 20 if "WEEKLY" in interval_label.upper() else 65))
+    av_idx_pos = int(np.argmax(av_src["High"].values)) if len(av_src) >= 3 else 0
+    av_seg = av_src.iloc[av_idx_pos:].copy()
+    av_tp = (av_seg["High"] + av_seg["Low"] + av_seg["Close"]) / 3.0
+    av_curve = (av_tp * av_seg["Volume"]).cumsum() / av_seg["Volume"].cumsum().replace(0, np.nan)
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.76, 0.24])
     fig.add_trace(go.Candlestick(
         x=hist.index, open=hist["Open"], high=hist["High"], low=hist["Low"], close=hist["Close"],
         name=f"{mkt['ticker']} ({interval_label})",
-        increasing_line_color="#00FF9C", decreasing_line_color="#FF3355",
-        increasing_fillcolor="#00FF9C", decreasing_fillcolor="#FF3355"
+        increasing_line_color="#089981", decreasing_line_color="#F23645",
+        increasing_fillcolor="#089981", decreasing_fillcolor="#F23645"
     ), row=1, col=1)
-    fig.add_trace(go.Scatter(x=hist.index, y=hist["EMA20"], name="EMA 20", line=dict(color="#00D4FF", width=1.4)), row=1, col=1)
-    fig.add_trace(go.Scatter(x=hist.index, y=hist["EMA50"], name="EMA 50", line=dict(color="#FF9900", width=1.8)), row=1, col=1)
-    if "BB_Upper" in hist.columns:
-        fig.add_trace(go.Scatter(x=hist.index, y=hist["BB_Upper"], name="BB Upper", line=dict(color="#475569", width=1, dash="dot")), row=1, col=1)
-        fig.add_trace(go.Scatter(x=hist.index, y=hist["BB_Lower"], name="BB Lower", line=dict(color="#475569", width=1, dash="dot")), row=1, col=1)
 
-    fig.add_hline(
-        y=mkt["breakout_lvl"], line_dash="dash", line_color="#00FF9C", line_width=1.5,
-        annotation_text=f"⚡ BREAKOUT ${mkt['breakout_lvl']:.2f}", annotation_font_color="#00FF9C", row=1, col=1
-    )
-    sl_plot = custom_sl if custom_sl else mkt["support_lvl"]
-    fig.add_hline(
-        y=sl_plot, line_dash="dot", line_color="#FF3355", line_width=1.4,
-        annotation_text=f"🛑 STOP-LOSS ${sl_plot:.2f}", annotation_font_color="#FF5577", annotation_position="bottom right", row=1, col=1
-    )
-    if custom_tp1:
-        fig.add_hline(y=custom_tp1, line_dash="dash", line_color="#00D4FF", line_width=1.2,
-                      annotation_text=f"🎯 TP1 ${custom_tp1:.2f}", annotation_font_color="#00D4FF", annotation_position="top right", row=1, col=1)
-    if custom_tp2:
-        fig.add_hline(y=custom_tp2, line_dash="dash", line_color="#22C55E", line_width=1.3,
-                      annotation_text=f"🎯 TP2 ${custom_tp2:.2f}", annotation_font_color="#22C55E", annotation_position="top right", row=1, col=1)
-    if custom_long_tp:
-        fig.add_hline(y=custom_long_tp, line_dash="longdash", line_color="#FF9900", line_width=1.8,
-                      annotation_text=f"🏆 ΜΑΚΡΟΧΡΟΝΙΟ TARGET ${custom_long_tp:.2f}", annotation_font_color="#FF9900", annotation_position="top left", row=1, col=1)
-    if entry_price is not None:
+    # Rolling 20d VWAP & Anchored VWAP (65d High)
+    fig.add_trace(go.Scatter(
+        x=hist.index, y=hist["VWAP_20"], name="🌊 VWAP (20)",
+        line=dict(color="rgba(56, 189, 248, 0.70)", width=1.4)
+    ), row=1, col=1)
+    if len(av_curve) >= 2:
+        fig.add_trace(go.Scatter(
+            x=av_curve.index, y=av_curve.values, name="⚓ Anchored VWAP (65d High)",
+            line=dict(color="#C084FC", width=2.2)
+        ), row=1, col=1)
+
+    # Shaded Monthly Value Area (pmVAL -> pmVAH) + Key Institutional Horizontal Levels!
+    y_min_v, y_max_v = float(hist["Low"].min()), float(hist["High"].max())
+    if mvp.get("ok"):
+        fig.add_hrect(y0=mvp["pmVAL"], y1=mvp["pmVAH"], fillcolor="rgba(56, 189, 248, 0.07)", line_width=0, row=1, col=1)
+        level_specs = [
+            (mvp.get("pQVAH"), "🏆 pQVAH (65d)", "#00D4FF", "dash", "top right"),
+            (mvp.get("pmVAH"), "⚡ pmVAH (25d)", "#00FF9C", "dash", "top left"),
+            (mvp.get("pmPOC"), "🎯 pmPOC", "#FACC15", "solid", "top left"),
+            (mvp.get("pmVAL"), "🛡️ pmVAL (25d)", "#60A5FA", "dot", "bottom left"),
+            (mvp.get("pmHigh"), "pHigh (25d)", "#94A3B8", "dot", "top right"),
+            (mvp.get("pmLow"), "pLow (25d)", "#94A3B8", "dot", "bottom right"),
+        ]
+        for yv, lbl, col_h, dsh, pos in level_specs:
+            if yv and (y_min_v * 0.85 <= float(yv) <= y_max_v * 1.15):
+                fig.add_hline(
+                    y=float(yv), line_dash=dsh, line_color=col_h, line_width=1.25 if "POC" in lbl or "VAH" in lbl else 1.0,
+                    annotation_text=f"{lbl} ${float(yv):.2f}", annotation_font_color=col_h,
+                    annotation_font_size=10, annotation_position=pos, row=1, col=1
+                )
+
+    sl_plot = custom_sl if custom_sl else ((wb_plan.get("sl") if isinstance(wb_plan, dict) else None) or mkt["support_lvl"])
+    if sl_plot and (y_min_v * 0.75 <= float(sl_plot) <= y_max_v * 1.10):
         fig.add_hline(
-            y=entry_price, line_dash="solid", line_color="#C084FC", line_width=1.5,
-            annotation_text=f"⏳ ΑΡΧΙΚΗ ΤΙΜΗ ΤΕΣΤ ${entry_price:.2f}", annotation_font_color="#C084FC", annotation_position="top left", row=1, col=1
+            y=float(sl_plot), line_dash="dot", line_color="#FF3355", line_width=1.6,
+            annotation_text=f"🛑 BASE SL ${float(sl_plot):.2f}", annotation_font_color="#FF5577",
+            annotation_position="bottom right", row=1, col=1
         )
+    if entry_price:
+        fig.add_hline(y=entry_price, line_dash="solid", line_color="#FACC15", line_width=1.6,
+                      annotation_text=f"📌 ENTRY ${entry_price:.2f}", annotation_font_color="#FACC15", row=1, col=1)
+    if custom_tp1 and float(custom_tp1) <= y_max_v * 1.25:
+        fig.add_hline(y=float(custom_tp1), line_dash="dash", line_color="#00FF9C", line_width=1.2,
+                      annotation_text=f"🎯 TP1 ${float(custom_tp1):.2f}", annotation_font_color="#00FF9C", row=1, col=1)
+    if key_levels:
+        _add_key_levels_to_fig(fig, key_levels, ref_low=y_min_v, ref_high=y_max_v)
 
-    vol_colors = ["#00FF9C" if c >= o else "#FF3355" for c, o in zip(hist["Close"], hist["Open"])]
-    fig.add_trace(go.Bar(x=hist.index, y=hist["Volume"], name="Volume", marker_color=vol_colors, opacity=0.75), row=2, col=1)
-    fig.add_trace(go.Scatter(x=hist.index, y=hist["Vol20"], name="20d Avg Vol", line=dict(color="#FF9900", width=1.4)), row=2, col=1)
+    vol_colors = ["rgba(8,153,129,0.65)" if c >= o else "rgba(242,54,69,0.65)" for c, o in zip(hist["Close"], hist["Open"])]
+    fig.add_trace(go.Bar(x=hist.index, y=hist["Volume"], name="Volume", marker_color=vol_colors), row=2, col=1)
+    fig.add_trace(go.Scatter(x=hist.index, y=hist["Vol20"], name="Avg Vol", line=dict(color="#FACC15", width=1.2)), row=2, col=1)
 
-    as_of_lbl = f" [ΕΩΣ {mkt['last_bar_date']}]" if mkt.get("as_of_date") else ""
     fig.update_layout(
         title=dict(
-            text=f"📈 {mkt['ticker']} — {interval_label} CHART{as_of_lbl}",
-            font=dict(family="JetBrains Mono, monospace", size=13, color="#FF9900"), x=0.01, y=0.98
+            text=f"📊 {mkt['ticker']} — MACRO VOLUME PROFILE & VWAP CHART ({interval_label})",
+            font=dict(family="JetBrains Mono, monospace", size=12, color="#F3D27A"), x=0.01, y=0.98
         ),
-        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=460,
-        xaxis_rangeslider_visible=False, margin=dict(l=8, r=8, t=38, b=8),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=540,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=58, t=38, b=8),
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
     )
     fig.update_xaxes(showgrid=True, gridcolor="#131D31")
-    fig.update_yaxes(showgrid=True, gridcolor="#131D31")
-    if key_levels:
-        _add_key_levels_to_fig(fig, key_levels)
+    fig.update_yaxes(showgrid=True, gridcolor="#131D31", side="right")
     return fig
-
-
-# ==============================================================================
-# REUSABLE FULL SPY DOSSIER RENDERER (WORKS FOR LIVE & TIME MACHINE!)
-# ==============================================================================
-def _build_kpi_progress_cards_html(mkt: dict, ev: dict, ins_sum: dict, ms_prod: dict) -> str:
-    """Builds the sleek 2x4 Visual Progress-Bar KPI Cards at the top of the Dossier (mobile-friendly 2-col)."""
-    mcap = float(ev.get("mcap_eff") or mkt.get("market_cap") or 0.0)
-    mcap_s = fmt_big_usd(mcap)
-    mcap_pct = int(np.clip(np.log10(max(1e7, mcap)) * 11.0 - 45.0, 18, 96)) if mcap > 0 else 25
-    mcap_sub = f"Float: {mkt['float_shares']/1e6:.1f}M" if mkt.get("float_shares") else "Float: N/A"
-
-    cash = float(ev.get("cash") or 0.0)
-    debt = float(ev.get("debt") or 0.0)
-    cd_ratio = (cash / max(1.0, cash + debt)) * 100.0 if (cash + debt) > 0 else 50.0
-    cd_col = "#34D399" if cash >= debt else ("#F59E0B" if debt <= cash * 2.5 else "#FF5577")
-    cd_sub = "Καθαρό Ταμείο" if cash >= debt else ("Βαρύ Χρέος" if debt > cash * 2.5 else "Διαχειρίσιμο Χρέος")
-
-    rw = ev.get("runway_months")
-    if rw == 999.0:
-        rw_val, rw_pct, rw_col, rw_sub = "CF+ 💪", 95, "#34D399", "Θετικές Ταμειακές Ροές"
-    elif rw is not None and rw > 0:
-        rw_val = f"{rw:.1f} μήνες"
-        rw_pct = int(np.clip(rw * 4.5, 10, 92))
-        rw_col = "#34D399" if rw >= 14 else ("#F59E0B" if rw >= 7 else "#FF5577")
-        rw_sub = "Άνετο Ταμείο" if rw >= 14 else ("Οριακό Runway" if rw >= 7 else "Κίνδυνος Offering!")
-    else:
-        rw_val, rw_pct, rw_col, rw_sub = "N/A", 40, "#94A3B8", "Έλεγχος 10-Q/6-K"
-
-    up = bool(ev.get("in_uptrend"))
-    tr_val = "UPTREND" if up else "BELOW EMA50"
-    tr_pct = 86 if up else 28
-    tr_col = "#34D399" if up else "#FF5577"
-    tr_sub = f"EMA20 ${mkt['ema20']:.2f} • EMA50 ${mkt['ema50']:.2f}"
-
-    rv = float(mkt.get("rvol_5d_max") or 1.0)
-    rv_pct = int(np.clip(rv * 28.0, 15, 98))
-    rv_col = "#38BDF8" if rv < 2.0 else "#00FF9C"
-    rv_sub = "🔥 Θεσμικός Όγκος!" if rv >= 2.2 else ("Αυξημένο Ενδιαφέρον" if rv >= 1.5 else "Ήσυχος Όγκος")
-
-    dil = str(ev.get("dilution_risk", "LOW"))
-    if dil == "LOW":
-        dl_val, dl_pct, dl_col, dl_sub = "ΚΑΘΑΡΟ", 92, "#34D399", "Χωρίς πρόσφατα S-3/ATM"
-    elif "HIGH" in dil:
-        dl_val, dl_pct, dl_col, dl_sub = "ΚΙΝΔΥΝΟΣ", 14, "#FF5577", "Ενεργά Offering Filings!"
-    else:
-        dl_val, dl_pct, dl_col, dl_sub = "ΜΕΤΡΙΟ", 52, "#F59E0B", "Υπάρχει ιστορικό/shelf"
-
-    ist = str(ins_sum.get("status", "NEUTRAL"))
-    if ist == "BULLISH_CLUSTER":
-        in_val, in_pct, in_col, in_sub = "MEGA BUY 🦈", 94, "#34D399", f"Αγορές {fmt_big_usd(ins_sum.get('open_buys_usd', 0))}"
-    elif ist == "MINOR_BUY":
-        in_val, in_pct, in_col, in_sub = "BUY INSIDERS", 74, "#34D399", f"Αγορές {fmt_big_usd(ins_sum.get('open_buys_usd', 0))}"
-    elif ist == "SUSPICIOUS_DUMP":
-        in_val, in_pct, in_col, in_sub = "ΥΠΟΠΤΟ DUMP", 15, "#FF5577", "Πωλήσεις εκτός 10b5-1!"
-    elif ist == "ROUTINE_SELL":
-        in_val, in_pct, in_col, in_sub = "ΠΩΛΗΣΕΙΣ 10b5-1", 46, "#F59E0B", f"Sells {fmt_big_usd(ins_sum.get('open_sells_usd', 0))}"
-    else:
-        in_val, in_pct, in_col, in_sub = "ΟΥΔΕΤΕΡΟ", 55, "#94A3B8", "Χωρίς ακραία Form 4"
-
-    mk_avg = float(ms_prod.get("avg", 6.5))
-    mk_pct = int(np.clip(mk_avg * 10.0, 10, 99))
-    mk_col = "#34D399" if mk_avg >= 7.0 else ("#F59E0B" if mk_avg >= 5.0 else "#FF5577")
-    mk_sub = f"📦 Backlog {ms_prod['backlog']:.1f}/10 • Sales {ms_prod['sales']:.1f}"
-
-    def _card(icon_lbl, pct_lbl, val_txt, val_col, bar_pct, bar_grad, sub_txt):
-        return (
-            f"<div class='libe-kpi-card' style='border-color:{val_col}44;'>"
-            f"<div class='libe-kpi-top'><span>{icon_lbl}</span><span style='color:{val_col}; font-weight:700;'>{pct_lbl}</span></div>"
-            f"<div class='libe-kpi-val' style='color:{val_col};'>{val_txt}</div>"
-            f"<div class='libe-bar-bg'><div style='height:100%; width:{bar_pct}%; background:{bar_grad}; border-radius:99px;'></div></div>"
-            f"<div class='libe-kpi-sub'>{sub_txt}</div></div>"
-        )
-
-    cards = [
-        _card("💰 MARKET CAP", f"{mcap_pct}%", mcap_s, "#F3D27A", mcap_pct, "linear-gradient(90deg,#B58E2B,#F8E3A3)", mcap_sub),
-        _card("🏦 CASH / DEBT", f"{int(cd_ratio)}%", f"{fmt_big_usd(cash)} / {fmt_big_usd(debt)}", cd_col, int(cd_ratio), f"linear-gradient(90deg,{cd_col}88,{cd_col})", cd_sub),
-        _card("⏳ CASH RUNWAY", f"{rw_pct}%", rw_val, rw_col, rw_pct, f"linear-gradient(90deg,{rw_col}88,{rw_col})", rw_sub),
-        _card("📈 DAILY ΤΑΣΗ", f"{tr_pct}%", tr_val, tr_col, tr_pct, f"linear-gradient(90deg,{tr_col}88,{tr_col})", tr_sub),
-        _card("⚡ MAX 5D RVOL", f"{rv_pct}%", f"{rv:.2f}x", rv_col, rv_pct, f"linear-gradient(90deg,#0284C7,{rv_col})", rv_sub),
-        _card("🛡️ DILUTION SAFETY", f"{dl_pct}%", dl_val, dl_col, dl_pct, f"linear-gradient(90deg,{dl_col}88,{dl_col})", dl_sub),
-        _card("🔍 INSIDERS (FORM 4)", f"{in_pct}%", in_val, in_col, in_pct, f"linear-gradient(90deg,{in_col}88,{in_col})", in_sub),
-        _card("🐒 ΜΑΪΜΟΥ &amp; BACKLOG", f"{mk_pct}%", f"{mk_avg:.1f}/10", mk_col, mk_pct, f"linear-gradient(90deg,#059669,{mk_col})", mk_sub),
-    ]
-    return "<div class='libe-kpi-grid'>" + "".join(cards) + "</div>"
-
 
 def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_key: str, lang_mode: str, key_prefix: str = "main", as_of_date: str = None, entry_price: float = None, custom_sl: float = None, custom_tp1: float = None, custom_tp2: float = None, custom_long_tp: float = None):
     wl = load_watchlist()
@@ -11391,20 +11353,25 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
     # DOSSIER TAB 1: EXECUTION PLAN + CHARTS + ORDER FLOW + MONTE CARLO & TV PROJECTION
     # --------------------------------------------------------------------------
     with dt_chart:
-        st.markdown(
-            f"<div class='execution-box'><b>🎯 ΟΔΗΓΟΣ ΕΚΤΕΛΕΣΗΣ (ΠΩΣ &amp; ΠΟΥ ΜΠΑΙΝΩ):</b> {ev['exec_mode']}</div>",
-            unsafe_allow_html=True,
-        )
-
-        # v12.4 UNIVERSAL DOSSIER PENDING-ORDER & EXPONENTIAL SIZING TICKET (LIKE GAPPERS!)
+        # Pre-compute Macro Volume Profile, Wealth-Builder Dual-Tranche Plan & Holistic Fusion ONCE (Zero Clutter!)
         _dos_ref_dt = as_of_date or date.today().strftime("%Y-%m-%d")
+        _dos_mvp = compute_macro_vp_and_avwap(mkt["hist"])
+        _dos_wbp = compute_wealth_builder_plan(
+            mkt["price"],
+            float(mkt["hist"]["High"].tail(35).iloc[:-1].max()),
+            float(mkt["hist"]["Low"].tail(35).min()),
+            account_capital=4000.0, risk_pct=2.5,
+            macro_vp=_dos_mvp, hi_52w=float(mkt["hist"]["High"].tail(252).max()),
+        ) if _dos_mvp.get("ok") else None
+
         _dos_is_short = (ev.get("buy_tier") == "SHORT") or ev["action_grade"].startswith("🔴")
         _dos_def_acc = st.session_state.get("bt_active_acc_sel", "tm") if as_of_date else "swing"
         _dos_acc_opts = ["swing", "ttp", "tm"]
+
         _da1, _da2 = st.columns([1.8, 1.4])
         with _da1:
             _dos_acc_key = st.selectbox(
-                "💼 Λογαριασμός Εκτέλεσης Dossier (Εκθετική Ανάπτυξη & Risk Shield):",
+                "💼 Λογαριασμός Εκτέλεσης:",
                 options=_dos_acc_opts,
                 format_func=lambda k: ACCOUNT_LABELS[k],
                 index=_dos_acc_opts.index(_dos_def_acc) if _dos_def_acc in _dos_acc_opts else 0,
@@ -11412,180 +11379,120 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
             )
         with _da2:
             _dos_max_r = 0.50 if _dos_acc_key == "ttp" else 2.50
-            _dos_def_r = 0.25 if _dos_acc_key == "ttp" else 1.00
+            _dos_def_r = 0.25 if _dos_acc_key == "ttp" else 1.50
             _dos_rk_pct = st.slider(
-                "🛡️ Βασικό Ρίσκο (% Equity):",
+                "🛡️ Ρίσκο (% Equity):",
                 min_value=0.10, max_value=_dos_max_r, value=_dos_def_r, step=0.05, format="%.2f%%",
                 key=f"dos_tkt_rk_{key_prefix}_{_dos_acc_key}_{mkt['ticker']}",
             )
 
-        _px_g_lt = ev.get("px_ghost") or {}
-        _dtp = ev.get("trade_plan") or compute_disciplined_trade_plan(mkt, ev)
-        _d_side = _dtp["side"]
-        _d_ent, _d_sl, _d_tp1, _d_tp2, _d_lt = _dtp["entry"], _dtp["sl"], _dtp["tp1"], _dtp["tp2"], _dtp["long_tp"]
+        # Use Macro-VP Wealth Plan for LONGs (pmVAH / pQVAH-AVWAP + pmVAL Base SL + 2x Free-Roll + 52W Reclaim!)
+        if _dos_wbp and not _dos_is_short:
+            _d_side = "LONG"
+            _d_ent = _dos_wbp["t2_pqvah"]
+            _d_sl = _dos_wbp["sl"]
+            _d_tp1 = _dos_wbp["tp_freeroll_2x"]
+            _d_tp2 = _dos_wbp["tp_reclaim_52w"]
+            _d_lt = _dos_wbp["tp_moon_6x"]
+        else:
+            _dtp = ev.get("trade_plan") or compute_disciplined_trade_plan(mkt, ev)
+            _d_side = _dtp["side"]
+            _d_ent, _d_sl, _d_tp1, _d_tp2, _d_lt = _dtp["entry"], _dtp["sl"], _dtp["tp1"], _dtp["tp2"], _dtp["long_tp"]
 
-        _dos_ai_m = 1.0 if ev.get("buy_tier") in ("BUY_FULL", "SHORT") else (0.5 if ev.get("buy_tier") in ("BUY_STAGED", "DUMP_WAIT") else 0.5)
         _dos_tkt = compute_universal_account_order_ticket(
             _dos_acc_key,
             {"side_code": _d_side, "price": mkt["price"], "entry": _d_ent, "sl": _d_sl, "tp1": _d_tp1, "tp2": _d_tp2},
-            risk_pct_override=_dos_rk_pct, ref_date_str=_dos_ref_dt, ai_risk_mult=_dos_ai_m,
+            risk_pct_override=_dos_rk_pct, ref_date_str=_dos_ref_dt, ai_risk_mult=1.0,
             lock_risk_to_start_of_day=False,
         )
-        _dos_drp = _dos_tkt["risk_profile"]
-        _dtkt_col = "#00FF9C" if ev.get("buy_tier") in ("BUY_FULL", "BUY_STAGED") else ("#FF3355" if _dos_is_short else "#FACC15")
-        _d_lt_usd = round(_dos_tkt["shares"] * max(0.0, (_d_lt - _d_ent) if _d_side == "LONG" else (_d_ent - _d_lt)), 2)
+        _dtkt_col = "#00FF9C" if not _dos_is_short else "#FF3355"
 
+        # ONE UNIFIED, CRYSTAL-CLEAR MACRO-VP EXECUTION TICKET (NO 5 STACKED BOXES!)
+        _mvp_line = (
+            f"• <b>📐 Macro VP Levels:</b> <code>pmVAL ${_dos_mvp['pmVAL']:.2f}</code> | <code style='color:#FACC15;'>pmPOC ${_dos_mvp['pmPOC']:.2f}</code> | "
+            f"<code style='color:#00FF9C;'>pmVAH ${_dos_mvp['pmVAH']:.2f}</code> | <code style='color:#00D4FF;'>pQVAH ${_dos_mvp['pQVAH']:.2f}</code> | "
+            f"<code style='color:#C084FC;'>⚓ AVWAP ${_dos_mvp['avwap_65']:.2f}</code><br>"
+            if _dos_mvp.get("ok") else ""
+        )
+        _tranche_line = (
+            f"• <b>👑 Pending Είσοδος (ΟΧΙ Market!):</b> 50% <code>pmVAH ${_dos_wbp['t1_pmvah']:.2f}</code> + 50% <code>pQVAH/AVWAP ${_dos_wbp['t2_pqvah']:.2f}</code> &nbsp;|&nbsp; "
+            f"<b>🛑 Base SL:</b> <code style='color:#FF5577;'>${_d_sl:.2f}</code> (-{_dos_wbp['sl_pct']:.1f}%)<br>"
+            f"• <b>🎯 2x Free-Roll (50%→BE):</b> <code style='color:#00D4FF;'>${_d_tp1:.2f}</code> &nbsp;|&nbsp; "
+            f"<b>🏆 52W Reclaim:</b> <code style='color:#00FF9C;'>${_d_tp2:.2f}</code> &nbsp;|&nbsp; "
+            f"<b>👑 Moonbag (W-EMA20):</b> <code style='color:#FACC15;'>${_d_lt:.2f}</code><br>"
+            if (_dos_wbp and not _dos_is_short) else
+            f"• <b>Pending Εντολή:</b> <code style='color:#C084FC;'>{_dos_tkt['order_type']}</code> &nbsp;|&nbsp; <b>🛑 100% SL:</b> <code style='color:#FF5577;'>${_d_sl:.2f}</code><br>"
+            f"• <b>🎯 TP1:</b> <code>${_d_tp1:.2f}</code> &nbsp;|&nbsp; <b>🏆 TP2:</b> <code>${_d_tp2:.2f}</code> &nbsp;|&nbsp; <b>🚀 1Χ:</b> <code>${_d_lt:.2f}</code><br>"
+        )
         st.markdown(
-            f"<div class='libe-card' style='border-left:5px solid {_dtkt_col}; background:rgba(8,14,28,0.96); padding:12px 15px;'>"
-            f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:#F3D27A;'>💼 ΠΛΑΝΟ PENDING ΕΝΤΟΛΗΣ &amp; ΕΚΘΕΤΙΚΟΥ ΡΙΣΚΟΥ — {_dos_tkt['account_label']} ({mkt['ticker']} • {_d_side})</div>"
-            f"<div class='mono' style='font-size:0.81rem; margin-top:6px; line-height:1.68; color:#F8FAFC;'>"
-            f"• <b>Pending Εντολή (ΟΧΙ Market!):</b> <code style='color:#C084FC;'>{_dos_tkt['order_type']}</code> &nbsp;|&nbsp; <b>🛑 100% SL:</b> <code style='color:#FF5577;'>{_dos_tkt['sl_order']}</code><br>"
-            f"• <b>🎯 Πρόφιτ 1 (75%→BE):</b> <code style='color:#00D4FF;'>${_d_tp1:.2f}</code> (<code>+${_dos_tkt['pot_tp1_usd']:,.0f}</code>) &nbsp;|&nbsp; "
-            f"<b>🏆 Πρόφιτ 2 (25%):</b> <code style='color:#00FF9C;'>${_d_tp2:.2f}</code> (<code>+${_dos_tkt['pot_tp2_usd']:,.0f}</code>) &nbsp;|&nbsp; "
-            f"<b>🚀 Μακροχρόνιος (1Χ Bull):</b> <code style='color:#FACC15;'>${_d_lt:.2f}</code> (<code>+${_d_lt_usd:,.0f}</code>)<br>"
-            f"• <b>📦 Shares:</b> <b style='color:#FACC15;'><code>{_dos_tkt['shares']:,} sh</code></b> (Αξία <code>${_dos_tkt['notional_usd']:,.0f}</code>) &nbsp;|&nbsp; "
-            f"<b>🛡️ Ρίσκο (100% SL):</b> <b style='color:#FF5577;'><code>-${_dos_tkt['actual_risk_usd']:,.0f}</code></b> (<code>{_dos_tkt['actual_risk_pct']:.2f}%</code> Equity)<br>"
-            f"• <b>📈 Καθεστώς Εκθετικής / Ασπίδας:</b> <span style='color:{_dos_drp['mode_col']}; font-weight:700;'>{_dos_drp['mode_tag']} ({_dos_drp['multiplier']:.2f}x)</span> — {_dos_drp['reason']}"
+            f"<div class='libe-card' style='border-left:5px solid {_dtkt_col}; background:rgba(8,14,28,0.96); padding:11px 15px;'>"
+            f"<div class='mono' style='font-size:0.85rem; font-weight:700; color:#F3D27A;'>💼 ΕΝΙΑΙΟ ΠΛΑΝΟ MACRO-VP &amp; PENDING ΕΚΤΕΛΕΣΗΣ — {_dos_tkt['account_label']} ({mkt['ticker']} • {_d_side})</div>"
+            f"<div class='mono' style='font-size:0.80rem; margin-top:6px; line-height:1.68; color:#F8FAFC;'>"
+            f"{_mvp_line}{_tranche_line}"
+            f"• <b>📦 Shares:</b> <b style='color:#FACC15;'><code>{_dos_tkt['shares']:,} sh</code></b> (<code>${_dos_tkt['notional_usd']:,.0f}</code>) &nbsp;|&nbsp; "
+            f"<b>🛡️ Ρίσκο SL:</b> <b style='color:#FF5577;'><code>-${_dos_tkt['actual_risk_usd']:,.0f}</code></b> (<code>{_dos_tkt['actual_risk_pct']:.2f}%</code> Equity)"
             f"</div></div>",
             unsafe_allow_html=True,
         )
-        if st.button(
-            f"📝 ΚΑΤΑΧΩΡΗΣΗ PENDING {_d_side} ({_dos_tkt['shares']:,} sh {mkt['ticker']} @ ${_d_ent:.2f}) ΣΤΟ {_dos_tkt['account_label'].split(' ')[1]}",
-            type="primary" if ev.get("buy_tier") in ("BUY_FULL", "BUY_STAGED", "SHORT") else "secondary",
-            disabled=(not _dos_tkt["can_trade"] or _dos_tkt["shares"] <= 0),
-            use_container_width=True,
-            key=f"dos_log_btn_{key_prefix}_{_dos_acc_key}_{mkt['ticker']}_{_dos_ref_dt}",
-        ):
-            ok_d, msg_d = log_trade_to_selected_account(
-                _dos_acc_key, mkt["ticker"], _d_side, _dos_tkt["shares"],
-                _d_ent, _d_sl, _d_tp1, _d_tp2, _dos_tkt["actual_risk_usd"], _dos_ref_dt,
-                order_type=_dos_tkt["order_type"],
-                notes=f"Dossier {ev['action_grade']} | LongTP ${_d_lt:.2f}",
-            )
-            if ok_d:
-                st.toast(msg_d); st.rerun()
-            else:
-                st.error(msg_d)
 
-        # Top-Level Backward-Anchored White-Line Breakout Signal
-        _anc_top = ev.get("anchored_mc") or {}
-        _px_g_top = ev.get("px_ghost") or {}
-        if _anc_top.get("ok"):
-            _wl_bo_a = _anc_top.get("wl_bo") or {}
-            _bo_detail = ""
-            if _wl_bo_a.get("found"):
-                _d_ago = _anc_top.get("days_since_bo")
-                _d_txt = f" (πριν {_d_ago} συνεδριάσεις)" if _d_ago is not None else ""
-                _bo_detail = f" | ⚡ Σπάσιμο Λευκής: <b>{_wl_bo_a['date_str']}</b> @ <code>${_wl_bo_a['price']:.2f}</code> ({_wl_bo_a['gain_since_bo_pct']:+.1f}% έως τώρα{_d_txt})"
-
-            _align_note = ""
-            if _px_g_top.get("ok"):
-                _n_p50_30 = round(float(_px_g_top["p50"][min(21, len(_px_g_top["p50"]) - 1)]), 2)
-                _diff_w = abs(_anc_top["p50_now"] - _n_p50_30) / max(0.01, _anc_top["cur_px"]) * 100.0
-                _align_note = (
-                    f"<br>🔄 <b>Σύγκριση 2 Λευκών Γραμμών:</b> Άγκυρα p50 <code>${_anc_top['p50_now']:.2f}</code> vs Κανονικό MC 30ημ <code>${_n_p50_30:.2f}</code> "
-                    f"({'✅ ΤΑΙΡΙΑΖΟΥΝ!' if _diff_w <= 12.0 else '⚡ ΑΠΟΚΛΙΣΗ'})"
+        _log_c1, _log_c2 = st.columns([2.2, 1.2])
+        with _log_c1:
+            if st.button(
+                f"📝 ΚΑΤΑΧΩΡΗΣΗ PENDING {_d_side} ({_dos_tkt['shares']:,} sh {mkt['ticker']} @ ${_d_ent:.2f}) ΣΤΟ {_dos_tkt['account_label'].split(' ')[1]}",
+                type="primary" if ev.get("buy_tier") in ("BUY_FULL", "BUY_STAGED", "SHORT") else "secondary",
+                disabled=(not _dos_tkt["can_trade"] or _dos_tkt["shares"] <= 0),
+                use_container_width=True,
+                key=f"dos_log_btn_{key_prefix}_{_dos_acc_key}_{mkt['ticker']}_{_dos_ref_dt}",
+            ):
+                _ok_dl, _msg_dl = log_trade_to_selected_account(
+                    _dos_acc_key, mkt["ticker"], _d_side, _dos_tkt["shares"],
+                    _d_ent, _d_sl, _d_tp1, _d_tp2,
+                    note=f"Macro-VP Dossier ({ev['score']}/100)", ref_date_str=_dos_ref_dt,
                 )
-
-            st.markdown(
-                f"<div class='{_anc_top['css_cls']}' style='padding:11px 15px; font-size:0.86rem; margin-top:0;'>"
-                f"<b>{_anc_top['state_badge']}</b><br>"
-                f"📍 <b>Άγκυρα ({_anc_top['anchor_reason']}):</b> <code>{_anc_top['anchor_date_str']}</code> @ <code>${_anc_top['anchor_price']:.2f}</code> → "
-                f"<b>Κίτρινη Τώρα:</b> <code>${_anc_top['cur_px']:.2f}</code> vs <b>Λευκή #1 (p50):</b> <code>${_anc_top['p50_now']:.2f}</code> (<code>{_anc_top['dist_to_wl_pct']:+.1f}%</code>){_bo_detail}<br>"
-                f"🛑 <b>Ασφαλές Stop (κάτω από λευκή):</b> <code>${_anc_top['safe_sl']:.2f}</code> &nbsp;|&nbsp; "
-                f"🟢 <b>Πράσινος Στόχος Bull (6Μ):</b> <code>${_anc_top['bull_target_6m']:.2f}</code> (<code>{_anc_top['upside_to_bull_pct']:+.1f}%</code> περιθώριο){_align_note}"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-
-        if as_of_date and _px_g_top.get("ok"):
-            _act_top = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370)
-            _wl_bo_top = detect_mc_whiteline_breakout(_px_g_top, _act_top)
-            if _wl_bo_top.get("found"):
-                _bo_sl = round(max(0.05, float(_wl_bo_top["p50"]) * 0.94), 2)
-                st.markdown(
-                    f"<div class='verdict-buynow' style='padding:10px 14px; font-size:0.84rem;'>"
-                    f"⏳ <b>ΕΠΑΛΗΘΕΥΣΗ BACKTEST (ΚΑΝΟΝΙΚΟ MC ΛΕΥΚΗ #2):</b> "
-                    f"Μετά τις {as_of_date}, στις <b>{_wl_bo_top['date_str']}</b> η κίτρινη έσπασε τη Λευκή #2 (<code>p50 ${_wl_bo_top['p50']:.2f}</code>) στα <code>${_wl_bo_top['price']:.2f}</code> "
-                    f"→ <b>{_wl_bo_top['gain_since_bo_pct']:+.1f}%</b> (τώρα <code>${_wl_bo_top['end_price']:.2f}</code> | Safe SL <code>${_bo_sl:.2f}</code>)</div>",
-                    unsafe_allow_html=True,
-                )
-
-        # v13.1 HIGHER-TIMEFRAME INSTITUTIONAL VOLUME PROFILE (pwVAH • pmVAL/pmPOC/pmVAH • pQVAH • AVWAP)
-        _dos_mvp = compute_macro_vp_and_avwap(mkt["hist"])
-        if _dos_mvp.get("ok"):
-            _dos_wbp = compute_wealth_builder_plan(
-                mkt["price"],
-                float(mkt["hist"]["High"].tail(35).iloc[:-1].max()),
-                float(mkt["hist"]["Low"].tail(35).min()),
-                account_capital=4000.0, risk_pct=2.5,
-                macro_vp=_dos_mvp, hi_52w=float(mkt["hist"]["High"].tail(252).max()),
-            )
-            st.markdown(
-                f"<div class='libe-card' style='border-left:5px solid #38BDF8; background:rgba(8,14,28,0.96); padding:10px 14px;'>"
-                f"<div class='mono' style='font-size:0.83rem; font-weight:700; color:#38BDF8;'>📐 MACRO VOLUME PROFILE &amp; ANCHORED VWAP (TIMING ΕΙΣΟΔΟΥ ΠΕΡΙΟΥΣΙΑΣ)</div>"
-                f"<div class='mono' style='font-size:0.80rem; margin-top:5px; line-height:1.65; color:#F8FAFC;'>"
-                f"• <b>Weekly (pwVAL / pwVAH):</b> <code>${_dos_mvp['pwVAL']:.2f}</code> – <code>${_dos_mvp['pwVAH']:.2f}</code> &nbsp;|&nbsp; "
-                f"<b>Monthly (pmVAL / pmPOC / pmVAH):</b> <code>${_dos_mvp['pmVAL']:.2f}</code> / <code style='color:#FACC15;'>${_dos_mvp['pmPOC']:.2f}</code> / <code style='color:#00FF9C;'>${_dos_mvp['pmVAH']:.2f}</code><br>"
-                f"• <b>Quarterly (pQVAL / pQVAH):</b> <code>${_dos_mvp['pQVAL']:.2f}</code> – <code style='color:#00D4FF;'>${_dos_mvp['pQVAH']:.2f}</code> &nbsp;|&nbsp; "
-                f"<b>⚓ Anchored VWAP (65d High):</b> <code style='color:#C084FC;'>${_dos_mvp['avwap_65']:.2f}</code><br>"
-                f"• <b>👑 Dual-Tranche Wealth Timing:</b> 50% Pending <code>pmVAH ${_dos_wbp['t1_pmvah']:.2f}</code> + 50% Pending <code>pQVAH/AVWAP ${_dos_wbp['t2_pqvah']:.2f}</code> "
-                f"| 🛑 <b>Base SL:</b> <code>${_dos_wbp['sl']:.2f}</code> (-{_dos_wbp['sl_pct']:.1f}%) | 🎯 <b>2x Free-Roll:</b> <code>${_dos_wbp['tp_freeroll_2x']:.2f}</code> | 🏆 <b>52W Reclaim:</b> <code>${_dos_wbp['tp_reclaim_52w']:.2f}</code>"
-                f"</div></div>",
-                unsafe_allow_html=True,
-            )
+                if _ok_dl:
+                    st.toast(_msg_dl)
+                    st.rerun()
+                else:
+                    st.error(_msg_dl)
+        with _log_c2:
+            with st.expander("🚩 Λεπτομέρειες Score & Red Flags", expanded=False):
+                st.markdown(f"<div style='font-size:0.80rem;'>{ev['exec_mode']}</div>", unsafe_allow_html=True)
+                if ev["red_impacts"]:
+                    st.markdown("<br>".join([f"• {ri}" for ri in ev["red_impacts"]]), unsafe_allow_html=True)
 
         if ev["action_grade"].startswith("🔴") and mkt["price"] >= 7.0:
             sp = build_short_plan(mkt, ev)
             st.markdown(
                 f"<div class='short-plan-box'>"
                 f"<b>💀 ΠΛΑΝΟ SHORT ME MARGIN (ΠΤΩΜΑ &gt; $7 | SHORT SCORE: {sp['short_score']}/100):</b><br>"
-                f"• <b>Short Entry:</b> <code>${sp['entry']:.2f}</code> &nbsp;|&nbsp; "
-                f"<b>🛑 Stop-Loss (SL):</b> <code>${sp['sl']:.2f}</code> (<code>+{sp['sl_pct']:.1f}%</code> ρίσκο) &nbsp;|&nbsp; "
-                f"<b>🎯 Target 1 (1:2):</b> <code>${sp['tp1']:.2f}</code> (<code>-{sp['tp1_pct']:.1f}%</code>) &nbsp;|&nbsp; "
-                f"<b>🎯 Target 2 (1:3.5):</b> <code>${sp['tp2']:.2f}</code> (<code>-{sp['tp2_pct']:.1f}%</code>)<br>"
-                f"• <b>Γιατί πάει για φούντο:</b> {sp['why_dying']}<br>"
+                f"• <b>Short Entry:</b> <code>${sp['entry']:.2f}</code> | <b>🛑 SL:</b> <code>${sp['sl']:.2f}</code> (+{sp['sl_pct']:.1f}%) | "
+                f"<b>🎯 TP1:</b> <code>${sp['tp1']:.2f}</code> | <b>🎯 TP2:</b> <code>${sp['tp2']:.2f}</code><br>"
                 f"• <b>Έλεγχος Squeeze:</b> {sp['squeeze_warn']}</div>",
                 unsafe_allow_html=True,
             )
 
-        if ev["red_impacts"]:
-            veto_line = f"<br><b>⛔ ΕΠΙΔΡΑΣΗ ΣΤΟ BUY:</b> {ev['buy_blocked_by']}" if ev["buy_blocked_by"] else "<br><b>✅ ΕΠΙΔΡΑΣΗ ΣΤΟ BUY:</b> Τα παρακάτω Red Flags έκοψαν πόντους, αλλά ΔΕΝ μπλόκαραν εντελώς την αγορά."
-            st.markdown(
-                f"<div class='redflag-impact-box'><b>🚩 ΠΩΣ ΕΠΗΡΕΑΣΑΝ ΤΑ RED FLAGS ΤΗ ΒΑΘΜΟΛΟΓΙΑ ({ev['score']}/100):</b><br>• "
-                + "<br>• ".join(ev["red_impacts"]) + veto_line + "</div>",
-                unsafe_allow_html=True,
-            )
-
-        # DAILY / WEEKLY CHART
-        ch_tf = st.radio("Χρονικός Ορίζοντας Γραφήματος:", ["DAILY (1D)", "WEEKLY (1W)"], horizontal=True, key=f"{key_prefix}_tf_{ticker}_{as_of_date}")
+        # 1. MAIN MACRO VOLUME PROFILE & VWAP CHART (DEFAULT 1Y SO YOU SEE THE FULL STAGE 1→2 BASE!)
+        ch_tf = st.radio(
+            "🔭 Ορίζοντας Κύριου Γραφήματος (Macro VP + Anchored VWAP + pHigh/pLow):",
+            ["6Μ (1D)", "1Χ (1D)", "2Χ (1D)", "WEEKLY (1W)"],
+            index=1, horizontal=True,
+            key=f"{key_prefix}_tf_{ticker}_{as_of_date}",
+        )
         st.plotly_chart(
-            plot_spy_daily_chart(mkt, interval_label=ch_tf, entry_price=entry_price, custom_sl=custom_sl, custom_tp1=custom_tp1, custom_tp2=custom_tp2, custom_long_tp=custom_long_tp),
+            plot_spy_daily_chart(
+                mkt, interval_label=ch_tf, entry_price=entry_price,
+                custom_sl=custom_sl or (_dos_wbp["sl"] if _dos_wbp else None),
+                custom_tp1=custom_tp1, custom_tp2=custom_tp2, custom_long_tp=custom_long_tp,
+                macro_vp=_dos_mvp, wb_plan=_dos_wbp,
+            ),
             use_container_width=True,
             key=f"{key_prefix}_plotly_{ticker}_{ch_tf}_{as_of_date}",
         )
 
-        # REVERSE-ENGINEERED BACKWARD-ANCHORED MC CHART
-        _anc_6b = ev.get("anchored_mc") or {}
-        if _anc_6b.get("ok"):
-            st.markdown("<div class='sec-hdr'>🔄 ΔΙΑΓΡΑΜΜΑ ΑΝΤΙΣΤΡΟΦΗΣ ΜΗΧΑΝΙΚΗΣ (ΛΕΥΚΗ #1 ΑΓΚΥΡΑ vs ΛΕΥΚΗ #2 ΚΑΝΟΝΙΚΟ MC + ΚΙΤΡΙΝΗ)</div>", unsafe_allow_html=True)
-            st.caption(
-                f"📍 Άγκυρα στο τελευταίο δυνατό σήμα: {_anc_6b['anchor_date_str']} @ ${_anc_6b['anchor_price']:.2f} ({_anc_6b['anchor_reason']}) "
-                f"| Κίτρινη Τώρα: ${_anc_6b['cur_px']:.2f} vs Λευκή #1 (p50): ${_anc_6b['p50_now']:.2f} ({_anc_6b['dist_to_wl_pct']:+.1f}%)"
-            )
-            _act_fut_6b = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=185) if as_of_date else None
-            st.plotly_chart(
-                plot_anchored_vs_normal_mc_chart(mkt, _anc_6b, normal_ghost=ev.get("px_ghost"), actual_fut=_act_fut_6b),
-                use_container_width=True,
-                key=f"{key_prefix}_anc_main6b_{ticker}_{as_of_date}",
-            )
-
-        # ORDER FLOW & LIQUIDITY MAP CHART
-        st.markdown("<div class='sec-hdr'>⚡ ORDER FLOW &amp; LIQUIDITY MAP (POC • CVD • ΖΩΝΕΣ STOP-LOSS &amp; IMBALANCES)</div>", unsafe_allow_html=True)
-        if as_of_date is None:
-            of_tf = st.radio("Χρονικό Πλαίσιο Order Flow:", ["DAILY (1D — 65ημ)", "15m INTRADAY (5ημ)"], horizontal=True, key=f"{key_prefix}_of_tf_{ticker}")
-        else:
-            of_tf = "DAILY (1D — 65ημ)"
+        # 2. ORDER FLOW, VWAP & LIQUIDITY MAP (SELECTABLE ZOOM: 65d | 6M | 1Y | 15m!)
+        st.markdown("<div class='sec-hdr'>⚡ ORDER FLOW, VWAP &amp; LIQUIDITY MAP (POC • VAH/VAL • pHigh/pLow • AVWAP • CVD)</div>", unsafe_allow_html=True)
+        _of_opts = ["65ημ (1D)", "6Μ (1D)", "1Χ (1D)", "15m INTRADAY (5ημ)"] if as_of_date is None else ["65ημ (1D)", "6Μ (1D)", "1Χ (1D)"]
+        of_tf = st.radio("Χρονικό Πλαίσιο Order Flow:", _of_opts, index=1, horizontal=True, key=f"{key_prefix}_of_tf_{ticker}_{as_of_date}")
 
         if of_tf.startswith("15m") and as_of_date is None:
             try:
@@ -11593,119 +11500,46 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                 _of_plot_data = compute_orderflow_and_liquidity(_df_15m) if (_df_15m is not None and len(_df_15m) >= 15) else {"ok": False}
                 _of_df_use = _df_15m
             except Exception:
-                _of_plot_data = {"ok": False}
-                _of_df_use = None
+                _of_plot_data, _of_df_use = {"ok": False}, None
         else:
-            _of_df_use = mkt["hist"].tail(65)
-            _of_plot_data = ev.get("of_data") or compute_orderflow_and_liquidity(_of_df_use)
+            _n_of = 65 if of_tf.startswith("65") else (126 if of_tf.startswith("6Μ") else 252)
+            _of_df_use = mkt["hist"].tail(_n_of)
+            _of_plot_data = compute_orderflow_and_liquidity(_of_df_use)
 
         if _of_plot_data.get("ok") and _of_df_use is not None:
             st.caption(
                 f"🎯 POC: ${_of_plot_data['vp']['ppoc']:.2f} | VAH: ${_of_plot_data['vp']['pvah']:.2f} | VAL: ${_of_plot_data['vp']['pval']:.2f} "
-                f"| 🧲 Short Stops (BSL): ${_of_plot_data['bsl_lvl']:.2f} | 🧲 Long Stops (SSL): ${_of_plot_data['ssl_lvl']:.2f} "
-                f"| Imbalances (10 bars): 🟢 {_of_plot_data['recent_buy_imbs']} Buy vs 🔴 {_of_plot_data['recent_sell_imbs']} Sell"
+                f"| pHigh: ${_of_plot_data['vp']['phigh']:.2f} | pLow: ${_of_plot_data['vp']['plow']:.2f} "
+                f"| 🧲 Short Stops: ${_of_plot_data['bsl_lvl']:.2f} | 🧲 Long Stops: ${_of_plot_data['ssl_lvl']:.2f}"
             )
             st.plotly_chart(
-                plot_orderflow_liquidity_chart(mkt["ticker"], _of_df_use, _of_plot_data, tf_label=of_tf),
+                plot_orderflow_liquidity_chart(mkt["ticker"], _of_df_use, _of_plot_data, tf_label=of_tf, macro_vp=_dos_mvp),
                 use_container_width=True,
                 key=f"{key_prefix}_of_chart_{ticker}_{of_tf}_{as_of_date}",
             )
         else:
             st.info("Μη διαθέσιμα δεδομένα Order Flow για αυτό το χρονικό πλαίσιο.")
 
-        # MONTE CARLO + HOLISTIC TRADINGVIEW PROJECTION CANDLES (3M • 6M • 1Y • 5Y)
+        # 3. HOLISTIC TRADINGVIEW PROJECTION + SYNCHRONIZED MONTE CARLO GHOST (ALL FACTORS INCLUDED!)
         st.divider()
-        with st.expander("👻 MONTE CARLO ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ, ΚΕΡΙΑ ΦΑΝΤΑΣΜΑ & TRADINGVIEW PROJECTION (3Μ • 6Μ • 1Χ • 5Χ)", expanded=False):
-            st.markdown("<div class='sec-hdr'>👻 MONTE CARLO ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ («ΜΑΪΜΟΥΔΕΣ» ΟΙΚΟΝΟΜΙΚΩΝ) &amp; ΚΕΡΙΑ ΦΑΝΤΑΣΜΑ</div>", unsafe_allow_html=True)
-            fin_mc = ev.get("fin_mc") or run_financial_mc_and_monkey(mkt, ev, n_sims=600)
-            px_ghost = ev.get("px_ghost") or compute_mc_price_ghost(mkt["hist"], ev["score"], fin_mc=fin_mc, horizon_days=252, n_sims=600)
+        hol_tv = compute_holistic_tv_projection(
+            mkt=mkt, sec=sec, ev=ev, funds_data=funds_data, eco=eco,
+            ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=as_of_date,
+        )
+        _sp_mc = classify_product_strategic_power(mkt["ticker"], mkt, sec, ev)
+        _im_bonus = 0.08 if "TIER-S" in _sp_mc["tier"] else (0.04 if "TIER-A" in _sp_mc["tier"] else 0.0)
 
-            mc_rows_html = (
-                f"<div class='mc-ghost-box'>"
-                f"<div style='font-size:0.98rem; font-weight:700; color:#C084FC;'>🐒 ΑΡΧΕΤΥΠΟ ΑΠΟΔΟΤΙΚΟΤΗΤΑΣ: {fin_mc['monkey']}</div>"
-                f"<div style='margin-top:4px; color:#E2E8F0;'>{fin_mc['m_desc']}</div>"
-                f"<div style='margin-top:6px; font-size:0.83rem;'>"
-                f"• <b>Πιθανότητα Θετικού Cash Flow (12μ):</b> <code>{fin_mc['prob_cf_positive']:.0f}%</code> &nbsp;|&nbsp; "
-                f"<b>Κίνδυνος Cash Crunch / Offering (12μ):</b> <code>{fin_mc['prob_cash_crunch']:.0f}%</code> &nbsp;|&nbsp; "
-                f"<b>Διάμεση Μεταβολή Ταμείου:</b> <code>{fin_mc['med_cash_chg']:+.1f}%</code>"
-                f"</div>"
-            )
-            if px_ghost.get("ok"):
-                mc_rows_html += (
-                    f"<div style='margin-top:7px; font-size:0.82rem; color:#00D4FF; line-height:1.55;'>"
-                    f"<b>{px_ghost['dir_lbl']}</b><br>"
-                    f"• <b>👻 3 Μήνες:</b> Bear <code>${px_ghost['m3_bear']:.2f}</code> | Μέσο <code>${px_ghost['m3_med']:.2f}</code> | Bull <code>${px_ghost['m3_bull']:.2f}</code><br>"
-                    f"• <b>👻 6 Μήνες:</b> Bear <code>${px_ghost['m6_bear']:.2f}</code> | Μέσο <code>${px_ghost['m6_med']:.2f}</code> | Bull <code>${px_ghost['m6_bull']:.2f}</code><br>"
-                    f"• <b>👻 1 Χρόνος:</b> Bear <code>${px_ghost['y1_bear']:.2f}</code> | Μέσο <code>${px_ghost['y1_med']:.2f}</code> | Bull <code>${px_ghost['y1_bull']:.2f}</code><br>"
-                    f"• <b>👻 5 Χρόνια:</b> Bear <code>${px_ghost['y5_bear']:.2f}</code> | Μέσο <code>${px_ghost['y5_med']:.2f}</code> | Bull <code>${px_ghost['y5_bull']:.2f}</code><br>"
-                    f"• <b>👻 10 Χρόνια:</b> Bear <code>${px_ghost['y10_bear']:.2f}</code> | Μέσο <code>${px_ghost['y10_med']:.2f}</code> | Bull <code>${px_ghost['y10_bull']:.2f}</code><br>"
-                    f"• <b>Πιθανότητα +25% (6μ):</b> <code>{px_ghost['prob_up25']:.0f}%</code> &nbsp;|&nbsp; <b>Πιθανότητα -15% (6μ):</b> <code>{px_ghost['prob_dn15']:.0f}%</code>"
-                    f"</div>"
-                )
-            mc_rows_html += "</div>"
-            st.markdown(mc_rows_html, unsafe_allow_html=True)
-
-            if px_ghost.get("ok"):
-                act_fut = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370) if as_of_date else None
-                st.plotly_chart(
-                    plot_mc_ghost_chart(mkt, px_ghost, actual_fut=act_fut),
-                    use_container_width=True,
-                    key=f"{key_prefix}_mc_ghost_{ticker}_{as_of_date}",
-                )
-                if as_of_date and act_fut is not None and len(act_fut) >= 10:
-                    p_end_act = float(act_fut.iloc[-1])
-                    d_end_act = str(act_fut.index[-1])[:10]
-                    days_elapsed = len(act_fut)
-                    if days_elapsed >= 180:
-                        lo_b, hi_b, med_b, horizon_lbl = px_ghost["y1_bear"], px_ghost["y1_bull"], px_ghost["y1_med"], "1 Έτους"
-                    elif days_elapsed >= 90:
-                        lo_b, hi_b, med_b, horizon_lbl = px_ghost["m6_bear"], px_ghost["m6_bull"], px_ghost["m6_med"], "6 Μηνών"
-                    else:
-                        lo_b, hi_b, med_b, horizon_lbl = px_ghost["m3_bear"], px_ghost["m3_bull"], px_ghost["m3_med"], "3 Μηνών"
-
-                    if lo_b <= p_end_act <= hi_b:
-                        verdict_g = f"✅ ΠΕΤΥΧΕ ΤΟ ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Η πραγματική τιμή στις {d_end_act} (${p_end_act:.2f}) έπεσε ΜΕΣΑ στον κώνο (${lo_b:.2f} – ${hi_b:.2f} | Μέσο: ${med_b:.2f})."
-                    elif p_end_act > hi_b:
-                        verdict_g = f"🚀 ΞΕΠΕΡΑΣΕ ΚΑΙ ΤΟ BULL ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Πραγματική τιμή ${p_end_act:.2f} > Bull ${hi_b:.2f} στις {d_end_act}."
-                    else:
-                        verdict_g = f"⚠️ ΕΣΠΑΣΕ ΚΑΤΩ ΑΠΟ ΤΟ BEAR ΦΑΝΤΑΣΜΑ ({horizon_lbl})! Πραγματική τιμή ${p_end_act:.2f} < Bear ${lo_b:.2f} στις {d_end_act}."
-                    st.markdown(f"<div class='r-result-box'><b>🎯 ΕΠΑΛΗΘΕΥΣΗ ΦΑΝΤΑΣΜΑΤΟΣ (BACKTEST ΕΩΣ ΣΗΜΕΡΑ):</b> {verdict_g}</div>", unsafe_allow_html=True)
-                    wl_bo_info = detect_mc_whiteline_breakout(px_ghost, act_fut)
-                    if wl_bo_info.get("found"):
-                        st.markdown(
-                            f"<div class='verdict-buynow' style='padding:10px 14px; font-size:0.86rem;'>"
-                            f"🚀 <b>MONTE CARLO WHITE-LINE BREAKOUT BUY SIGNAL:</b> Στις <b>{wl_bo_info['date_str']}</b> η τιμή έσπασε ανοδικά τη λευκή γραμμή (p50) στα <code>${wl_bo_info['price']:.2f}</code> "
-                            f"(vs p50 <code>${wl_bo_info['p50']:.2f}</code>) → Απόδοση μέχρι σήμερα (<code>${wl_bo_info['end_price']:.2f}</code>): "
-                            f"<b>{wl_bo_info['gain_since_bo_pct']:+.1f}%</b>!</div>",
-                            unsafe_allow_html=True,
-                        )
-                elif not as_of_date:
-                    idx_1m_wl = min(21, len(px_ghost["p50"]) - 1)
-                    wl_1m_px = round(float(px_ghost["p50"][idx_1m_wl]), 2)
-                    st.markdown(
-                        f"<div class='r-result-box'><b>🚀 WHITE-LINE BREAKOUT BUY TRIGGER (LIVE):</b> "
-                        f"Αν η μετοχή περάσει και κρατήσει καθαρά πάνω από τη λευκή γραμμή 30ημ (<code>${wl_1m_px:.2f}</code>) με όγκο, "
-                        f"ενεργοποιείται ισχυρό <b>White-Line Outperformance Buy Signal</b>!</div>",
-                        unsafe_allow_html=True,
-                    )
-
-            # HOLISTIC TRADINGVIEW PROJECTION CANDLES (3M • 6M • 1Y • 5Y)
-            st.divider()
-            st.markdown("<div class='sec-hdr'>📺 TRADINGVIEW HOLISTIC PROJECTION CANDLES (3Μ • 6Μ • 1Χ • 5Χ) — ΣΤΑΘΜΙΣΜΕΝΗ ΣΥΝΘΕΣΗ ΟΛΗΣ ΤΗΣ ΚΑΡΤΕΛΑΣ</div>", unsafe_allow_html=True)
-            hol_tv = compute_holistic_tv_projection(
-                mkt=mkt, sec=sec, ev=ev, funds_data=funds_data, eco=eco,
-                ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=as_of_date,
-            )
+        with st.expander("📺 TRADINGVIEW HOLISTIC PROJECTION & 👻 ΣΥΓΧΡΟΝΙΣΜΕΝΟ MONTE CARLO (3Μ • 6Μ • 1Χ • 5Χ)", expanded=True):
             if hol_tv.get("ok"):
                 tgts = hol_tv["targets"]
                 st.markdown(
-                    f"<div class='libe-card' style='border-left:5px solid {hol_tv['v_col']};'>"
-                    f"<div class='mono' style='font-size:0.95rem; font-weight:700; color:{hol_tv['v_col']};'>{hol_tv['verdict']} &nbsp;|&nbsp; 🟡 Τωρινή Τιμή: ${hol_tv['last_px']:.2f}</div>"
-                    f"<div style='font-size:0.83rem; margin-top:6px; line-height:1.55;'>"
-                    f"• <b>🔮 3 Μήνες:</b> <code>${tgts['3Μ']['base']:.2f}</code> ({tgts['3Μ']['ret_pct']:+.1f}%) <span style='opacity:0.75;'>[Bear ${tgts['3Μ']['bear']:.2f} – Bull ${tgts['3Μ']['bull']:.2f}]</span> &nbsp;|&nbsp; "
-                    f"<b>🔮 6 Μήνες:</b> <code>${tgts['6Μ']['base']:.2f}</code> ({tgts['6Μ']['ret_pct']:+.1f}%) <span style='opacity:0.75;'>[Bear ${tgts['6Μ']['bear']:.2f} – Bull ${tgts['6Μ']['bull']:.2f}]</span><br>"
-                    f"• <b>🔮 1 Χρόνος:</b> <code>${tgts['1Χ']['base']:.2f}</code> ({tgts['1Χ']['ret_pct']:+.1f}%) <span style='opacity:0.75;'>[Bear ${tgts['1Χ']['bear']:.2f} – Bull ${tgts['1Χ']['bull']:.2f}]</span> &nbsp;|&nbsp; "
-                    f"<b>🔮 5 Χρόνια:</b> <code>${tgts['5Χ']['base']:.2f}</code> ({tgts['5Χ']['ret_pct']:+.1f}%) <span style='opacity:0.75;'>[Bear ${tgts['5Χ']['bear']:.2f} – Bull ${tgts['5Χ']['bull']:.2f}]</span>"
+                    f"<div class='libe-card' style='border-left:5px solid {hol_tv['v_col']}; padding:10px 14px;'>"
+                    f"<div class='mono' style='font-size:0.90rem; font-weight:700; color:{hol_tv['v_col']};'>{hol_tv['verdict']} &nbsp;|&nbsp; 🟡 Τιμή: ${hol_tv['last_px']:.2f} &nbsp;|&nbsp; {_sp_mc['tier']}</div>"
+                    f"<div class='mono' style='font-size:0.80rem; margin-top:5px; line-height:1.55;'>"
+                    f"• <b>3Μ:</b> <code>${tgts['3Μ']['base']:.2f}</code> ({tgts['3Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                    f"<b>6Μ:</b> <code>${tgts['6Μ']['base']:.2f}</code> ({tgts['6Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                    f"<b>1Χ:</b> <code>${tgts['1Χ']['base']:.2f}</code> ({tgts['1Χ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                    f"<b>5Χ:</b> <code>${tgts['5Χ']['base']:.2f}</code> ({tgts['5Χ']['ret_pct']:+.1f}%)"
                     f"</div></div>",
                     unsafe_allow_html=True,
                 )
@@ -11713,19 +11547,15 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                 hc1, hc2 = st.columns([2.2, 1.8])
                 with hc1:
                     sel_h_tv = st.radio(
-                        "Ορίζοντας Κεριών Projection:",
-                        ["3Μ", "6Μ", "1Χ", "5Χ"],
-                        index=2,
-                        horizontal=True,
-                        key=f"{key_prefix}_tv_proj_h_{ticker}_{as_of_date}",
+                        "Ορίζοντας Κεριών Projection:", ["3Μ", "6Μ", "1Χ", "5Χ"],
+                        index=2, horizontal=True, key=f"{key_prefix}_tv_proj_h_{ticker}_{as_of_date}",
                     )
                 with hc2:
                     show_bt_verify = False
                     if as_of_date:
                         show_bt_verify = st.checkbox(
                             f"👁️ Επαλήθευση Πραγματικής Τιμής (μετά τις {as_of_date})",
-                            value=False,
-                            key=f"{key_prefix}_tv_proj_v_{ticker}_{as_of_date}",
+                            value=False, key=f"{key_prefix}_tv_proj_v_{ticker}_{as_of_date}",
                         )
 
                 _fut_tv_ver = None
@@ -11734,22 +11564,56 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                     _fut_tv_ver = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=days_f_map[sel_h_tv])
 
                 st.plotly_chart(
-                    plot_holistic_tv_projection_chart(mkt, hol_tv, horizon_key=sel_h_tv, actual_fut=_fut_tv_ver),
+                    plot_holistic_tv_projection_chart(
+                        mkt, hol_tv, horizon_key=sel_h_tv, actual_fut=_fut_tv_ver,
+                        macro_vp=_dos_mvp, wb_plan=_dos_wbp,
+                    ),
                     use_container_width=True,
                     key=f"{key_prefix}_tv_proj_chart_{ticker}_{sel_h_tv}_{as_of_date}_{show_bt_verify}",
                 )
 
-                p_rows = [
-                    {
-                        "Πυλώνας Καρτέλας": p["name"],
-                        "Βαρύτητα": f"{int(p['weight']*100)}%",
-                        "Βαθμός (/100)": p["score"],
-                        "Συνεισφορά": round(p["score"] * p["weight"], 1),
-                        "Τι έλαβε υπόψη ο αλγόριθμος": p["note"],
-                    }
-                    for p in hol_tv["pillars"]
-                ]
-                st.dataframe(pd.DataFrame(p_rows), use_container_width=True, hide_index=True, key=f"{key_prefix}_tv_pillars_{ticker}_{as_of_date}")
+                with st.expander("📋 Αναλυτικός Πίνακας 6 Πυλώνων (Τι έλαβε υπόψη το Holistic)", expanded=False):
+                    p_rows = [
+                        {"Πυλώνας": p["name"], "Βάρος": f"{int(p['weight']*100)}%", "Βαθμός": p["score"], "Συνεισφορά": round(p["score"] * p["weight"], 1), "Δεδομένα": p["note"]}
+                        for p in hol_tv["pillars"]
+                    ]
+                    st.dataframe(pd.DataFrame(p_rows), use_container_width=True, hide_index=True, key=f"{key_prefix}_tv_pillars_{ticker}_{as_of_date}")
+
+            # SYNCHRONIZED MONTE CARLO (NOW DRIVEN BY ALL 6 HOLISTIC PILLARS + PRODUCTS + NEWS + 13D + IRON-MAN MOAT!)
+            with st.expander("👻 Συγχρονισμένο Monte Carlo («Μαϊμούδες» + Κεριά Φάντασμα + Αντίστροφη Μηχανική)", expanded=False):
+                fin_mc = ev.get("fin_mc") or run_financial_mc_and_monkey(mkt, ev, n_sims=600)
+                px_ghost = compute_mc_price_ghost(
+                    mkt["hist"], ev["score"], fin_mc=fin_mc, horizon_days=252, n_sims=600,
+                    mkt_meta=mkt, market_tide=ev.get("market_tide"),
+                    is_decoupler=bool(ev.get("is_counter_market_decoupler", False)),
+                    holistic_fusion_score=(hol_tv["fusion_score"] if hol_tv.get("ok") else None),
+                    ironman_bonus=_im_bonus,
+                )
+                st.markdown(
+                    f"<div class='mc-ghost-box'>"
+                    f"<div style='font-size:0.92rem; font-weight:700; color:#C084FC;'>🐒 {fin_mc['monkey']} &nbsp;|&nbsp; {px_ghost.get('dir_lbl', '')}</div>"
+                    f"<div style='margin-top:4px; font-size:0.81rem;'>"
+                    f"• <b>Θετικό CF (12μ):</b> <code>{fin_mc['prob_cf_positive']:.0f}%</code> | <b>Crunch:</b> <code>{fin_mc['prob_cash_crunch']:.0f}%</code> | "
+                    f"<b>1Χ Μέσο:</b> <code>${px_ghost.get('y1_med', 0):.2f}</code> (Bull <code>${px_ghost.get('y1_bull', 0):.2f}</code>) | "
+                    f"<b>5Χ Μέσο:</b> <code>${px_ghost.get('y5_med', 0):.2f}</code> (Bull <code>${px_ghost.get('y5_bull', 0):.2f}</code>)"
+                    f"</div></div>",
+                    unsafe_allow_html=True,
+                )
+                if px_ghost.get("ok"):
+                    act_fut = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=370) if as_of_date else None
+                    st.plotly_chart(
+                        plot_mc_ghost_chart(mkt, px_ghost, actual_fut=act_fut),
+                        use_container_width=True,
+                        key=f"{key_prefix}_mc_ghost_{ticker}_{as_of_date}",
+                    )
+                _anc_6b = ev.get("anchored_mc") or {}
+                if _anc_6b.get("ok"):
+                    _act_fut_6b = fetch_actual_future_for_ghost_check(mkt["ticker"], as_of_date, days_forward=185) if as_of_date else None
+                    st.plotly_chart(
+                        plot_anchored_vs_normal_mc_chart(mkt, _anc_6b, normal_ghost=px_ghost, actual_fut=_act_fut_6b),
+                        use_container_width=True,
+                        key=f"{key_prefix}_anc_main6b_{ticker}_{as_of_date}",
+                    )
 
     # --------------------------------------------------------------------------
     # DOSSIER TAB 2: ANATOMY + COMPLETE INLINE PRODUCT ANALYSIS + CUSTOMERS + ECOSYSTEM + PEERS
@@ -13841,7 +13705,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.2")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.3")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -13926,7 +13790,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; IRON-MAN GRID MAP • 3-YEAR HONEST AUTOPSY BACKTEST v13.2</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; MACRO-VP CHARTS • SYNCED MONTE CARLO • CLEAN UI v13.3</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -14728,14 +14592,14 @@ if _active_section == "tr":
 # TAB 2: ⚡ AUTO-HUNT TOP 3 & 1-CLICK SCANNER
 # ==============================================================================
 if _active_section == "scan":
-    st.markdown("Σαρώνει **Live Movers** + αγορά (`$0.20–$120`), ελέγχει **Daily ανοδική τάση (EMA20/EMA50)**, **SEC Dilution** & **Form 4 CEO/CFO XML**.")
+    st.markdown("Σαρώνει **Future Monopolies & Stage 1→2 Βάσεις** (`$0.40–$600`) με **Κρυφό Accumulation**, **Macro VP (`pmVAH / pQVAH / AVWAP`)**, **SEC Επιβίωση** & **💀 Top Shorts > $7** — **ΧΩΡΙΣ χαζό EMA50 φίλτρο**!")
     c_b1, c_b2 = st.columns(2)
     with c_b1:
         btn_autohunt = st.button("⚡ AUTO-HUNT TOP 3 (Καθαρά Λαβράκια + Πλήρης Φάκελος)", type="primary", use_container_width=True)
     with c_b2:
         btn_scan = st.button("📡 1-ΚΛΙΚ ΣΑΡΩΣΗ ΠΙΝΑΚΑ (Top 12)", use_container_width=True)
 
-    ah_creme_live = st.checkbox("🏆 Μόνο Crème de la Crème (7/7 Φίλτρα • Κοντά/Πάνω στη Λευκή Γραμμή • Όχι Κορυφές)", value=True, key="live_ah_creme_chk")
+    ah_creme_live = st.checkbox("👑 Μόνο Top 0–5 Stage 1→2 Περιουσίας (Όχι Κορυφές • Macro VP pmVAH/pQVAH)", value=True, key="live_ah_creme_chk")
     if btn_autohunt or btn_scan:
         with st.spinner("⚡ Auto-Hunt v12.5: Σάρωση Live Movers, 7/7 Φίλτρων, Λευκής Γραμμής MC, Anti-Climax & Form 4 XML..."):
             ah_live = run_auto_hunt_scan(
@@ -16320,16 +16184,17 @@ if _active_section == "tm":
             )
             pt_era_str = pt_era_dt.strftime("%Y-%m-%d")
         with pt_c2:
-            pt_mode = st.selectbox(
-                "Τύπος Σάρωσης Προϊόντων Εποχής:",
+            pt_mode = st.radio(
+                "🎯 Διάλεξε Μηχανή Backtest (Όλα με Zero Look-Ahead!):",
                 [
-                    "🔬 3-ΕΤΕΣ HONEST AUTOPSY BACKTEST (Κερδισμένα + Χαμένα + Νεκρά + Αιτίες Αποτυχίας!)",
-                    "👑 Wealth-Builder Hunter Εποχής (0–5 Περιουσίας • Stage 1→2 • 12Μ Free-Roll 2x Test)",
-                    "⚡ Auto-Hunt Εποχής (Top Longs + Top Shorts Πτώματα) + Πώς Δούλεψαν (3Μ)",
-                    "🤫 Top 20 Stealth Συσσώρευσης (Κρυφή Συσσώρευση) + Πώς Δούλεψαν (3Μ)",
-                    "🌱 Top 20 Ανερχόμενα ($1–$9+ • Μαϊμού ≥ 5) + Πώς Δούλεψαν",
-                    "📊 Top 100 Καλύτερα vs 💀 Top 100 Χειρότερα Προϊόντα",
+                    "🔬 3-Ετές Autopsy",
+                    "👑 Wealth-Builder (12Μ)",
+                    "🤫 Κρυφή Συσσώρευση (Stealth)",
+                    "⚡ Auto-Hunt",
+                    "🌱 Top 20 Ανερχόμενα",
+                    "📊 Top 100 Best/Worst",
                 ],
+                horizontal=True,
                 key="bt_prod_era_mode",
             )
         with pt_c3:
@@ -16391,8 +16256,8 @@ if _active_section == "tm":
                     st.session_state["bt_pt_res"] = {"kind": "em20", "date": pt_era_str, "data": em_ver}
                 else:
                     st_raw = run_stealth_accumulation_scan(min_px=pt_min_px, max_px=pt_max_px, as_of_date=pt_era_str, creme_only=pt_creme)
-                    st_ver = verify_historical_picks_forward(st_raw or [], pt_era_str, hold_days=65)
-                    st.session_state["bt_pt_res"] = {"kind": "stealth", "date": pt_era_str, "data": st_ver}
+                    st_ver = verify_wealth_builder_forward(st_raw or [], pt_era_str, hold_days=252, entry_mode="PQVAH" if wb_bt_mode.startswith("🏆") else "HYBRID")
+                    st.session_state["bt_pt_res"] = {"kind": "stealth_wb", "date": pt_era_str, "data": st_ver}
 
         bt_pt = st.session_state.get("bt_pt_res")
         if bt_pt:
@@ -16447,12 +16312,12 @@ if _active_section == "tm":
                     show_aut = ar["all_trades"] if aut_view.startswith("📋") else (ar["winners_list"] if aut_view.startswith("🏆") else ar["losers_and_dead"])
                     if show_aut:
                         st.dataframe(pd.DataFrame(show_aut), use_container_width=True, hide_index=True, key=f"bt3_aut_tbl_{aut_view[:4]}")
-            elif b_kind == "wealth":
+            elif b_kind in ("wealth", "stealth_wb"):
                 wver = bt_pt["data"] or {}
                 w_rows = wver.get("rows") or []
                 w_col = "#00FF9C" if float(wver.get("total_r", 0)) >= 0 else "#FF3355"
                 render_inspector_tab_analysis(
-                    f"👑 WEALTH-BUILDER HUNTER ΕΠΟΧΗΣ ({b_dt}) — ΕΠΑΛΗΘΕΥΣΗ 12 ΜΗΝΩΝ (2x FREE-ROLL + MOONBAG)",
+                    f"🤫 ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STEALTH) ΕΠΟΧΗΣ ({b_dt}) — 12Μ ΕΠΑΛΗΘΕΥΣΗ" if b_kind == "stealth_wb" else f"👑 WEALTH-BUILDER HUNTER ΕΠΟΧΗΣ ({b_dt}) — ΕΠΑΛΗΘΕΥΣΗ 12 ΜΗΝΩΝ (2x FREE-ROLL + MOONBAG)",
                     f"👑 {len(w_rows)} Επιλογές Περιουσίας • Ενεργοπ. BUY STOP: {wver.get('triggered_n', 0)} (Προστατ. 0R: {wver.get('untriggered_n', 0)}) • 2x Free-Rolls: {wver.get('freerolls_2x', 0)} • Win Rate: {wver.get('win_rate', 0):.1f}% • Σύνολο: {wver.get('total_r', 0):+.2f}R (Μέσο Peak: +{wver.get('avg_peak_pct', 0):.0f}%)",
                     [
                         f"**Expectancy / Ενεργοποιημένο Wealth Trade:** `{wver.get('expectancy_r', 0):+.2f}R` (με Pending BUY STOP στο ταβάνι της Stage 1 βάσης + Δομικό Base SL -10%..-18% + 50% Free-Roll στο 2x & 50% Moonbag!).",
