@@ -1,4 +1,6 @@
 import hashlib
+import pickle
+import sqlite3
 import hmac
 import json
 import os
@@ -25,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v14.4",
+    page_title="LIBE FUND · Private Terminal v14.5",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -715,6 +717,259 @@ def load_watchlist() -> dict:
                 data = {}
         st.session_state["watchlist"] = data
     return st.session_state["watchlist"]
+
+
+PERM_CACHE_DB = "libe_permanent_cache.db"
+
+
+def _init_perm_cache_db():
+    try:
+        conn = sqlite3.connect(PERM_CACHE_DB, timeout=15)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS kv_cache ("
+            "ns TEXT NOT NULL, k TEXT NOT NULL, ts REAL NOT NULL, payload BLOB NOT NULL, "
+            "PRIMARY KEY (ns, k))"
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def perm_cache_get(ns: str, key: str, max_age_sec: float = None):
+    """Reads a cached object from permanent SQLite disk cache. max_age_sec=None means PERMANENT (never expires)."""
+    try:
+        _init_perm_cache_db()
+        conn = sqlite3.connect(PERM_CACHE_DB, timeout=15)
+        row = conn.execute("SELECT ts, payload FROM kv_cache WHERE ns=? AND k=?", (str(ns), str(key))).fetchone()
+        conn.close()
+        if not row:
+            return None
+        ts, blob = row
+        if max_age_sec is not None and (time.time() - float(ts)) > float(max_age_sec):
+            return None
+        return pickle.loads(blob)
+    except Exception:
+        return None
+
+
+def perm_cache_set(ns: str, key: str, obj):
+    """Persists any Python object (dict, DataFrame, list) to permanent SQLite disk cache."""
+    try:
+        _init_perm_cache_db()
+        blob = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+        conn = sqlite3.connect(PERM_CACHE_DB, timeout=15)
+        conn.execute(
+            "INSERT OR REPLACE INTO kv_cache (ns, k, ts, payload) VALUES (?, ?, ?, ?)",
+            (str(ns), str(key), float(time.time()), sqlite3.Binary(blob)),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def perm_cache_stats() -> dict:
+    try:
+        if not os.path.exists(PERM_CACHE_DB):
+            return {"count": 0, "mb": 0.0}
+        conn = sqlite3.connect(PERM_CACHE_DB, timeout=10)
+        cnt = conn.execute("SELECT COUNT(*) FROM kv_cache").fetchone()[0]
+        conn.close()
+        mb = os.path.getsize(PERM_CACHE_DB) / (1024.0 * 1024.0)
+        return {"count": int(cnt), "mb": round(mb, 2)}
+    except Exception:
+        return {"count": 0, "mb": 0.0}
+
+
+def perm_cache_clear(ns: str = None):
+    try:
+        if not os.path.exists(PERM_CACHE_DB):
+            return
+        conn = sqlite3.connect(PERM_CACHE_DB, timeout=15)
+        if ns:
+            conn.execute("DELETE FROM kv_cache WHERE ns=?", (str(ns),))
+        else:
+            conn.execute("DELETE FROM kv_cache")
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def get_selected_account_open_positions(account_key: str) -> list:
+    """Returns normalized open positions list for ANY selected account (`ttp`, `swing`, `tm`)."""
+    out = []
+    if account_key == "ttp":
+        acc = load_ttp_demo()
+        for p in (acc.get("open_trades") or []):
+            out.append({
+                "id": p.get("id", ""),
+                "ticker": str(p.get("ticker", "")).upper(),
+                "side": str(p.get("side", "LONG")).upper(),
+                "shares": float(p.get("shares") or 0),
+                "entry": float(p.get("entry") or 0),
+                "sl": float(p.get("sl") or 0),
+                "tp1": float(p.get("tp1") or 0),
+                "tp2": float(p.get("tp2") or 0),
+                "risk_usd": float(p.get("risk_usd") or 0),
+                "opened_date": str(p.get("opened_date") or ""),
+                "notes": str(p.get("notes") or ""),
+            })
+    elif account_key == "swing":
+        acc = load_swing_account()
+        for p in (acc.get("open_positions") or []):
+            ep = float(p.get("entry_price") or p.get("entry") or 0)
+            sl = float(p.get("stop_loss") or p.get("sl") or 0)
+            sh = float(p.get("shares") or 0)
+            out.append({
+                "id": p.get("id", ""),
+                "ticker": str(p.get("ticker", "")).upper(),
+                "side": str(p.get("side", "LONG")).upper(),
+                "shares": sh,
+                "entry": ep,
+                "sl": sl,
+                "tp1": float(p.get("tp1") or 0),
+                "tp2": float(p.get("tp2") or 0),
+                "risk_usd": abs(ep - sl) * sh if sl > 0 else max(1.0, ep * sh * 0.08),
+                "opened_date": str(p.get("opened_date") or ""),
+                "notes": str(p.get("tier") or p.get("notes") or ""),
+            })
+    else:  # tm
+        acc = load_tm_account()
+        for p in (acc.get("open_positions") or []):
+            ep = float(p.get("entry_price") or 0)
+            sl = float(p.get("stop_loss") or 0)
+            sh = float(p.get("shares") or 0)
+            out.append({
+                "id": p.get("id", ""),
+                "ticker": str(p.get("ticker", "")).upper(),
+                "side": str(p.get("side", "LONG")).upper(),
+                "shares": sh,
+                "entry": ep,
+                "sl": sl,
+                "tp1": float(p.get("tp1") or 0),
+                "tp2": float(p.get("tp2") or 0),
+                "risk_usd": abs(ep - sl) * sh if sl > 0 else max(1.0, ep * sh * 0.08),
+                "opened_date": str(p.get("opened_date") or ""),
+                "notes": "Time Machine",
+            })
+    return out
+
+
+def close_selected_account_open_position(account_key: str, pos_id: str, exit_px: float, exit_date: str, reason: str) -> tuple:
+    """Closes a specific open position by ID in ANY selected account (`ttp`, `swing`, `tm`) and records it in closed_trades."""
+    ex_f = round(float(exit_px), 2)
+    dt_s = str(exit_date or date.today().strftime("%Y-%m-%d"))[:10]
+
+    if account_key == "ttp":
+        ttp = load_ttp_demo()
+        kept, found = [], None
+        for p in (ttp.get("open_trades") or []):
+            if p.get("id") == pos_id and found is None:
+                found = p
+            else:
+                kept.append(p)
+        if not found:
+            return False, "Δεν βρέθηκε η ανοιχτή θέση στο TTP."
+        ttp["open_trades"] = kept
+        ep = float(found.get("entry") or 0)
+        sh = float(found.get("shares") or 0)
+        sd = str(found.get("side", "LONG")).upper()
+        rk = float(found.get("risk_usd") or max(1.0, abs(ep - float(found.get("sl") or ep * 0.95)) * sh))
+        pnl = ((ex_f - ep) * sh) if sd == "LONG" else ((ep - ex_f) * sh)
+        r_val = round(pnl / max(1.0, rk), 2)
+        ttp["closed_trades"].append({
+            "Ημ. Κλεισίματος": dt_s, "closed_date": dt_s, "Ticker": found.get("ticker", ""),
+            "Side": sd, "Shares": int(round(sh)), "Entry ($)": round(ep, 2), "Exit ($)": ex_f,
+            "notional_usd": round(ep * sh, 2), "pnl_usd": round(pnl, 2), "R": r_val,
+            "Λόγος": reason,
+        })
+        ttp["hwm_equity"] = compute_ttp_metrics(ttp, ref_date_str=dt_s)["hwm"]
+        save_ttp_demo(ttp)
+        return True, f"🏊 Έκλεισε {sd} {found.get('ticker')} @ ${ex_f:.2f} → {pnl:+,.0f}$ ({r_val:+.2f}R)!"
+
+    elif account_key == "swing":
+        sw = load_swing_account()
+        kept, found = [], None
+        for p in (sw.get("open_positions") or []):
+            if p.get("id") == pos_id and found is None:
+                found = p
+            else:
+                kept.append(p)
+        if not found:
+            return False, "Δεν βρέθηκε η ανοιχτή θέση στο Swing."
+        sw["open_positions"] = kept
+        ep = float(found.get("entry_price") or 0)
+        sl = float(found.get("stop_loss") or 0)
+        sh = float(found.get("shares") or 0)
+        sd = str(found.get("side", "LONG")).upper()
+        notional = ep * sh
+        pnl = ((ex_f - ep) * sh) if sd == "LONG" else ((ep - ex_f) * sh)
+        pct = (pnl / max(1.0, notional)) * 100.0
+        rk = abs(ep - sl) * sh if sl > 0 else max(1.0, notional * 0.08)
+        r_val = round(pnl / max(1.0, rk), 2)
+        if sd == "LONG":
+            sw["cash_balance"] = round(float(sw.get("cash_balance", 0)) + sh * ex_f, 2)
+        else:
+            sw["cash_balance"] = round(float(sw.get("cash_balance", 0)) + notional * 0.50 + pnl, 2)
+        sw["realized_pnl"] = round(float(sw.get("realized_pnl", 0)) + pnl, 2)
+        eq_now = float(sw.get("starting_balance", 25000.0)) + float(sw["realized_pnl"])
+        sw["hwm_equity"] = max(float(sw.get("hwm_equity", 25000.0)), eq_now)
+        sw["closed_trades"].append({
+            "Ticker": found.get("ticker", ""), "Side": sd, "Shares": round(sh, 2),
+            "Entry ($)": round(ep, 2), "Exit ($)": ex_f, "pnl_usd": round(pnl, 2), "P&L ($)": round(pnl, 2),
+            "R": r_val, "Απόδοση %": round(pct, 1), "Κλείσιμο": dt_s, "closed_date": dt_s, "Λόγος": reason,
+        })
+        save_swing_account(sw)
+        return True, f"📈 Έκλεισε {sd} {found.get('ticker')} @ ${ex_f:.2f} → {pnl:+,.0f}$ ({r_val:+.2f}R)!"
+
+    else:  # tm
+        tm_a = load_tm_account()
+        tm_a = close_tm_position(tm_a, pos_id, ex_f, dt_s, reason)
+        save_tm_account(tm_a)
+        return True, f"⏳ Έκλεισε η θέση @ ${ex_f:.2f} ({reason})!"
+
+
+def advance_selected_account_to_date(account_key: str, target_date_str: str) -> list:
+    """Checks SL / TP1 / TP2 auto-triggers for open positions in ANY selected account (`ttp`, `swing`, `tm`) when stepping forward!"""
+    alerts = []
+    if account_key == "tm":
+        tm_a = load_tm_account()
+        before_n = len(tm_a.get("closed_trades") or [])
+        tm_a = advance_tm_30_days(tm_a, target_date_str)
+        save_tm_account(tm_a)
+        for ct in (tm_a.get("closed_trades") or [])[before_n:]:
+            alerts.append(f"{ct.get('ticker')} ({ct.get('reason')}): {ct.get('pnl_usd', 0):+,.0f}$")
+        return alerts
+
+    # Update cur_date on tm_acc (shared Time Machine clock) and check SL/TP on ttp or swing!
+    tm_a = load_tm_account()
+    tm_a["cur_date"] = target_date_str
+    save_tm_account(tm_a)
+
+    for p in get_selected_account_open_positions(account_key):
+        m_s = fetch_market_snapshot(p["ticker"], as_of_date=target_date_str)
+        if not m_s.get("ok"):
+            continue
+        px_now = float(m_s["price"])
+        sl, tp1, tp2 = p["sl"], p["tp1"], p["tp2"]
+        trig_px, trig_why = None, None
+        if p["side"] == "LONG":
+            if sl > 0 and px_now <= sl:
+                trig_px, trig_why = sl, f"🛑 Auto Stop-Loss (<= ${sl:.2f})"
+            elif tp2 > 0 and px_now >= tp2:
+                trig_px, trig_why = tp2, f"🎯 Auto Target 2 (>= ${tp2:.2f})"
+        else:
+            if sl > 0 and px_now >= sl:
+                trig_px, trig_why = sl, f"🛑 Auto Short SL (>= ${sl:.2f})"
+            elif tp2 > 0 and px_now <= tp2:
+                trig_px, trig_why = tp2, f"🎯 Auto Short TP2 (<= ${tp2:.2f})"
+        if trig_px is not None:
+            ok_c, msg_c = close_selected_account_open_position(account_key, p["id"], trig_px, target_date_str, trig_why)
+            if ok_c:
+                alerts.append(msg_c)
+    return alerts
 
 
 UI_STATE_FILE = "libe_ui_state.json"
@@ -10180,8 +10435,22 @@ def fetch_live_macro_indicators(ism_mfg_manual: float, ism_srv_manual: float) ->
 
 
 
-@st.cache_data(ttl=3600)
 def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_latest_filings: bool = False, as_of_date: str = None) -> dict:
+    """Permanent Disk-Cached SEC EDGAR fetcher (Historical as_of_date = PERMANENT forever; Live = 24h on disk)."""
+    tk_c = str(ticker or "").upper().strip()
+    ck = f"{tk_c}|{int(bool(parse_form4_xml))}|{int(bool(scan_latest_filings))}|{as_of_date or 'LIVE'}"
+    ttl_c = None if as_of_date else 86400.0
+    hit = perm_cache_get("sec", ck, max_age_sec=ttl_c)
+    if hit is not None:
+        return hit
+    res = _fetch_sec_company_data_uncached(tk_c, parse_form4_xml=parse_form4_xml, scan_latest_filings=scan_latest_filings, as_of_date=as_of_date)
+    if isinstance(res, dict) and res.get("found"):
+        perm_cache_set("sec", ck, res)
+    return res
+
+
+@st.cache_data(ttl=3600)
+def _fetch_sec_company_data_uncached(ticker: str, parse_form4_xml: bool = True, scan_latest_filings: bool = False, as_of_date: str = None) -> dict:
     """Fetches SEC filings & XBRL facts strictly <= as_of_date when in Time Machine mode (ZERO LOOK-AHEAD!)."""
     ticker = ticker.upper().strip()
     tmap = load_sec_ticker_map()
@@ -10413,8 +10682,25 @@ def fetch_sec_company_data(ticker: str, parse_form4_xml: bool = True, scan_lates
 # ==============================================================================
 # MARKET DATA ENGINE (LIVE OR STRICT POINT-IN-TIME as_of_date FOR TIME MACHINE!)
 # ==============================================================================
-@st.cache_data(ttl=900)
 def fetch_market_snapshot(ticker: str, as_of_date: str = None) -> dict:
+    """Permanent Disk-Cached Market Snapshot (Historical as_of_date = PERMANENT forever; Live = 25min or 12h on weekends)."""
+    tk_c = str(ticker or "").upper().strip()
+    ck = f"{tk_c}|{as_of_date or 'LIVE'}"
+    if as_of_date:
+        ttl_c = None
+    else:
+        ttl_c = 43200.0 if date.today().weekday() >= 5 else 1500.0
+    hit = perm_cache_get("mkt", ck, max_age_sec=ttl_c)
+    if hit is not None:
+        return hit
+    res = _fetch_market_snapshot_uncached(tk_c, as_of_date=as_of_date)
+    if isinstance(res, dict) and res.get("ok"):
+        perm_cache_set("mkt", ck, res)
+    return res
+
+
+@st.cache_data(ttl=900)
+def _fetch_market_snapshot_uncached(ticker: str, as_of_date: str = None) -> dict:
     tk = yf.Ticker(ticker)
     if as_of_date:
         end_dt = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=5)
@@ -13623,6 +13909,7 @@ def log_trade_to_selected_account(
                 "id": f"SW_{tk_u}_{dt_s}_{int(time.time()*100)%100000}",
                 "ticker": tk_u, "side": sd_u, "tier": notes or "SWING",
                 "shares": round(sh_f, 2), "entry_price": ep_f, "stop_loss": round(float(sl), 2),
+                "tp1": round(float(tp1), 2), "tp2": round(float(tp2), 2),
                 "opened_date": dt_s,
             })
             save_swing_account(sw)
@@ -14436,7 +14723,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.4</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.5</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -14488,6 +14775,20 @@ with st.sidebar:
             except Exception:
                 st.error("Μη έγκυρο JSON.")
         st.caption("Το Streamlit Cloud σβήνει τα αρχεία σε κάθε επανεκκίνηση — κράτα backup.")
+
+    with st.expander("⚡ Μόνιμο Cache Ταχύτητας (SQLite)", expanded=False):
+        _cst = perm_cache_stats()
+        st.caption(f"Αποθηκευμένα στον δίσκο: **{_cst['count']:,} στοιχεία** ({_cst['mb']:.2f} MB) — ιστορικά Backtest & SEC φορτώνουν ακαριαία!")
+        if st.button("🔄 Καθαρισμός Live Cache", use_container_width=True, key="sb_clear_live_cache"):
+            st.cache_data.clear()
+            perm_cache_clear("mkt")
+            st.toast("🔄 Καθαρίστηκε το Live market cache — τα ιστορικά έμειναν!")
+            st.rerun()
+        if st.button("🗑️ Καθαρισμός Όλου του Cache", use_container_width=True, key="sb_clear_all_cache"):
+            st.cache_data.clear()
+            perm_cache_clear()
+            st.toast("🗑️ Όλο το cache καθαρίστηκε.")
+            st.rerun()
 
     with st.expander("📲 Εγκατάσταση στο κινητό", expanded=False):
         st.markdown("Άνοιξε το link σε **Chrome (Android)** ή **Safari (iPhone)** → **«Προσθήκη στην αρχική οθόνη»**. Μπαίνει εικονίδιο σαν κανονική εφαρμογή.")
@@ -14588,7 +14889,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.4 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.5 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -14761,7 +15062,16 @@ if _active_section == "home":
         _h_ld = _h_wb.get("landing_picks") or []
         if _h_picks:
             st.success(f"🌐 Σαρώθηκαν **{_h_wb.get('scanned', 0):,} μετοχές** → Βρέθηκαν **{len(_h_picks)} Διαμάντια** (🔥 {len(_h_s2)} Stage 2 • 💎 {len(_h_s1)} Stage 1 Base • 🧲 {len(_h_ld)} Washout Landing)!")
-            st.markdown("**Κορυφαίες επιλογές:** " + " • ".join(f"**{x['Ticker']}** ({x['Wealth Score']}/100 | Backlog {x.get('📦 Backlog', '—')})" for x in _h_picks[:8]))
+            _h_cols = [c for c in ["Ticker", "Στάδιο & Σήμα", "Wealth Score", "📦 Backlog", "🐒 Μαϊμού", "Τιμή ($)", "Διόρθ. Peak", "Monthly pmVAH (50%)", "Quarterly pQVAH/AVWAP (50%)", "Base SL ($)"] if c in _h_picks[0]]
+            st.dataframe(pd.DataFrame(_h_picks)[_h_cols], use_container_width=True, hide_index=True, key="home_wb_preview_df")
+            hw1, hw2 = st.columns([1.4, 1.0])
+            with hw1:
+                _h_pick_tk = st.selectbox("Άνοιξε μετοχή από τον πίνακα:", [x["Ticker"] for x in _h_picks], key="home_wb_pick_tk", label_visibility="collapsed")
+            with hw2:
+                if st.button("🔬 Άνοιγμα Dossier →", use_container_width=True, key="home_wb_open_tk_btn"):
+                    st.session_state["active_ticker"] = _h_pick_tk
+                    st.session_state["_goto"] = "ins"
+                    st.rerun()
         else:
             st.info("🛡️ Κανένα αυστηρό setup αυτή τη στιγμή — άνοιξε τον Wealth-Builder για χαλάρωση φίλτρων.")
 
@@ -16725,12 +17035,15 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
 
     # UNIVERSAL ACCOUNT SELECTOR FOR ALL 6 BACKTEST TABS!
     ba1, ba2, ba3 = st.columns([1.6, 1.4, 1.3])
+    _bt_acc_opts = ["ttp", "swing", "tm"]
+    _saved_bt_acc = load_persisted_ui_state().get("bt_acc")
+    _bt_acc_def_idx = _bt_acc_opts.index(_saved_bt_acc) if _saved_bt_acc in _bt_acc_opts else 0
     with ba1:
         bt_acc_key = st.selectbox(
             "💼 Ενεργός Λογαριασμός Backtest (Δοκιμή Συστήματος & Λογαριασμού):",
-            options=["ttp", "swing", "tm"],
+            options=_bt_acc_opts,
             format_func=lambda k: ACCOUNT_LABELS[k],
-            index=0,
+            index=_bt_acc_def_idx,
             key="bt_active_acc_sel",
         )
     _bt_snap0 = get_account_snapshot_and_risk(bt_acc_key, ref_date_str=t_cur)
@@ -16873,36 +17186,151 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
 
         deep_filing_on_step = st.checkbox("📄 Κατέβασε & κείμενο 10-K/6-K σε κάθε βήμα Time Machine (πιο βαθύ)", value=False, key="tm_deep_filings_chk")
 
-        # TIME NAVIGATION BAR (+30 DAYS)
-        nav1, nav2, nav3, nav4 = st.columns([1.8, 1.6, 1.2, 1.1])
+        # ======================================================================
+        # 🖥️ BACKTEST TRADING TERMINAL COCKPIT (ZERO SCROLLING!)
+        # 1) Time-Stepper (+1d / +7d / +30d)  2) Quick Open Trade NOW  3) Live Open Positions of Selected Account!
+        # ======================================================================
+        _quick_mkt = fetch_market_snapshot(t_tk, as_of_date=t_cur)
+        _q_px = float(_quick_mkt["price"]) if _quick_mkt.get("ok") else 0.0
+        _q_atr = float(_quick_mkt.get("atr14") or (_q_px * 0.05)) if _quick_mkt.get("ok") else 0.50
+        _q_sup = float(_quick_mkt.get("support_lvl") or (_q_px * 0.92)) if _quick_mkt.get("ok") else max(0.05, _q_px * 0.92)
+        _q_sl_l = round(max(0.05, min(_q_sup, _q_px - 1.5 * _q_atr)), 2) if _q_px > 0 else 1.0
+        _q_sl_s = round(_q_px + 1.5 * _q_atr, 2) if _q_px > 0 else 1.0
+
+        st.markdown(
+            f"<div class='libe-card' style='border-left:5px solid #D4AF37 !important; padding:10px 14px; margin-bottom:8px;'>"
+            f"<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;'>"
+            f"<div style='font-size:1.05rem; font-weight:800; color:#F3D27A;'>🖥️ TERMINAL BACKTEST: <code>{t_tk}</code> &nbsp;|&nbsp; 📅 <code>{t_cur}</code> &nbsp;|&nbsp; Τιμή: <span style='color:#00FF9C;'>${_q_px:.2f}</span></div>"
+            f"<div class='mono' style='font-size:0.78rem; color:#94A3B8;'>Λογαριασμός: <b style='color:#E2E8F0;'>{ACCOUNT_LABELS[bt_acc_key]}</b></div>"
+            f"</div></div>",
+            unsafe_allow_html=True,
+        )
+
+        # ROW 1: TIME-STEPPER (+1d / +7d / +30d / Σήμερα / Επαναφορά)
+        nav1, nav2, nav3, nav4, nav5 = st.columns([0.9, 0.9, 1.5, 1.1, 1.0])
         with nav1:
-            st.markdown(f"### ⏳ {t_tk} | Ημερομηνία: `{t_cur}`")
+            if not at_today and st.button("+1 Μέρα", use_container_width=True, key="tm_next_1d"):
+                nxt = min(today_obj, cur_dt_obj + timedelta(days=1)).strftime("%Y-%m-%d")
+                _al = advance_selected_account_to_date(bt_acc_key, nxt)
+                for _a in _al: st.toast(_a)
+                st.rerun()
         with nav2:
+            if not at_today and st.button("+7 Μέρες", use_container_width=True, key="tm_next_7d"):
+                nxt = min(today_obj, cur_dt_obj + timedelta(days=7)).strftime("%Y-%m-%d")
+                _al = advance_selected_account_to_date(bt_acc_key, nxt)
+                for _a in _al: st.toast(_a)
+                st.rerun()
+        with nav3:
             if not at_today:
-                if st.button("⏭️ ΕΠΟΜΕΝΕΣ 30 ΜΕΡΕΣ (+30d)", type="primary", use_container_width=True, key="tm_next_mo"):
+                if st.button("⏭️ ΠΡΟΧΩΡΑ +30 ΜΕΡΕΣ", type="primary", use_container_width=True, key="tm_next_mo"):
                     nxt = min(today_obj, cur_dt_obj + timedelta(days=30)).strftime("%Y-%m-%d")
-                    tm_acc = advance_tm_30_days(tm_acc, nxt)
-                    save_tm_account(tm_acc)
+                    _al = advance_selected_account_to_date(bt_acc_key, nxt)
+                    for _a in _al: st.toast(_a)
                     st.rerun()
             else:
                 st.success("✅ ΕΦΤΑΣΕΣ ΣΤΟ ΣΗΜΕΡΑ!")
-        with nav3:
-            if not at_today:
-                if st.button("⏩ ΣΤΟ ΣΗΜΕΡΑ", use_container_width=True, key="tm_jump_today"):
-                    tm_acc = advance_tm_30_days(tm_acc, today_obj.strftime("%Y-%m-%d"))
-                    save_tm_account(tm_acc)
-                    st.rerun()
         with nav4:
-            if st.button("🔄 ΕΠΑΝΑΦΟΡΑ", use_container_width=True, key="tm_reset"):
+            if not at_today and st.button("⏩ Στο Σήμερα", use_container_width=True, key="tm_jump_today"):
+                _al = advance_selected_account_to_date(bt_acc_key, today_obj.strftime("%Y-%m-%d"))
+                for _a in _al: st.toast(_a)
+                st.rerun()
+        with nav5:
+            if st.button("🔄 Επαναφορά", use_container_width=True, key="tm_reset"):
                 tm_acc["cur_date"] = t_ent_dt
                 tm_acc["history_log"] = []
                 save_tm_account(tm_acc)
                 st.rerun()
 
+        # ROW 2: QUICK OPEN TRADE RIGHT HERE AT THE TOP (ZERO SCROLLING!)
+        if _q_px > 0:
+            _rk_q = max(0.05, _q_px - _q_sl_l)
+            _q_setup = {
+                "side_code": "LONG", "price": _q_px, "entry": _q_px,
+                "sl": _q_sl_l, "tp1": round(_q_px + 2.0 * _rk_q, 2), "tp2": round(_q_px + 3.5 * _rk_q, 2),
+            }
+            _q_tkt = compute_universal_account_order_ticket(bt_acc_key, _q_setup, risk_pct_override=bt_risk_pct, ref_date_str=t_cur)
+            qo1, qo2, qo3, qo4, qo5, qo6 = st.columns([0.95, 0.85, 0.90, 0.90, 0.90, 1.50])
+            with qo1:
+                _qo_side = st.selectbox("Side", ["LONG", "SHORT"], key=f"top_bt_side_{bt_acc_key}_{t_tk}_{t_cur}")
+            _def_sl_q = _q_sl_l if _qo_side == "LONG" else _q_sl_s
+            _rk_use = max(0.05, abs(_q_px - _def_sl_q))
+            _def_tp1_q = round(_q_px + 2.0 * _rk_use, 2) if _qo_side == "LONG" else round(max(0.05, _q_px - 2.0 * _rk_use), 2)
+            _def_tp2_q = round(_q_px + 3.5 * _rk_use, 2) if _qo_side == "LONG" else round(max(0.05, _q_px - 3.5 * _rk_use), 2)
+            with qo2:
+                _qo_sh = st.number_input("Shares", min_value=1, value=max(1, int(_q_tkt["shares"])), step=5, key=f"top_bt_sh_{bt_acc_key}_{t_tk}_{t_cur}")
+            with qo3:
+                _qo_sl = st.number_input("🛑 SL ($)", min_value=0.05, value=float(_def_sl_q), step=0.10, key=f"top_bt_sl_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+            with qo4:
+                _qo_tp1 = st.number_input("🎯 TP1 ($)", min_value=0.05, value=float(_def_tp1_q), step=0.10, key=f"top_bt_tp1_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+            with qo5:
+                _qo_tp2 = st.number_input("🏆 TP2 ($)", min_value=0.05, value=float(_def_tp2_q), step=0.10, key=f"top_bt_tp2_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+            with qo6:
+                st.write("")
+                _q_btn_txt = f"🟢 ΑΝΟΙΞΕ LONG {t_tk} @ ${_q_px:.2f}" if _qo_side == "LONG" else f"🔴 ΑΝΟΙΞΕ SHORT {t_tk} @ ${_q_px:.2f}"
+                if st.button(_q_btn_txt, type="primary", use_container_width=True, key=f"top_bt_open_btn_{bt_acc_key}_{t_tk}_{t_cur}"):
+                    ok_o, msg_o = log_trade_to_selected_account(
+                        bt_acc_key, t_tk, _qo_side, _qo_sh, _q_px, _qo_sl,
+                        _qo_tp1, _qo_tp2, abs(_q_px - _qo_sl) * _qo_sh,
+                        t_cur, order_type=f"{_qo_side} @ ${_q_px:.2f}",
+                        notes=f"Terminal Backtest {t_cur}",
+                    )
+                    if ok_o:
+                        st.toast(msg_o)
+                        st.rerun()
+                    else:
+                        st.error(msg_o)
+
+        # ROW 3: LIVE OPEN POSITIONS BLOTTER OF THE SELECTED ACCOUNT (MT5 / TERMINAL STYLE!)
+        _sel_open_pos = get_selected_account_open_positions(bt_acc_key)
+        if _sel_open_pos:
+            _tot_float = 0.0
+            _pos_evals = []
+            for _op in _sel_open_pos:
+                _m_op = _quick_mkt if _op["ticker"] == t_tk else fetch_market_snapshot(_op["ticker"], as_of_date=t_cur)
+                _px_op = float(_m_op["price"]) if _m_op.get("ok") else _op["entry"]
+                _pnl_op = ((_px_op - _op["entry"]) * _op["shares"]) if _op["side"] == "LONG" else ((_op["entry"] - _px_op) * _op["shares"])
+                _pct_op = ((_px_op / _op["entry"] - 1.0) * 100.0) if (_op["side"] == "LONG" and _op["entry"] > 0) else (((_op["entry"] / _px_op - 1.0) * 100.0) if _px_op > 0 else 0.0)
+                _r_op = _pnl_op / max(1.0, _op["risk_usd"])
+                _tot_float += _pnl_op
+                _pos_evals.append((_op, _px_op, _pnl_op, _pct_op, _r_op))
+
+            _tf_col = "#00FF9C" if _tot_float >= 0 else "#FF3355"
+            st.markdown(
+                f"<div class='sec-hdr' style='margin-top:8px; margin-bottom:6px;'>📂 ΑΝΟΙΧΤΕΣ ΘΕΣΕΙΣ TERMINAL — {ACCOUNT_LABELS[bt_acc_key]} ({len(_pos_evals)}) "
+                f"&nbsp;|&nbsp; Floating P&amp;L στις {t_cur}: <span style='color:{_tf_col};'>{_tot_float:+,.2f}$</span></div>",
+                unsafe_allow_html=True,
+            )
+            for _op, _px_op, _pnl_op, _pct_op, _r_op in _pos_evals:
+                _pc = "#00FF9C" if _pnl_op >= 0 else "#FF3355"
+                _hi_bd = "2px solid #D4AF37" if _op["ticker"] == t_tk else "1px solid #1F2A40"
+                _side_ic = "🟢" if _op["side"] == "LONG" else "🔴"
+                tc1, tc2, tc3 = st.columns([3.4, 0.85, 0.95])
+                with tc1:
+                    st.markdown(
+                        f"<div class='intel-box mono' style='border:{_hi_bd}; border-left:5px solid {_pc}; padding:8px 12px; margin-bottom:5px; font-size:0.82rem;'>"
+                        f"{_side_ic} <b>{_op['side']} {_op['shares']:g} {_op['ticker']}</b> (Άνοιξε {_op['opened_date']}) &nbsp;|&nbsp; "
+                        f"Entry: <b>${_op['entry']:.2f}</b> → Τώρα ({t_cur}): <b>${_px_op:.2f}</b> &nbsp;|&nbsp; "
+                        f"🛑 SL: <b>${_op['sl']:.2f}</b> • 🎯 TP1: <b>${_op['tp1']:.2f}</b> • 🏆 TP2: <b>${_op['tp2']:.2f}</b> &nbsp;|&nbsp; "
+                        f"P&amp;L: <b style='color:{_pc}; font-size:0.90rem;'>{_pnl_op:+,.2f}$ ({_pct_op:+.1f}% | {_r_op:+.2f}R)</b>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+                with tc2:
+                    if _op["sl"] > 0 and st.button(f"🛑 SL", key=f"term_sl_{bt_acc_key}_{_op['id']}", use_container_width=True):
+                        _okc, _msgc = close_selected_account_open_position(bt_acc_key, _op["id"], _op["sl"], t_cur, "🛑 Stop-Loss (Terminal)")
+                        if _okc: st.toast(_msgc); st.rerun()
+                with tc3:
+                    if st.button(f"🔒 Κλείσε @ ${_px_op:.2f}", key=f"term_cls_{bt_acc_key}_{_op['id']}", use_container_width=True):
+                        _okc, _msgc = close_selected_account_open_position(bt_acc_key, _op["id"], _px_op, t_cur, f"🔒 Κλείσιμο Terminal ({t_cur})")
+                        if _okc: st.toast(_msgc); st.rerun()
+        else:
+            st.caption(f"📂 Καμία ανοιχτή θέση στον λογαριασμό **{ACCOUNT_LABELS[bt_acc_key]}** — πάτα πάνω **🟢 ΑΝΟΙΞΕ LONG / 🔴 ΑΝΟΙΞΕ SHORT** για να ανοίξεις θέση στις `{t_cur}` και μετά **⏭️ ΠΡΟΧΩΡΑ +30 ΜΕΡΕΣ**!")
+
+        _active_open_ent = next((p["entry"] for p in _sel_open_pos if p["ticker"] == t_tk), tm_acc.get("entry_price"))
         res_tm = render_full_inspection(
             t_tk, ism_mfg, ism_srv, gemini_key, lang_mode,
             key_prefix="tm", as_of_date=t_cur,
-            entry_price=tm_acc.get("entry_price"),
+            entry_price=_active_open_ent,
         )
         if res_tm:
             cur_px = res_tm["mkt"]["price"]
@@ -16939,37 +17367,6 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 st.markdown("<div class='sec-hdr'>📜 ΗΜΕΡΟΛΟΓΙΟ ΧΡΟΝΟΜΗΧΑΝΗΣ (ΜΗΝΑ-ΜΗΝΑ % ΑΝΟΔΟΥ/ΚΑΘΟΔΟΥ)</div>", unsafe_allow_html=True)
                 st.dataframe(pd.DataFrame(hlog), use_container_width=True, hide_index=True, key=f"tm_log_df_{t_tk}_{t_cur}")
 
-            # 1-CLICK TRADE ENTRY INTO SELECTED ACCOUNT AT EXACT HISTORICAL DATE t_cur!
-            _atr_t1 = float(res_tm["mkt"].get("atr14") or cur_px * 0.05)
-            _sl_t1 = round(max(0.05, min(float(res_tm["mkt"]["support_lvl"]), cur_px - 1.5 * _atr_t1)), 2)
-            _rk_t1 = max(0.05, cur_px - _sl_t1)
-            _t1_setup = {
-                "side_code": "LONG", "price": cur_px, "entry": cur_px,
-                "sl": _sl_t1, "tp1": round(cur_px + 2.0 * _rk_t1, 2), "tp2": round(cur_px + 3.5 * _rk_t1, 2),
-            }
-            _t1_tkt = compute_universal_account_order_ticket(bt_acc_key, _t1_setup, risk_pct_override=bt_risk_pct, ref_date_str=t_cur)
-            with st.expander(f"💼 Καταχώρηση Trade {t_tk} στις {t_cur} στον Λογαριασμό ({_t1_tkt['account_label']})", expanded=False):
-                d1, d2, d3, d4 = st.columns([1.1, 1.1, 1.1, 1.4])
-                with d1:
-                    _d_side = st.selectbox("Side:", ["LONG", "SHORT"], key=f"bt_t1_side_{t_tk}_{t_cur}")
-                with d2:
-                    _d_sh = st.number_input("Shares (Auto Risk):", min_value=1, value=max(1, int(_t1_tkt["shares"])), step=10, key=f"bt_t1_sh_{t_tk}_{t_cur}")
-                with d3:
-                    _d_sl = st.number_input("Stop-Loss ($):", min_value=0.05, value=float(_sl_t1 if _d_side == "LONG" else round(cur_px + 1.5 * _atr_t1, 2)), step=0.10, key=f"bt_t1_sl_{t_tk}_{t_cur}")
-                with d4:
-                    st.write("")
-                    if st.button(f"📝 ΚΑΤΑΧΩΡΗΣΗ {_d_side} {t_tk} @ {t_cur}", type="primary", use_container_width=True, key=f"bt_t1_log_btn_{t_tk}_{t_cur}"):
-                        ok_d, msg_d = log_trade_to_selected_account(
-                            bt_acc_key, t_tk, _d_side, _d_sh, cur_px, _d_sl,
-                            _t1_tkt["tp1"], _t1_tkt["tp2"], abs(cur_px - _d_sl) * _d_sh,
-                            t_cur, order_type=f"{_d_side} @ ${cur_px:.2f}",
-                            notes=f"Backtest Dossier {t_cur} | {cur_ev['action_grade']}"
-                        )
-                        if ok_d:
-                            st.toast(msg_d)
-                            st.rerun()
-                        else:
-                            st.error(msg_d)
 
     # ==========================================================================
     # BACKTEST TAB 2: 🗺️ ΙΣΤΟΡΙΚΟ MARKET OVERVIEW, ΚΥΚΛΟΣ & ΚΛΑΔΟΙ ΕΠΟΧΗΣ (ZERO LOOK-AHEAD!)
