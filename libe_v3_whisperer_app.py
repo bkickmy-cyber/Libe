@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v14.7",
+    page_title="LIBE FUND · Private Terminal v14.8",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -970,6 +970,178 @@ def advance_selected_account_to_date(account_key: str, target_date_str: str) -> 
             if ok_c:
                 alerts.append(msg_c)
     return alerts
+
+
+BASKET_BT_ACCOUNT_FILE = "libe_basket_bt_account.json"
+
+
+def default_basket_bt_account(starting_balance: float = 10000.0) -> dict:
+    return {
+        "starting_balance": float(starting_balance),
+        "equity": float(starting_balance),
+        "realized_pnl": 0.0,
+        "active_basket": None,   # dict: open_date, price_basis, legs=[{ticker, side, source, size_usd}]
+        "closed_baskets": [],    # list of closed basket dicts
+    }
+
+
+def load_basket_bt_account() -> dict:
+    if "basket_bt_acc" not in st.session_state:
+        loaded = None
+        if os.path.exists(BASKET_BT_ACCOUNT_FILE):
+            try:
+                with open(BASKET_BT_ACCOUNT_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+            except Exception:
+                loaded = None
+        if not isinstance(loaded, dict) or "starting_balance" not in loaded:
+            loaded = default_basket_bt_account()
+        st.session_state["basket_bt_acc"] = loaded
+    return st.session_state["basket_bt_acc"]
+
+
+def save_basket_bt_account(acc: dict):
+    st.session_state["basket_bt_acc"] = acc
+    try:
+        with open(BASKET_BT_ACCOUNT_FILE, "w", encoding="utf-8") as f:
+            json.dump(acc, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def evaluate_basket_open_to_close(
+    legs: list,
+    open_date_str: str,
+    close_date_str: str,
+    price_basis: str = "OPEN_TO_CLOSE",
+) -> dict:
+    """
+    Evaluates a multi-stock Long/Short Basket strictly from `open_date_str` to `close_date_str`
+    with ZERO automatic Stop-Loss (pure time-based close). Uses Permanent SQLite Cache + Yahoo Finance OHLCV!
+    """
+    if not legs:
+        return {"ok": False, "error": "Δεν υπάρχουν μετοχές στο μπάσκετ."}
+
+    dt_o = datetime.strptime(open_date_str, "%Y-%m-%d").date()
+    dt_c = datetime.strptime(close_date_str, "%Y-%m-%d").date()
+    if dt_c < dt_o:
+        return {"ok": False, "error": "Η ημερομηνία κλεισίματος δεν μπορεί να είναι πριν το άνοιγμα."}
+
+    tks = list(dict.fromkeys([str(x["ticker"]).upper().strip() for x in legs if x.get("ticker")]))
+    dl_start = (dt_o - timedelta(days=5)).strftime("%Y-%m-%d")
+    dl_end = (dt_c + timedelta(days=7)).strftime("%Y-%m-%d")
+
+    ck = f"bsk|{','.join(sorted(tks))}|{dl_start}|{dl_end}"
+    hist_dict = perm_cache_get("basket_ohlcv", ck, max_age_sec=None)
+    if hist_dict is None:
+        hist_dict = {}
+        try:
+            raw = yf.download(tks, start=dl_start, end=dl_end, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+            if raw is not None and not raw.empty:
+                is_multi = isinstance(raw.columns, pd.MultiIndex)
+                for tk in tks:
+                    sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else (raw if not is_multi else None)
+                    if sub is not None and not sub.empty and "Close" in sub.columns:
+                        sub = sub.dropna(subset=["Open", "Close"]).copy()
+                        idx = pd.to_datetime(sub.index)
+                        sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                        if not sub.empty:
+                            hist_dict[tk] = sub[["Open", "High", "Low", "Close"]]
+        except Exception:
+            pass
+        if hist_dict:
+            perm_cache_set("basket_ohlcv", ck, hist_dict)
+
+    ts_o = pd.Timestamp(open_date_str)
+    ts_c = pd.Timestamp(close_date_str)
+    out_legs = []
+    long_pnl, short_pnl, total_alloc = 0.0, 0.0, 0.0
+    win_legs = 0
+    n_long, n_short = 0, 0
+
+    for leg in legs:
+        tk = str(leg["ticker"]).upper().strip()
+        side = str(leg.get("side", "LONG")).upper().strip()
+        size_usd = max(1.0, float(leg.get("size_usd") or 1000.0))
+        src_lbl = str(leg.get("source") or "Top 100")
+
+        df_t = hist_dict.get(tk)
+        if df_t is None or df_t.empty:
+            out_legs.append({
+                "Ticker": tk, "Side": side, "Πηγή": src_lbl, "Θέση / Ρίσκο ($)": round(size_usd, 2),
+                "Ημ. Εισόδου": "N/A", "Τιμή Εισόδου ($)": None,
+                "Ημ. Κλεισίματος": "N/A", "Τιμή Κλεισίματος ($)": None,
+                "Απόδοση %": 0.0, "P&L ($)": 0.0, "Κατάσταση": "⚠️ Χωρίς δεδομένα",
+            })
+            continue
+
+        # Snap to first trading bar >= open_date, and last trading bar <= close_date (fallback to closest)
+        sub_o = df_t[df_t.index >= ts_o]
+        row_o = sub_o.iloc[0] if not sub_o.empty else df_t.iloc[0]
+        actual_o_dt = sub_o.index[0] if not sub_o.empty else df_t.index[0]
+
+        sub_c = df_t[(df_t.index >= actual_o_dt) & (df_t.index <= ts_c)]
+        if sub_c.empty:
+            sub_c2 = df_t[df_t.index >= actual_o_dt]
+            row_c = sub_c2.iloc[0] if not sub_c2.empty else row_o
+            actual_c_dt = sub_c2.index[0] if not sub_c2.empty else actual_o_dt
+        else:
+            row_c = sub_c.iloc[-1]
+            actual_c_dt = sub_c.index[-1]
+
+        ent_px = float(row_o["Open"]) if price_basis == "OPEN_TO_CLOSE" else float(row_o["Close"])
+        ex_px = float(row_c["Close"])
+        if ent_px <= 0:
+            ent_px = max(0.01, float(row_o["Close"]))
+
+        if side == "LONG":
+            ret_pct = (ex_px / ent_px - 1.0) * 100.0
+            n_long += 1
+        else:
+            ret_pct = (1.0 - ex_px / ent_px) * 100.0
+            n_short += 1
+
+        pnl_usd = size_usd * (ret_pct / 100.0)
+        total_alloc += size_usd
+        if side == "LONG":
+            long_pnl += pnl_usd
+        else:
+            short_pnl += pnl_usd
+        if pnl_usd > 0:
+            win_legs += 1
+
+        out_legs.append({
+            "Ticker": tk,
+            "Side": "🟢 LONG" if side == "LONG" else "🔴 SHORT",
+            "Πηγή": src_lbl,
+            "Θέση / Ρίσκο ($)": round(size_usd, 2),
+            "Ημ. Εισόδου": actual_o_dt.strftime("%Y-%m-%d"),
+            "Τιμή Εισόδου ($)": round(ent_px, 2),
+            "Ημ. Κλεισίματος": actual_c_dt.strftime("%Y-%m-%d"),
+            "Τιμή Κλεισίματος ($)": round(ex_px, 2),
+            "Απόδοση %": round(ret_pct, 2),
+            "P&L ($)": round(pnl_usd, 2),
+            "Κατάσταση": "✅ Κέρδος" if pnl_usd > 0 else ("🔴 Ζημιά" if pnl_usd < 0 else "⚪ 0%"),
+        })
+
+    net_pnl = round(long_pnl + short_pnl, 2)
+    net_pct = round((net_pnl / max(1.0, total_alloc)) * 100.0, 2)
+    return {
+        "ok": True,
+        "open_date": open_date_str,
+        "close_date": close_date_str,
+        "price_basis": price_basis,
+        "n_long": n_long,
+        "n_short": n_short,
+        "total_legs": len(out_legs),
+        "win_legs": win_legs,
+        "total_alloc_usd": round(total_alloc, 2),
+        "long_pnl_usd": round(long_pnl, 2),
+        "short_pnl_usd": round(short_pnl, 2),
+        "net_pnl_usd": net_pnl,
+        "net_pnl_pct": net_pct,
+        "legs": out_legs,
+    }
 
 
 UI_STATE_FILE = "libe_ui_state.json"
@@ -14961,7 +15133,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.7</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.8</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -15127,7 +15299,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.7 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.8 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -17988,10 +18160,369 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     f"Άνοιξε οποιοδήποτε από τα Top 5 στο **Tab 1 (Dossier Εποχής στις {b_dt})** για να δεις αν έδινε **🔥 BUY FULL**!",
                     border_col="#00FF9C",
                 )
-                sub_bw = st.radio("Κατάταξη Εποχής:", [f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ({b_dt})", f"💀 TOP {len(w_list)} ΧΕΙΡΟΤΕΡΑ ({b_dt})"], horizontal=True, key="bt_bw_rad")
+                sub_bw = st.segmented_control(
+                    "Κατάταξη Εποχής",
+                    [f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ({b_dt})", f"💀 TOP {len(w_list)} ΧΕΙΡΟΤΕΡΑ ({b_dt})"],
+                    default=f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ({b_dt})",
+                    label_visibility="collapsed", selection_mode="single", key="bt_bw_seg",
+                ) or f"🏆 TOP {len(b_list)} ΚΑΛΥΤΕΡΑ ({b_dt})"
                 show_l = b_list if sub_bw.startswith("🏆") else w_list
                 if show_l:
                     st.dataframe(pd.DataFrame(show_l), use_container_width=True, hide_index=True, key=f"bt_t100_df_{b_dt}_{sub_bw[:4]}")
+
+                # ==============================================================
+                # 🧺 TOP 100 BASKET TRADING PANEL (LONG & SHORT FROM BOTH SIDES • NO AUTO-STOP • WEEKLY / CUSTOM DATES)
+                #    + DEDICATED BASKET ACCOUNT UNDERNEATH!
+                # ==============================================================
+                st.markdown(
+                    "<div class='sec-hdr' style='margin-top:16px;'>🧺 TRADING PANEL ΜΠΑΣΚΕΤ TOP 100 (LONG / SHORT ΑΠΟ ΚΑΙ ΤΙΣ 2 ΠΛΕΥΡΕΣ • ΧΩΡΙΣ ΑΥΤΟΜΑΤΟ STOP)</div>",
+                    unsafe_allow_html=True,
+                )
+                bsk_acc = load_basket_bt_account()
+                _b_dt_obj = _safe_parse_date(b_dt, date(2024, 8, 15), date(2018, 1, 1), today_obj)
+                # Default Open Date = Next Monday on/after scan date (or scan date if Monday)
+                _days_to_mon = (7 - _b_dt_obj.weekday()) % 7
+                _def_mon = min(today_obj, _b_dt_obj + timedelta(days=_days_to_mon))
+                _def_fri = min(today_obj, _def_mon + timedelta(days=4))
+
+                # Build unified ticker pool from BOTH Top 100 Best AND Top 100 Worst
+                _best_tks = [x["Ticker"] for x in b_list]
+                _worst_tks = [x["Ticker"] for x in w_list]
+                _src_map = {}
+                _lbl_map = {}
+                for x in b_list:
+                    _src_map[x["Ticker"]] = "🏆 Καλύτερα"
+                    _lbl_map[x["Ticker"]] = f"{x['Ticker']} [🏆 Best | Sc {x['Trend Score']} | 1M {x['1M %']:+.1f}%]"
+                for x in w_list:
+                    if x["Ticker"] not in _src_map:
+                        _src_map[x["Ticker"]] = "💀 Χειρότερα"
+                        _lbl_map[x["Ticker"]] = f"{x['Ticker']} [💀 Worst | Sc {x['Trend Score']} | 1M {x['1M %']:+.1f}%]"
+                _all_bsk_tks = list(dict.fromkeys(_best_tks + _worst_tks))
+
+                # Quick Preset Buttons (populate Long & Short from Best/Worst with 1 click)
+                bp1, bp2, bp3, bp4 = st.columns([1.2, 1.2, 1.2, 1.0])
+                _lk_key = f"bsk_long_sel_{b_dt}"
+                _sk_key = f"bsk_short_sel_{b_dt}"
+                with bp1:
+                    if st.button("⚡ Top 5 Long / Top 5 Short", use_container_width=True, key=f"bsk_pre5_{b_dt}"):
+                        st.session_state[_lk_key] = _best_tks[:5]
+                        st.session_state[_sk_key] = _worst_tks[:5]
+                        st.rerun()
+                with bp2:
+                    if st.button("⚡ Top 3 Long / Top 3 Short", use_container_width=True, key=f"bsk_pre3_{b_dt}"):
+                        st.session_state[_lk_key] = _best_tks[:3]
+                        st.session_state[_sk_key] = _worst_tks[:3]
+                        st.rerun()
+                with bp3:
+                    if st.button("🔄 Contrarian (3 Worst Long / 3 Best Short)", use_container_width=True, key=f"bsk_pre_con_{b_dt}"):
+                        st.session_state[_lk_key] = _worst_tks[:3]
+                        st.session_state[_sk_key] = _best_tks[:3]
+                        st.rerun()
+                with bp4:
+                    if st.button("🧹 Καθαρισμός", use_container_width=True, key=f"bsk_pre_clr_{b_dt}"):
+                        st.session_state[_lk_key] = []
+                        st.session_state[_sk_key] = []
+                        st.rerun()
+
+                # Pick LONG & SHORT freely from BOTH Best & Worst!
+                bs1, bs2 = st.columns(2)
+                with bs1:
+                    sel_longs = st.multiselect(
+                        "🟢 Επίλεξε Μετοχές για LONG (από Καλύτερα ή Χειρότερα):",
+                        options=_all_bsk_tks,
+                        default=st.session_state.get(_lk_key, _best_tks[:3]),
+                        format_func=lambda t: _lbl_map.get(t, t),
+                        key=_lk_key,
+                    )
+                with bs2:
+                    sel_shorts = st.multiselect(
+                        "🔴 Επίλεξε Μετοχές για SHORT (από Χειρότερα ή Καλύτερα):",
+                        options=_all_bsk_tks,
+                        default=st.session_state.get(_sk_key, _worst_tks[:3]),
+                        format_func=lambda t: _lbl_map.get(t, t),
+                        key=_sk_key,
+                    )
+
+                # Dates (Open Monday or ANY day -> Close Friday / +1 Week / ANY day) & Default Risk/Position Size!
+                bd1, bd2, bd3, bd4 = st.columns([1.15, 1.15, 1.15, 1.15])
+                _od_key = f"bsk_open_dt_{b_dt}"
+                _cd_key = f"bsk_close_dt_{b_dt}"
+                with bd1:
+                    bsk_open_dt = st.date_input(
+                        "📅 Άνοιγμα Μπάσκετ (Δευτέρα ή όποια μέρα):",
+                        value=st.session_state.get(_od_key, _def_mon),
+                        min_value=date(2018, 1, 1), max_value=today_obj,
+                        key=_od_key,
+                    )
+                with bd2:
+                    _cur_cd_def = st.session_state.get(_cd_key, _def_fri)
+                    if _cur_cd_def < bsk_open_dt:
+                        _cur_cd_def = min(today_obj, bsk_open_dt + timedelta(days=4))
+                    bsk_close_dt = st.date_input(
+                        "📅 Κλείσιμο Μπάσκετ (Εβδομάδα / Όποια μέρα):",
+                        value=_cur_cd_def,
+                        min_value=bsk_open_dt, max_value=today_obj,
+                        key=_cd_key,
+                    )
+                with bd3:
+                    bsk_basis_lbl = st.selectbox(
+                        "⏱️ Τιμή Εκτέλεσης:",
+                        ["Άνοιγμα (Open) → Κλείσιμο (Close)", "Κλείσιμο (Close) → Κλείσιμο (Close)"],
+                        index=0, key=f"bsk_basis_{b_dt}",
+                    )
+                    bsk_basis_code = "OPEN_TO_CLOSE" if bsk_basis_lbl.startswith("Άνοιγμα") else "CLOSE_TO_CLOSE"
+                with bd4:
+                    bsk_def_size = st.number_input(
+                        "💰 Βασικό Ρίσκο / Θέση ανά Μετοχή ($):",
+                        min_value=50.0, max_value=500000.0,
+                        value=round(max(100.0, float(bsk_acc["equity"]) * 0.10), 0),
+                        step=100.0, key=f"bsk_def_sz_{b_dt}",
+                    )
+
+                # Quick Weekly Close Stepper Buttons
+                qw1, qw2, qw3, qw4 = st.columns(4)
+                with qw1:
+                    if st.button("📅 Παρασκευή (+4μ)", use_container_width=True, key=f"bsk_w4_{b_dt}"):
+                        st.session_state[_cd_key] = min(today_obj, bsk_open_dt + timedelta(days=4)); st.rerun()
+                with qw2:
+                    if st.button("📅 +1 Εβδομάδα (+7μ)", use_container_width=True, key=f"bsk_w7_{b_dt}"):
+                        st.session_state[_cd_key] = min(today_obj, bsk_open_dt + timedelta(days=7)); st.rerun()
+                with qw3:
+                    if st.button("📅 +2 Εβδομάδες (+14μ)", use_container_width=True, key=f"bsk_w14_{b_dt}"):
+                        st.session_state[_cd_key] = min(today_obj, bsk_open_dt + timedelta(days=14)); st.rerun()
+                with qw4:
+                    if st.button("📅 +1 Μήνας (+30μ)", use_container_width=True, key=f"bsk_w30_{b_dt}"):
+                        st.session_state[_cd_key] = min(today_obj, bsk_open_dt + timedelta(days=30)); st.rerun()
+
+                # Editable Per-Position Risk Table (user can customize $ risk for EVERY single stock!)
+                _raw_legs = []
+                for t in sel_longs:
+                    _raw_legs.append({"Ticker": t, "Side": "LONG", "Πηγή": _src_map.get(t, "Top 100"), "Ρίσκο / Θέση ($)": float(bsk_def_size)})
+                for t in sel_shorts:
+                    _raw_legs.append({"Ticker": t, "Side": "SHORT", "Πηγή": _src_map.get(t, "Top 100"), "Ρίσκο / Θέση ($)": float(bsk_def_size)})
+
+                if _raw_legs:
+                    st.caption("✏️ **Ρύθμισε το Ρίσκο / Θέση ($) ξεχωριστά για κάθε μετοχή** (χωρίς αυτόματο Stop-Loss — κλείνουν όλες μαζί στην ημερομηνία κλεισίματος):")
+                    _ed_df = st.data_editor(
+                        pd.DataFrame(_raw_legs),
+                        use_container_width=True,
+                        hide_index=True,
+                        column_config={
+                            "Ticker": st.column_config.TextColumn("Ticker", disabled=True),
+                            "Side": st.column_config.SelectboxColumn("Side", options=["LONG", "SHORT"]),
+                            "Πηγή": st.column_config.TextColumn("Πηγή", disabled=True),
+                            "Ρίσκο / Θέση ($)": st.column_config.NumberColumn("Ρίσκο / Θέση ($)", min_value=10.0, step=50.0, format="$%.0f"),
+                        },
+                        key=f"bsk_legs_ed_{b_dt}_{len(sel_longs)}_{len(sel_shorts)}_{int(bsk_def_size)}",
+                    )
+                    _final_legs = [
+                        {
+                            "ticker": str(r["Ticker"]),
+                            "side": str(r["Side"]),
+                            "source": str(r["Πηγή"]),
+                            "size_usd": float(r["Ρίσκο / Θέση ($)"]),
+                        }
+                        for _, r in _ed_df.iterrows()
+                    ]
+                    _tot_bsk_usd = sum(x["size_usd"] for x in _final_legs)
+                    _cnt_l = sum(1 for x in _final_legs if x["side"] == "LONG")
+                    _cnt_s = sum(1 for x in _final_legs if x["side"] == "SHORT")
+
+                    ba_btn1, ba_btn2 = st.columns([1.0, 1.4])
+                    with ba_btn1:
+                        if st.button(f"📂 ΑΝΟΙΓΜΑ ΜΠΑΣΚΕΤ ({_cnt_l}L / {_cnt_s}S • ${_tot_bsk_usd:,.0f})", use_container_width=True, key=f"bsk_open_only_{b_dt}"):
+                            bsk_acc["active_basket"] = {
+                                "open_date": bsk_open_dt.strftime("%Y-%m-%d"),
+                                "price_basis": bsk_basis_code,
+                                "legs": _final_legs,
+                            }
+                            save_basket_bt_account(bsk_acc)
+                            st.toast(f"📂 Άνοιξε Μπάσκετ στις {bsk_open_dt.strftime('%Y-%m-%d')} ({_cnt_l}L / {_cnt_s}S)!")
+                            st.rerun()
+                    with ba_btn2:
+                        if st.button(
+                            f"🔒 ΚΛΕΙΣΙΜΟ ΜΠΑΣΚΕΤ ({bsk_open_dt.strftime('%d/%m')} → {bsk_close_dt.strftime('%d/%m')} • Χωρίς Auto SL)",
+                            type="primary", use_container_width=True, key=f"bsk_close_now_{b_dt}",
+                        ):
+                            with st.spinner(f"🧺 Υπολογισμός πραγματικής απόδοσης Μπάσκετ ({bsk_open_dt} → {bsk_close_dt})..."):
+                                _ev_bsk = evaluate_basket_open_to_close(
+                                    _final_legs, bsk_open_dt.strftime("%Y-%m-%d"), bsk_close_dt.strftime("%Y-%m-%d"), price_basis=bsk_basis_code
+                                )
+                            if not _ev_bsk.get("ok"):
+                                st.error(_ev_bsk.get("error", "Σφάλμα υπολογισμού μπάσκετ."))
+                            else:
+                                bsk_acc["realized_pnl"] = round(float(bsk_acc.get("realized_pnl", 0.0)) + _ev_bsk["net_pnl_usd"], 2)
+                                bsk_acc["equity"] = round(float(bsk_acc["starting_balance"]) + bsk_acc["realized_pnl"], 2)
+                                bsk_acc["active_basket"] = None
+                                _rec_b = {
+                                    "id": f"BSK_{len(bsk_acc['closed_baskets'])+1}_{bsk_open_dt.strftime('%Y%m%d')}",
+                                    "Άνοιγμα": _ev_bsk["open_date"],
+                                    "Κλείσιμο": _ev_bsk["close_date"],
+                                    "Θέσεις": f"{_ev_bsk['n_long']}L / {_ev_bsk['n_short']}S",
+                                    "Συνολ. Έκθεση ($)": _ev_bsk["total_alloc_usd"],
+                                    "Long P&L ($)": _ev_bsk["long_pnl_usd"],
+                                    "Short P&L ($)": _ev_bsk["short_pnl_usd"],
+                                    "Καθαρό P&L ($)": _ev_bsk["net_pnl_usd"],
+                                    "Απόδοση %": _ev_bsk["net_pnl_pct"],
+                                    "Κερδισμένα Legs": f"{_ev_bsk['win_legs']}/{_ev_bsk['total_legs']}",
+                                    "Equity Μετά ($)": bsk_acc["equity"],
+                                    "legs": _ev_bsk["legs"],
+                                }
+                                bsk_acc["closed_baskets"].append(_rec_b)
+                                save_basket_bt_account(bsk_acc)
+                                st.session_state["last_closed_basket_res"] = _ev_bsk
+                                st.toast(f"🔒 Έκλεισε το Μπάσκετ: {_ev_bsk['net_pnl_usd']:+,.2f}$ ({_ev_bsk['net_pnl_pct']:+.2f}%)!")
+                                st.rerun()
+
+                # If there is a currently OPEN active basket waiting to be closed:
+                _act_bsk = bsk_acc.get("active_basket")
+                if _act_bsk:
+                    _ab_l = sum(1 for x in _act_bsk["legs"] if x["side"] == "LONG")
+                    _ab_s = sum(1 for x in _act_bsk["legs"] if x["side"] == "SHORT")
+                    _ab_usd = sum(float(x["size_usd"]) for x in _act_bsk["legs"])
+                    st.markdown(
+                        f"<div class='libe-card' style='border-left:5px solid #FACC15 !important; padding:10px 14px;'>"
+                        f"<div class='mono' style='font-size:0.86rem; color:#FACC15; font-weight:700;'>📂 ΑΝΟΙΧΤΟ ΜΠΑΣΚΕΤ — Άνοιξε: {_act_bsk['open_date']} | {_ab_l} LONG / {_ab_s} SHORT | Συνολ. Θέση: ${_ab_usd:,.0f} (Χωρίς Auto SL)</div>"
+                        f"<div style='font-size:0.80rem; color:#CBD5E1; margin-top:4px;'>"
+                        + " • ".join(f"{'🟢' if x['side']=='LONG' else '🔴'} <b>{x['ticker']}</b> (${x['size_usd']:,.0f})" for x in _act_bsk["legs"])
+                        + "</div></div>",
+                        unsafe_allow_html=True,
+                    )
+                    ab1, ab2, ab3 = st.columns([1.3, 1.3, 0.8])
+                    _ab_od = _safe_parse_date(_act_bsk["open_date"], _def_mon, date(2018, 1, 1), today_obj)
+                    with ab1:
+                        _ab_cls_dt = st.date_input(
+                            "📅 Ημερομηνία Κλεισίματος Ανοιχτού Μπάσκετ:",
+                            value=min(today_obj, _ab_od + timedelta(days=4)),
+                            min_value=_ab_od, max_value=today_obj,
+                            key="bsk_active_close_dt",
+                        )
+                    with ab2:
+                        st.write("")
+                        if st.button("🔒 ΚΛΕΙΣΙΜΟ ΑΝΟΙΧΤΟΥ ΜΠΑΣΚΕΤ", type="primary", use_container_width=True, key="bsk_close_active_btn"):
+                            with st.spinner("🔒 Υπολογισμός κλεισίματος ανοιχτού μπάσκετ..."):
+                                _ev_ab = evaluate_basket_open_to_close(
+                                    _act_bsk["legs"], _act_bsk["open_date"], _ab_cls_dt.strftime("%Y-%m-%d"),
+                                    price_basis=_act_bsk.get("price_basis", "OPEN_TO_CLOSE"),
+                                )
+                            if _ev_ab.get("ok"):
+                                bsk_acc["realized_pnl"] = round(float(bsk_acc.get("realized_pnl", 0.0)) + _ev_ab["net_pnl_usd"], 2)
+                                bsk_acc["equity"] = round(float(bsk_acc["starting_balance"]) + bsk_acc["realized_pnl"], 2)
+                                bsk_acc["active_basket"] = None
+                                bsk_acc["closed_baskets"].append({
+                                    "id": f"BSK_{len(bsk_acc['closed_baskets'])+1}_{_act_bsk['open_date'].replace('-', '')}",
+                                    "Άνοιγμα": _ev_ab["open_date"],
+                                    "Κλείσιμο": _ev_ab["close_date"],
+                                    "Θέσεις": f"{_ev_ab['n_long']}L / {_ev_ab['n_short']}S",
+                                    "Συνολ. Έκθεση ($)": _ev_ab["total_alloc_usd"],
+                                    "Long P&L ($)": _ev_ab["long_pnl_usd"],
+                                    "Short P&L ($)": _ev_ab["short_pnl_usd"],
+                                    "Καθαρό P&L ($)": _ev_ab["net_pnl_usd"],
+                                    "Απόδοση %": _ev_ab["net_pnl_pct"],
+                                    "Κερδισμένα Legs": f"{_ev_ab['win_legs']}/{_ev_ab['total_legs']}",
+                                    "Equity Μετά ($)": bsk_acc["equity"],
+                                    "legs": _ev_ab["legs"],
+                                })
+                                save_basket_bt_account(bsk_acc)
+                                st.session_state["last_closed_basket_res"] = _ev_ab
+                                st.toast(f"🔒 Έκλεισε: {_ev_ab['net_pnl_usd']:+,.2f}$ ({_ev_ab['net_pnl_pct']:+.2f}%)!")
+                                st.rerun()
+                            else:
+                                st.error(_ev_ab.get("error", "Σφάλμα."))
+                    with ab3:
+                        st.write("")
+                        if st.button("🗑️ Ακύρωση", use_container_width=True, key="bsk_cancel_active_btn"):
+                            bsk_acc["active_basket"] = None
+                            save_basket_bt_account(bsk_acc)
+                            st.rerun()
+
+                # Show Latest Closed Basket Breakdown Card!
+                _last_bsk = st.session_state.get("last_closed_basket_res")
+                if isinstance(_last_bsk, dict) and _last_bsk.get("ok"):
+                    _lb_col = "#00FF9C" if _last_bsk["net_pnl_usd"] >= 0 else "#FF3355"
+                    st.markdown(
+                        f"<div class='libe-card' style='border-left:5px solid {_lb_col} !important; padding:11px 15px; margin-top:8px;'>"
+                        f"<div class='mono' style='font-size:0.96rem; font-weight:800; color:{_lb_col};'>"
+                        f"🏁 ΑΠΟΤΕΛΕΣΜΑ ΚΛΕΙΣΙΜΑΤΟΣ ΜΠΑΣΚΕΤ ({_last_bsk['open_date']} → {_last_bsk['close_date']}): "
+                        f"{_last_bsk['net_pnl_usd']:+,.2f}$ ({_last_bsk['net_pnl_pct']:+.2f}%)</div>"
+                        f"<div class='mono' style='font-size:0.81rem; margin-top:4px; color:#E2E8F0;'>"
+                        f"🟢 Long Leg P&amp;L: <b>{_last_bsk['long_pnl_usd']:+,.2f}$</b> &nbsp;|&nbsp; "
+                        f"🔴 Short Leg P&amp;L: <b>{_last_bsk['short_pnl_usd']:+,.2f}$</b> &nbsp;|&nbsp; "
+                        f"Κερδισμένες Θέσεις: <b>{_last_bsk['win_legs']}/{_last_bsk['total_legs']}</b> &nbsp;|&nbsp; "
+                        f"Έκθεση: <b>${_last_bsk['total_alloc_usd']:,.0f}</b>"
+                        f"</div></div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.dataframe(pd.DataFrame(_last_bsk["legs"]), use_container_width=True, hide_index=True, key="bsk_last_legs_df")
+
+                # ==============================================================
+                # 💼 DEDICATED BASKET BACKTEST ACCOUNT UNDERNEATH!
+                # ==============================================================
+                st.markdown(
+                    "<div class='sec-hdr' style='margin-top:14px;'>💼 ΛΟΓΑΡΙΑΣΜΟΣ ΜΠΑΣΚΕΤ (TOP 100 BACKTEST ACCOUNT)</div>",
+                    unsafe_allow_html=True,
+                )
+                _cb_list = bsk_acc.get("closed_baskets") or []
+                _bsk_start = float(bsk_acc["starting_balance"])
+                _bsk_eq = float(bsk_acc["equity"])
+                _bsk_rpnl = float(bsk_acc["realized_pnl"])
+                _bsk_ret_pct = (_bsk_rpnl / max(1.0, _bsk_start)) * 100.0
+                _bsk_wins = sum(1 for x in _cb_list if float(x.get("Καθαρό P&L ($)", 0)) > 0)
+                _bsk_wr = (_bsk_wins / len(_cb_list) * 100.0) if _cb_list else 0.0
+
+                bm1, bm2, bm3, bm4 = st.columns(4)
+                bm1.metric("Αρχικό Κεφάλαιο", f"${_bsk_start:,.0f}")
+                bm2.metric("Τρέχον Equity", f"${_bsk_eq:,.2f}", f"{_bsk_ret_pct:+.2f}%")
+                bm3.metric("Συνολικό Κέρδος / Ζημιά", f"{_bsk_rpnl:+,.2f}$")
+                bm4.metric("Κλειστά Μπάσκετ", f"{len(_cb_list)}", f"Win Rate {_bsk_wr:.0f}%")
+
+                if _cb_list:
+                    _eq_x = ["Αρχή"] + [f"#{i+1} ({x['Κλείσιμο']})" for i, x in enumerate(_cb_list)]
+                    _eq_y = [_bsk_start] + [float(x["Equity Μετά ($)"]) for x in _cb_list]
+                    _fig_beq = go.Figure()
+                    _fig_beq.add_trace(go.Scatter(
+                        x=_eq_x, y=_eq_y, mode="lines+markers",
+                        line=dict(color="#00FF9C" if _bsk_rpnl >= 0 else "#FF3355", width=2.5),
+                        marker=dict(size=7, color="#FACC15"), name="Basket Equity ($)",
+                    ))
+                    _fig_beq.add_hline(y=_bsk_start, line_dash="dot", line_color="#64748B", line_width=1.2)
+                    _fig_beq.update_layout(
+                        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=230,
+                        margin=dict(l=8, r=8, t=24, b=8), yaxis_title="Equity ($)", showlegend=False,
+                        title=dict(text="📈 Καμπύλη Κεφαλαίου Λογαριασμού Μπάσκετ", font=dict(size=11, color="#F3D27A"), x=0.01),
+                    )
+                    st.plotly_chart(_fig_beq, use_container_width=True, key=f"bsk_eq_curve_{len(_cb_list)}")
+
+                    _hist_disp = [{k: v for k, v in x.items() if k not in ("id", "legs")} for x in _cb_list]
+                    st.dataframe(pd.DataFrame(_hist_disp), use_container_width=True, hide_index=True, key="bsk_acc_hist_df")
+
+                # Account Settings (Change Starting Capital / Undo Last Basket / Reset Account)
+                with st.expander("⚙️ Ρυθμίσεις Λογαριασμού Μπάσκετ (Κεφάλαιο • Διαγραφή Τελευταίου • Reset)", expanded=False):
+                    bs_c1, bs_c2, bs_c3 = st.columns([1.2, 1.1, 1.0])
+                    with bs_c1:
+                        _new_cap = st.number_input("Νέο Αρχικό Κεφάλαιο ($):", min_value=500.0, max_value=10_000_000.0, value=_bsk_start, step=1000.0, key="bsk_set_cap_in")
+                        if st.button("💾 Αποθήκευση Κεφαλαίου", use_container_width=True, key="bsk_save_cap_btn"):
+                            bsk_acc["starting_balance"] = float(_new_cap)
+                            bsk_acc["equity"] = round(float(_new_cap) + float(bsk_acc.get("realized_pnl", 0.0)), 2)
+                            save_basket_bt_account(bsk_acc)
+                            st.toast(f"💾 Νέο κεφάλαιο: ${_new_cap:,.0f}!")
+                            st.rerun()
+                    with bs_c2:
+                        st.write("")
+                        if _cb_list and st.button("↩️ Διαγραφή Τελευταίου Μπάσκετ", use_container_width=True, key="bsk_undo_last_btn"):
+                            _popped = bsk_acc["closed_baskets"].pop()
+                            bsk_acc["realized_pnl"] = round(sum(float(x.get("Καθαρό P&L ($)", 0)) for x in bsk_acc["closed_baskets"]), 2)
+                            bsk_acc["equity"] = round(float(bsk_acc["starting_balance"]) + bsk_acc["realized_pnl"], 2)
+                            save_basket_bt_account(bsk_acc)
+                            st.toast(f"↩️ Διαγράφηκε το μπάσκετ {_popped.get('Άνοιγμα')} → {_popped.get('Κλείσιμο')}.")
+                            st.rerun()
+                    with bs_c3:
+                        st.write("")
+                        if st.button("🔄 Reset Λογαριασμού", use_container_width=True, key="bsk_reset_acc_btn"):
+                            save_basket_bt_account(default_basket_bt_account(float(_new_cap)))
+                            st.session_state.pop("last_closed_basket_res", None)
+                            st.toast("🔄 Έγινε Reset στον Λογαριασμό Μπάσκετ!")
+                            st.rerun()
             elif b_kind == "autopsy3y":
                 ar = bt_pt["data"] or {}
                 if not ar.get("ok"):
