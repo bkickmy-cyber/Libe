@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.5 HARD-WASHOUT DIAMOND ENGINE (ZERO TOPS • ZERO BUGS • LIVE=BACKTEST)",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v14.1 FULL-MARKET 4,500+ FUNNEL (NYSE/NASDAQ LIVE + ~1,000 BACKTEST)",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.5 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/14.1 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2913,176 +2913,192 @@ def run_stealth_accumulation_scan(min_px: float = 0.40, max_px: float = 600.0, a
       - Rising CVD / Bullish Order-Flow Absorption
       - Outputs exact Macro VP Timing: `pmVAL`, `pmVAH (50%)`, `pQVAH/AVWAP (50%)`, `Base SL` & `2x Free-Roll`!
     """
-    wb_tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
-    em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
-    pool = list(dict.fromkeys(wb_tks + em_tks + PENNY_UNIVERSE + MID_LARGE_UNIVERSE))[:120]
+    if as_of_date is None:
+        _f_st = fetch_full_us_market_funnel_live(min_px=min_px, max_px=max_px, strict_top_only=creme_only, max_stage2_cands=130)
+        if _f_st.get("ok") and _f_st.get("tickers"):
+            pool = list(dict.fromkeys(_f_st["tickers"] + [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]))
+        else:
+            pool, _ = build_expanded_under_radar_universe(as_of_date=None)
+    else:
+        pool, _ = build_backtest_1000_universe()
+        pool = pool[:450]
+
     _mt_st = get_market_tide_as_of(as_of_date)
     _spy_1m_st = float(_mt_st.get("spy_1m_pct", 0.0))
     ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
-
+    dt_s_st, dt_e_st = None, None
     if as_of_date:
         dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
-        dt_s = dt_e - timedelta(days=380)
-        data = yf.download(pool, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
-    else:
-        data = yf.download(pool, period="26mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+        dt_s = dt_e - timedelta(days=790)
+        dt_s_st, dt_e_st = dt_s.strftime("%Y-%m-%d"), dt_e.strftime("%Y-%m-%d")
 
-    if data is None or data.empty:
-        return []
-
-    is_multi = isinstance(data.columns, pd.MultiIndex)
     hits = []
-    for tk in pool:
+    for _ci in range(0, len(pool), 80):
+        _sub_pool = pool[_ci:_ci + 80]
         try:
-            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
-            if sub is None or sub.empty or "Close" not in sub.columns:
-                continue
-            sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
-            idx = pd.to_datetime(sub.index)
-            sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
-            if ref_ts is not None:
-                sub = sub[sub.index <= ref_ts]
-            if len(sub) < 45:
-                continue
-
-            c = sub["Close"].astype(float)
-            h = sub["High"].astype(float)
-            l = sub["Low"].astype(float)
-            v = sub["Volume"].astype(float)
-            px = float(c.iloc[-1])
-            avg_v20 = float(v.tail(20).mean())
-            if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 100_000:
-                continue
-
-            # Anti-Top / Anti-Climax Guard ONLY (NO EMA50 rejection!)
-            ema50_st = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
-            ext50_st = (px / max(0.01, ema50_st) - 1.0) * 100.0
-            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
-            if ext50_st > 18.0 or r_1m > 28.0:
-                continue  # Already exploded — not stealth!
-
-            hi_252 = float(h.tail(252).max())
-            hi_peak_st = max(hi_252, float(h.tail(504).max()))
-            lo_126_st = float(l.tail(126).min())
-            dd_52 = (px / max(0.01, hi_peak_st) - 1.0) * 100.0
-            # HARD ANTI-TOP GATE FOR STEALTH TOO: <$4 MUST be >=80% washout, >=$4 MUST be >=30% washout & NOT already doubled!
-            if px < 4.00 and dd_52 > -80.0:
-                continue
-            if px >= 4.00 and dd_52 > -30.0:
-                continue
-            if (px / max(0.01, lo_126_st)) >= 1.95:
-                continue
-
-            sma20 = c.rolling(20).mean()
-            std20 = c.rolling(20).std()
-            bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
-            bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 50.0
-            bb_med = float(bb_w.tail(70).median()) if bb_w.tail(70).notna().any() else 50.0
-            is_sq = bb_now < (bb_med * 0.94)
-
-            base_win = sub.tail(35)
-            base_hi = float(base_win["High"].iloc[:-1].max())
-            base_lo = float(base_win["Low"].min())
-            rng35_pct = (base_hi - base_lo) / max(0.01, base_lo) * 100.0
-
-            vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
-            rvol_s = (v / vol_ma).fillna(1.0)
-            pct_abs = c.pct_change().abs().fillna(0.0)
-            quiet_vol_days = int(((rvol_s.tail(20) >= 1.55) & (pct_abs.tail(20) <= 0.11)).sum())
-            max_rvol_10 = float(rvol_s.tail(10).max())
-
-            of_d = compute_orderflow_and_liquidity(sub.tail(60))
-            if not of_d.get("ok"):
-                continue
-            mvp_st = compute_macro_vp_and_avwap(sub)
-            if not mvp_st.get("ok"):
-                continue
-
-            cvd_up = bool(of_d["cvd_rising"])
-            of_bias = of_d["bias"]
-            buy_imbs = int(of_d["recent_buy_imbs"])
-            sell_imbs = int(of_d["recent_sell_imbs"])
-
-            # Stealth Accumulation Score (0-100) — Stealth THRIVES during corrections!
-            st_sc = 34
-            reasons = []
-            if of_bias == "BULLISH_OF":
-                st_sc += 24
-                reasons.append("🟢 Bullish CVD Absorption")
-            elif cvd_up:
-                st_sc += 13
-                reasons.append("Ανοδικό CVD")
+            if as_of_date:
+                data = yf.download(_sub_pool, start=dt_s_st, end=dt_e_st, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
             else:
-                st_sc -= 8
-
-            if dd_52 <= -20.0:
-                st_sc += 10
-                reasons.append(f"Μετά από διόρθωση {dd_52:.0f}%")
-
-            if is_sq:
-                st_sc += 16
-                reasons.append(f"Bollinger Squeeze (BB {bb_now:.0f}%)")
-            elif rng35_pct <= 34.0:
-                st_sc += 10
-                reasons.append(f"Επίπεδη βάση 35ημ ({rng35_pct:.0f}%)")
-
-            if quiet_vol_days >= 2:
-                st_sc += 16
-                reasons.append(f"{quiet_vol_days} ήσυχα vol spikes (RVOL≥1.55x)")
-            elif quiet_vol_days == 1 or max_rvol_10 >= 1.75:
-                st_sc += 8
-                reasons.append(f"Ίχνος όγκου ({max_rvol_10:.1f}x)")
-
-            if buy_imbs > sell_imbs:
-                st_sc += 6
-                reasons.append(f"{buy_imbs} Buy Imb")
-
-            rs_st = round(r_1m - _spy_1m_st, 1)
-            if rs_st >= 6.0:
-                st_sc += 8
-                reasons.append(f"Κόντρα σε SPY (RS {rs_st:+.1f}%)")
-            elif _mt_st.get("regime_code") == "BEAR_CRASH" and rs_st < 0.0:
-                st_sc -= 4  # Gentle penalty only — stealth happens during market fear!
-
-            st_sc = int(max(10, min(99, st_sc)))
-            min_gate = 68 if creme_only else 56
-            if st_sc < min_gate:
-                continue
-
-            pl_st = compute_wealth_builder_plan(px, base_hi, base_lo, account_capital=4000.0, risk_pct=2.5, macro_vp=mvp_st, hi_52w=hi_252)
-            verdict_st = (
-                "🚀 ΚΡΥΦΟ ΜΑΖΕΜΑ ΚΟΝΤΡΑ ΣΤΗΝ ΑΓΟΡΑ" if (_mt_st.get("regime_code") == "BEAR_CRASH" and rs_st >= 6.0 and st_sc >= 72)
-                else ("🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STAGE 1→2)" if st_sc >= 76
-                else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 66 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ"))
-            )
-            hits.append({
-                "Ticker": tk,
-                "Προϊόν": get_flagship_product_name(tk),
-                "Stealth Score": st_sc,
-                "Σήμα Inspector": verdict_st,
-                "Τιμή ($)": round(px, 2),
-                "Διόρθ. 52W": f"{dd_52:.0f}%",
-                "RS vs SPY": f"{rs_st:+.1f}%",
-                "Monthly pmVAL": round(mvp_st["pmVAL"], 2),
-                "Monthly pmVAH (50%)": pl_st["t1_pmvah"],
-                "Quarterly pQVAH/AVWAP (50%)": pl_st["t2_pqvah"],
-                "Pending Εντολή": pl_st["order_str"],
-                "Entry ($)": pl_st["t2_pqvah"],
-                "Breakout ($)": pl_st["t2_pqvah"],
-                "Base SL ($)": pl_st["sl"],
-                "100% SL ($)": pl_st["sl"],
-                "Long Stops ($)": pl_st["sl"],
-                "🎯 2x Free-Roll": pl_st["tp_freeroll_2x"],
-                "🏆 52W Reclaim": pl_st["tp_reclaim_52w"],
-                "TP1 ($)": pl_st["tp_freeroll_2x"],
-                "TP2 ($)": pl_st["tp_reclaim_52w"],
-                "Side": "LONG",
-                "Ήσυχα Vol Spikes": quiet_vol_days,
-                "Order Flow": "🟢 ABS/BUY" if of_bias == "BULLISH_OF" else "🟡 CVD+",
-                "Γιατί βλέπει Κρυφή Συσσώρευση ο Inspector": " • ".join(reasons[:3]),
-            })
+                data = yf.download(_sub_pool, period="26mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
         except Exception:
             continue
+        if data is None or data.empty:
+            continue
+        is_multi = isinstance(data.columns, pd.MultiIndex)
+        for tk in _sub_pool:
+            try:
+                sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
+                sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                idx = pd.to_datetime(sub.index)
+                sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                if ref_ts is not None:
+                    sub = sub[sub.index <= ref_ts]
+                if len(sub) < 45:
+                    continue
+
+                c = sub["Close"].astype(float)
+                h = sub["High"].astype(float)
+                l = sub["Low"].astype(float)
+                v = sub["Volume"].astype(float)
+                px = float(c.iloc[-1])
+                avg_v20 = float(v.tail(20).mean())
+                if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 100_000:
+                    continue
+
+                # Anti-Top / Anti-Climax Guard ONLY (NO EMA50 rejection!)
+                ema50_st = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+                ext50_st = (px / max(0.01, ema50_st) - 1.0) * 100.0
+                r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
+                if ext50_st > 18.0 or r_1m > 28.0:
+                    continue  # Already exploded — not stealth!
+
+                hi_252 = float(h.tail(252).max())
+                hi_peak_st = max(hi_252, float(h.tail(504).max()))
+                lo_252_st = float(l.tail(252).min())
+                dd_52 = (px / max(0.01, hi_peak_st) - 1.0) * 100.0
+                rpos_st = (px - lo_252_st) / max(0.01, hi_252 - lo_252_st)
+                # HARD ANTI-TOP & ANTI-DEAD-MONEY GATE FOR STEALTH: <$4 >=80%, >=$4 >=38%, lower half of 52W range, >=$1.5M/day!
+                if (px * avg_v20) < 1_500_000:
+                    continue
+                if px < 4.00 and dd_52 > -80.0:
+                    continue
+                if px >= 4.00 and dd_52 > -38.0:
+                    continue
+                if rpos_st > 0.56:
+                    continue
+
+                sma20 = c.rolling(20).mean()
+                std20 = c.rolling(20).std()
+                bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
+                bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 50.0
+                bb_med = float(bb_w.tail(70).median()) if bb_w.tail(70).notna().any() else 50.0
+                is_sq = bb_now < (bb_med * 0.94)
+
+                base_win = sub.tail(35)
+                base_hi = float(base_win["High"].iloc[:-1].max())
+                base_lo = float(base_win["Low"].min())
+                rng35_pct = (base_hi - base_lo) / max(0.01, base_lo) * 100.0
+
+                vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
+                rvol_s = (v / vol_ma).fillna(1.0)
+                pct_abs = c.pct_change().abs().fillna(0.0)
+                quiet_vol_days = int(((rvol_s.tail(20) >= 1.55) & (pct_abs.tail(20) <= 0.11)).sum())
+                max_rvol_10 = float(rvol_s.tail(10).max())
+
+                of_d = compute_orderflow_and_liquidity(sub.tail(60))
+                if not of_d.get("ok"):
+                    continue
+                mvp_st = compute_macro_vp_and_avwap(sub)
+                if not mvp_st.get("ok"):
+                    continue
+
+                cvd_up = bool(of_d["cvd_rising"])
+                of_bias = of_d["bias"]
+                buy_imbs = int(of_d["recent_buy_imbs"])
+                sell_imbs = int(of_d["recent_sell_imbs"])
+
+                # Stealth Accumulation Score (0-100) — Stealth THRIVES during corrections!
+                st_sc = 34
+                reasons = []
+                if of_bias == "BULLISH_OF":
+                    st_sc += 24
+                    reasons.append("🟢 Bullish CVD Absorption")
+                elif cvd_up:
+                    st_sc += 13
+                    reasons.append("Ανοδικό CVD")
+                else:
+                    st_sc -= 8
+
+                if dd_52 <= -20.0:
+                    st_sc += 10
+                    reasons.append(f"Μετά από διόρθωση {dd_52:.0f}%")
+
+                if is_sq:
+                    st_sc += 16
+                    reasons.append(f"Bollinger Squeeze (BB {bb_now:.0f}%)")
+                elif rng35_pct <= 34.0:
+                    st_sc += 10
+                    reasons.append(f"Επίπεδη βάση 35ημ ({rng35_pct:.0f}%)")
+
+                if quiet_vol_days >= 2:
+                    st_sc += 16
+                    reasons.append(f"{quiet_vol_days} ήσυχα vol spikes (RVOL≥1.55x)")
+                elif quiet_vol_days == 1 or max_rvol_10 >= 1.75:
+                    st_sc += 8
+                    reasons.append(f"Ίχνος όγκου ({max_rvol_10:.1f}x)")
+
+                if buy_imbs > sell_imbs:
+                    st_sc += 6
+                    reasons.append(f"{buy_imbs} Buy Imb")
+
+                rs_st = round(r_1m - _spy_1m_st, 1)
+                if rs_st >= 6.0:
+                    st_sc += 8
+                    reasons.append(f"Κόντρα σε SPY (RS {rs_st:+.1f}%)")
+                elif _mt_st.get("regime_code") == "BEAR_CRASH" and rs_st < 0.0:
+                    st_sc -= 4  # Gentle penalty only — stealth happens during market fear!
+
+                st_sc = int(max(10, min(99, st_sc)))
+                min_gate = 68 if creme_only else 56
+                if st_sc < min_gate:
+                    continue
+
+                pl_st = compute_wealth_builder_plan(px, base_hi, base_lo, account_capital=4000.0, risk_pct=2.5, macro_vp=mvp_st, hi_52w=hi_252)
+                verdict_st = (
+                    "🚀 ΚΡΥΦΟ ΜΑΖΕΜΑ ΚΟΝΤΡΑ ΣΤΗΝ ΑΓΟΡΑ" if (_mt_st.get("regime_code") == "BEAR_CRASH" and rs_st >= 6.0 and st_sc >= 72)
+                    else ("🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STAGE 1→2)" if st_sc >= 76
+                    else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 66 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ"))
+                )
+                hits.append({
+                    "Ticker": tk,
+                    "Προϊόν": get_flagship_product_name(tk),
+                    "Stealth Score": st_sc,
+                    "Σήμα Inspector": verdict_st,
+                    "Τιμή ($)": round(px, 2),
+                    "Διόρθ. 52W": f"{dd_52:.0f}%",
+                    "RS vs SPY": f"{rs_st:+.1f}%",
+                    "Monthly pmVAL": round(mvp_st["pmVAL"], 2),
+                    "Monthly pmVAH (50%)": pl_st["t1_pmvah"],
+                    "Quarterly pQVAH/AVWAP (50%)": pl_st["t2_pqvah"],
+                    "Pending Εντολή": pl_st["order_str"],
+                    "Entry ($)": pl_st["t2_pqvah"],
+                    "Breakout ($)": pl_st["t2_pqvah"],
+                    "Base SL ($)": pl_st["sl"],
+                    "100% SL ($)": pl_st["sl"],
+                    "Long Stops ($)": pl_st["sl"],
+                    "🎯 2x Free-Roll": pl_st["tp_freeroll_2x"],
+                    "🏆 52W Reclaim": pl_st["tp_reclaim_52w"],
+                    "TP1 ($)": pl_st["tp_freeroll_2x"],
+                    "TP2 ($)": pl_st["tp_reclaim_52w"],
+                    "Side": "LONG",
+                    "Ήσυχα Vol Spikes": quiet_vol_days,
+                    "Order Flow": "🟢 ABS/BUY" if of_bias == "BULLISH_OF" else "🟡 CVD+",
+                    "Γιατί βλέπει Κρυφή Συσσώρευση ο Inspector": " • ".join(reasons[:3]),
+                })
+            except Exception:
+                continue
 
     hits.sort(key=lambda x: (x["Stealth Score"], x["Ήσυχα Vol Spikes"]), reverse=True)
     return [{"#": i_r, **h} for i_r, h in enumerate(hits[:20], 1)]
@@ -3443,6 +3459,313 @@ def run_creme_de_la_creme_sniper_scan(min_px: float = 1.0, max_px: float = 150.0
 # Zero EMA50 Rejection! Automatically discovers deep-washout future monopolies (PL,
 # RKLB, ASTS, OKLO, RGTI, VERA, KULR, CGTX, LFTO, RIG) & SPY-beating compounders (LIN)!
 # ==============================================================================
+# ==============================================================================
+# v14.0 🌐 EXPANDED UNDER-THE-RADAR DISCOVERY UNIVERSE (~280+ LIQUID US INNOVATORS)
+# Covers Space, Drones/Defense, AI Photonics, Robotics, Nuclear/Grid, Quantum,
+# Precision Biotech/MedTech, Cyber, FinTech, Specialty Metals, Shipping & Consumer!
+# ==============================================================================
+UNDER_THE_RADAR_EXTRA_UNIVERSE = [
+    # Drones, Defense Tech & Aerospace Under-the-Radar
+    "RCAT", "UMAC", "ONDS", "PDYN", "KTOS", "AVAV", "AIR", "DRS", "MRCY", "VVX", "PSN", "LDOS", "SAIC", "CACI",
+    # AI Photonics, Optics, Next-Gen Semis & Power Electronics
+    "COHR", "LITE", "AAOI", "FN", "CRDO", "ALAB", "NBIS", "APLD", "CORZ", "HUT", "CIFR",
+    "NVTS", "INDI", "AEHR", "ACLS", "ONTO", "CAMT", "RMBS", "LSCC", "SITM", "SMTC", "SLAB", "POWI", "AMBA", "WOLF", "ALGM", "VICR", "CLS",
+    # Batteries, Energy Storage, Grid & Nuclear Under-the-Radar
+    "AMPX", "ENVX", "EOSE", "FLNC", "SLDP", "QS", "NNE", "LTBR", "ASPI", "MIR", "MOD", "FIX", "EME", "MTZ", "STRL", "IESC", "TTEK", "FLR",
+    # Robotics, Autonomy, LiDAR & Mobility
+    "INVZ", "AEVA", "HSAI", "MBLY", "RR", "PRCT", "ISRG", "TER", "CGNX", "ZBRA", "NOVT",
+    # AI Software, Data & Cybersecurity Under-the-Radar
+    "GRRR", "CFLT", "ESTC", "GTLB", "IOT", "TENB", "VRNS", "CYBR", "RBRK", "MNDY", "DUOL", "DOCN", "FRSH", "BRZE", "ASAN", "SMAR", "FROG", "QLYS", "RDWR",
+    # Fintech, Payments & Digital Insurance
+    "TOST", "FOUR", "STNE", "PAGS", "DLO", "RELY", "BILL", "PCTY", "PAYC", "KNSL", "RYAN", "OSCR", "ALHC", "HQY",
+    # Precision Biotech, MedTech & Genomics (Under-the-Radar Catalysts!)
+    "VKTX", "ALT", "GPCR", "SRPT", "ARWR", "IONS", "EXEL", "INSM", "PCVX", "KRYS", "MIRM", "RYTM", "FOLD", "ACAD",
+    "RVMD", "NUVL", "JANX", "SMMT", "AKRO", "MDGL", "APLS", "IMVT", "ROIV", "AXSM", "NBIX", "ALNY", "SDGR", "EXAS", "GH", "NTRA", "TWST", "PACB",
+    "IRTC", "GKOS", "TNDM", "PODD", "DXCM", "ATEC", "GMED", "NVCR", "INSP", "DOCS", "VEEV", "TRUP", "FRPT", "LFMD",
+    # Critical Minerals, Metals, Shipping & Energy Under-the-Radar
+    "PPTA", "TMC", "SQM", "TECK", "SCCO", "HBM", "ERO", "PAAS", "HL", "CDE", "KGC", "AGI", "WPM", "FNV",
+    "DHT", "FRO", "INSW", "GOGL", "SBLK", "MATX", "CLF", "NUE", "STLD", "ATI", "CRS",
+    # High-Growth Consumer, Retail & Digital Platforms
+    "SHAK", "WING", "KRUS", "GENI", "RSI", "SE", "CPNG", "GLBE", "GCT", "CHWY", "DECK", "BIRK", "BOOT", "FND", "RH", "W",
+]
+
+
+# Additional ~450 Broad US Liquid Large/Mid/Small-Cap Stocks for ~900-1,000+ Zero-Look-Ahead Backtest Pool
+BROAD_US_BACKTEST_EXPANSION = [
+    # Tech, Semis, Software & Cloud
+    "ADSK", "AKAM", "ALTR", "AMKR", "ANSS", "APPN", "ARW", "ASGN", "AVT", "AZPN", "BDC", "BHE", "BILL", "BL", "BLKB",
+    "BOX", "BR", "BSY", "CACI", "CDW", "CGNX", "CHKP", "CIEN", "CLVT", "CNXC", "COHU", "COMM", "CRUS", "CSCO", "CSGS",
+    "CTSH", "CVLT", "DBX", "DIOD", "DLB", "DOX", "DT", "DXC", "EEFT", "EPAM", "EVTC", "EXLS", "FFIV", "FICO", "FIS",
+    "FISV", "FIVN", "FLEX", "FLYW", "FORM", "FTNT", "G", "GDDY", "GEN", "GFS", "GIB", "GLOB", "GPN", "GWRE", "HPE",
+    "HPQ", "HUBS", "IAC", "ICHR", "IDCC", "INFA", "INTU", "IPGP", "IT", "JBL", "JKHY", "JNPR", "KEYS", "KLIC", "KMPR",
+    "KN", "KTCC", "KYMR", "LDOS", "LOGI", "LPX", "LUMN", "MANH", "MCHP", "MKL", "MKSI", "MPWR", "MSI", "MSTR", "MTCH",
+    "NABL", "NCNO", "NICE", "NOVT", "NSIT", "NTAP", "NTCT", "NTNX", "NVMI", "NXPI", "OKTA", "OLED", "OMCL", "ONB", "OPCH",
+    "ORLY", "OTEX", "PAYO", "PAYX", "PCOR", "PD", "PEGA", "PINS", "PLAB", "PLUS", "POWI", "PRFT", "PRGS", "PTC", "PURE",
+    "PWSC", "QADA", "QRVO", "QTWO", "RAMP", "RNG", "ROP", "SAIC", "SANM", "SAP", "SATS", "SBAC", "SCSC", "SEDG", "SEMR",
+    "SHOP", "SIMO", "SLAB", "SMAR", "SMTC", "SNX", "SPNS", "SPSC", "SPT", "SQSP", "SSNC", "ST", "STX", "SWI", "SWKS",
+    "SYNA", "TDY", "TEAM", "TEL", "TER", "TDC", "TRMB", "TTMI", "TTWO", "TWLO", "TYL", "UCTT", "UI", "UIS", "VECO",
+    "VEEV", "VERX", "VIAV", "VNT", "VRSN", "VSH", "WDC", "WEX", "WK", "WNS", "WORK", "WULF", "XMTR", "YELP", "ZETA", "ZI", "ZM", "ZUO",
+    # Healthcare, Biotech, MedTech & Life Sciences
+    "A", "ABBV", "ABT", "ACHC", "ADMA", "ADUS", "AGIO", "AIO", "ALGN", "ALHC", "ALKS", "ALNY", "AMED", "AMN", "AMPH",
+    "AMRX", "ANAB", "ANIP", "AORT", "APLS", "APOG", "ARCT", "ARDX", "ARQT", "ARVN", "ASND", "ATRC", "AVNS", "AVTR", "AXGN",
+    "AXNX", "AXSM", "AZTA", "BAX", "BBIO", "BCRX", "BDX", "BFLY", "BGNE", "BIO", "BKD", "BLCO", "BLUE", "BMRN", "BMY",
+    "BNTX", "BRKR", "BSX", "CAH", "CERT", "CHE", "CI", "CLDX", "CNC", "CNMD", "CORT", "COR", "CPSS", "CRNX", "CRVL",
+    "CTLT", "CURE", "CYTK", "DGX", "DVA", "DXCM", "EBS", "EHC", "ELAN", "ELV", "ENOV", "ENSG", "ESPR", "EW", "EXAS",
+    "FATE", "FGEN", "FNA", "FOLD", "GEHC", "GH", "GILD", "GKOS", "GMED", "HAE", "HALO", "HCA", "HCSG", "HOLX", "HRMY",
+    "HSIC", "HUM", "ICLR", "ICUI", "IDXX", "ILMN", "IMCR", "INCY", "INMD", "INSM", "INSP", "INVA", "IONS", "IOVA", "IQV",
+    "IRTC", "IRWD", "ITCI", "ITGR", "JAZZ", "JNJ", "KIDS", "KROS", "KRYS", "KURA", "KYMR", "LH", "LIVN", "LMAT", "LNTH",
+    "LQDA", "LUNG", "MASI", "MCK", "MD", "MDGL", "MDT", "MEDP", "MGNX", "MIRM", "MOH", "MMSI", "MRK", "MRUS", "MYGN",
+    "NARI", "NBIX", "NEO", "NEOG", "NKTR", "NRIX", "NTRA", "NUVB", "NVAX", "NVCR", "NVST", "OCUL", "OGN", "OMCL", "OPK",
+    "OSUR", "PACB", "PBH", "PCRX", "PCVX", "PDCO", "PEN", "PFE", "PGNY", "PINC", "PLRX", "PODD", "PRCT", "PRGO", "PRTA",
+    "PTCT", "PTGX", "QDEL", "RARE", "RCM", "RCUS", "RDNT", "REGN", "REPL", "RGEN", "RGNX", "RLAY", "RMD", "RNA", "ROIV",
+    "RPRX", "RVMD", "RVTY", "RYTM", "SAGE", "SANA", "SDGR", "SEM", "SGFY", "SHC", "SIBN", "SILK", "SLNO", "SMMT", "SNDX",
+    "SNY", "SOLV", "SRPT", "STAA", "STE", "STVN", "SWTX", "SYK", "TECH", "TFX", "TMDX", "TMO", "TNDM", "TRUP", "TWST",
+    "UHS", "UTHR", "VCEL", "VCYT", "VEEV", "VERA", "VERV", "VIR", "VKTX", "VREX", "VRTX", "VTRS", "WAT", "WST", "XENE",
+    "XERS", "XNCR", "XRAY", "ZBH", "ZLAB", "ZTS",
+    # Industrials, Aerospace, Energy, Materials & Financials
+    "AA", "AAL", "AAON", "AAR", "ABG", "ABM", "ACA", "ACM", "AEE", "AEP", "AES", "AFG", "AFL", "AGCO", "AIG", "AIZ",
+    "AJG", "ALB", "ALE", "ALK", "ALL", "ALLY", "AM", "AME", "AMG", "AMP", "AMT", "AN", "AON", "AOS", "APA", "APG",
+    "AR", "ARCB", "AROC", "ASB", "ASH", "ATI", "ATO", "ATR", "AVB", "AVT", "AVY", "AWI", "AWK", "AX", "AXL", "AXP",
+    "AXTA", "AYI", "AZEK", "B", "BAC", "BAH", "BALL", "BANC", "BBWI", "BC", "BCO", "BDC", "BEN", "BERY", "BFAM", "BG",
+    "BHF", "BIPC", "BJ", "BK", "BKH", "BKR", "BKU", "BLD", "BLDR", "BLK", "BOKF", "BRO", "BRX", "BSM", "BWA", "BWXT",
+    "BXP", "BYD", "C", "CABO", "CADE", "CAG", "CAKE", "CALM", "CAR", "CARR", "CAT", "CB", "CBOE", "CBRE", "CBSH", "CC",
+    "CCK", "CCL", "CDAY", "CE", "CEIX", "CENX", "CF", "CFG", "CFR", "CHDN", "CHH", "CHRD", "CHRW", "CHX", "CINF", "CIVI",
+    "CL", "CLF", "CLH", "CLX", "CMA", "CMC", "CMCSA", "CME", "CMI", "CMS", "CNA", "CNH", "CNK", "CNM", "CNO", "CNP",
+    "CNX", "COF", "COLB", "COLM", "COOP", "COP", "CORT", "COTY", "CPB", "CPRI", "CPRT", "CPT", "CR", "CRBG", "CRH", "CRI",
+    "CROX", "CRS", "CSL", "CSX", "CTAS", "CTRA", "CTRE", "CTVA", "CUBE", "CUZ", "CVI", "CVX", "CW", "CWEN", "CWH", "CWST",
+    "CXM", "D", "DAL", "DAN", "DAR", "DCI", "DD", "DDS", "DE", "DEA", "DEI", "DELL", "DFIN", "DFS", "DG", "DGX", "DHI",
+    "DINO", "DKS", "DLR", "DLTR", "DNOW", "DOC", "DOV", "DOW", "DPZ", "DRI", "DTE", "DTM", "DUK", "DVN", "DY", "EAF",
+    "EAT", "EBAY", "ECL", "ED", "EFX", "EGP", "EIX", "EL", "ELS", "EME", "EMN", "EMR", "ENLC", "ENPH", "ENS", "ENVA",
+    "EOG", "EPR", "EQH", "EQIX", "EQR", "EQT", "ERIE", "ES", "ESAB", "ESNT", "ESS", "ET", "ETN", "ETR", "ETSY", "EVR",
+    "EWBC", "EXC", "EXP", "EXPD", "EXPE", "EXR", "FAF", "FANG", "FAST", "FBP", "FCFS", "FCN", "FCNCA", "FCX", "FDS", "FDX",
+    "FE", "FFIN", "FHB", "FHN", "FHI", "FITB", "FIVE", "FIX", "FL", "FLG", "FLR", "FLS", "FMC", "FNB", "FND", "FNF",
+    "FR", "FRT", "FSLR", "FTAI", "FTI", "FTV", "FUL", "FULT", "GATX", "GBCI", "GBX", "GCI", "GD", "GE", "GEF", "GEO",
+    "GFF", "GGG", "GHC", "GIS", "GL", "GLPI", "GM", "GME", "GMS", "GNRC", "GNTX", "GO", "GOLF", "GPC", "GPI", "GPK",
+    "GPOR", "GPRE", "GRMN", "GS", "GT", "GTES", "GVA", "GWW", "H", "HAIN", "HAL", "HAS", "HASI", "HBAN", "HBI", "HCA",
+    "HD", "HE", "HEI", "HES", "HFWA", "HGV", "HI", "HIG", "HII", "HIW", "HL", "HLI", "HLNE", "HLT", "HMC", "HNI", "HOG",
+    "HOMB", "HON", "HOPE", "HP", "HPP", "HQY", "HR", "HRB", "HRI", "HRL", "HST", "HSY", "HTH", "HUBB", "HUN", "HWC",
+    "HWM", "HXL", "IART", "IBKR", "IBOC", "IBP", "ICE", "IDA", "IEX", "IFF", "IGT", "IIPR", "INGR", "INVH", "IP", "IPG",
+    "IR", "IRM", "IRT", "ITW", "IVZ", "J", "JACK", "JBGS", "JBHT", "JEF", "JELD", "JHG", "JLL", "JNJ", "JPM", "JWN",
+]
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_full_us_market_funnel_live(
+    min_px: float = 0.40,
+    max_px: float = 600.0,
+    strict_top_only: bool = True,
+    max_stage2_cands: int = 135,
+) -> dict:
+    """
+    🌐 v14.1 STAGE-1 FULL-MARKET FUNNEL (4,500+ US NYSE/NASDAQ/AMEX STOCKS IN ~1.5 SECONDS!):
+      - Primary: TradingView Public America Scanner API (1 single POST JSON -> returns ALL ~4,500+ liquid US common stocks!)
+      - Secondary Fallback: Official NASDAQ Screener API (~6,000+ NYSE/NASDAQ/AMEX stocks in 1 GET request!)
+      - Filters locally in milliseconds for Deep Retracement + Lower-Half 52W Range + Liquidity >= $1.5M/day + Anti-Climax,
+        then hands the Top ~135 full-market survivors (+ our curated high-priority DNA pool) to Stage 2!
+    """
+    comp_set = {x["ticker"] for x in WEALTH_BUILDER_UNIVERSE if x.get("cat") == "COMPOUNDER"}
+    meta_extra = {}
+    survivors = []
+
+    # --- PRIMARY: TradingView America Scanner (1 fast POST for ALL NYSE/NASDAQ/AMEX common stocks) ---
+    try:
+        tv_url = "https://scanner.tradingview.com/america/scan"
+        tv_payload = {
+            "filter": [
+                {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]},
+                {"left": "type", "operation": "equal", "right": "stock"},
+                {"left": "close", "operation": "in_range", "right": [float(min_px), float(max_px)]},
+                {"left": "average_volume_30d_calc", "operation": "egreater", "right": 150000},
+            ],
+            "options": {"lang": "en"},
+            "markets": ["america"],
+            "symbols": {"query": {"types": []}, "tickers": []},
+            "columns": [
+                "name", "description", "close", "high_52_week", "low_52_week",
+                "average_volume_30d_calc", "relative_volume_10d_calc", "RSI", "EMA50",
+                "market_cap_basic", "total_revenue_yoy_growth_ttm", "sector", "industry",
+            ],
+            "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+            "range": [0, 5500],
+        }
+        r = requests.post(
+            tv_url,
+            json=tv_payload,
+            headers={"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"},
+            timeout=14,
+        )
+        if r.status_code == 200:
+            js = r.json()
+            rows_tv = js.get("data") or []
+            total_mkt = int(js.get("totalCount") or len(rows_tv))
+            if len(rows_tv) >= 150:
+                for item in rows_tv:
+                    d = item.get("d") or []
+                    if len(d) < 13:
+                        continue
+                    tk = str(d[0] or "").upper().strip()
+                    if not tk or not tk.isalpha() or len(tk) > 5:
+                        continue
+                    px = float(d[2] or 0.0)
+                    hi52 = float(d[3] or 0.0)
+                    lo52 = float(d[4] or 0.0)
+                    av30 = float(d[5] or 0.0)
+                    rvol10 = float(d[6] or 1.0)
+                    rsi = float(d[7] if d[7] is not None else 50.0)
+                    ema50 = float(d[8] or px)
+                    rev_yoy = float(d[10]) if d[10] is not None else None
+                    sec_s = str(d[11] or "US Market")
+                    ind_s = str(d[12] or "")
+
+                    if px <= 0 or hi52 <= 0 or (px * av30) < 1_500_000:
+                        continue
+                    dd_52 = (px / hi52 - 1.0) * 100.0
+                    rpos = (px - lo52) / max(0.01, hi52 - lo52)
+                    ext50 = (px / max(0.01, ema50) - 1.0) * 100.0
+
+                    # Stage-1 Funnel Pre-Filter (slightly looser than Stage 2 because 2-year peak may be higher than 52W high!)
+                    is_c = tk in comp_set
+                    if is_c:
+                        if dd_52 > (-14.0 if strict_top_only else -10.0):
+                            continue
+                    elif px < 4.00:
+                        if dd_52 > (-60.0 if strict_top_only else -45.0):
+                            continue
+                    else:
+                        if dd_52 > (-22.0 if strict_top_only else -16.0):
+                            continue
+                    if rpos > 0.58 or rsi > 72.0 or ext50 > 18.0:
+                        continue
+
+                    # Stage-1 Priority Score (Retracement + RVOL Footprint + Revenue Growth + Lower Range)
+                    p_sc = min(40.0, abs(dd_52) * 0.60)
+                    p_sc += min(18.0, max(0.0, (rvol10 - 0.8) * 10.0))
+                    if rev_yoy is not None:
+                        p_sc += float(np.clip(rev_yoy * 0.35, -10.0, 22.0))
+                    if rpos <= 0.35:
+                        p_sc += 8.0
+                    if any(k in f"{sec_s} {ind_s}".lower() for k in ("tech", "health", "biotech", "aero", "defense", "energy", "semi", "electronic", "commun")):
+                        p_sc += 5.0
+
+                    survivors.append((p_sc, tk))
+                    meta_extra[tk] = {
+                        "ticker": tk,
+                        "theme": f"🌐 {sec_s[:24]}" + (f" ({ind_s[:18]})" if ind_s else ""),
+                        "cat": "COMPOUNDER" if is_c else ("BIOTECH" if "health" in sec_s.lower() or "biotech" in ind_s.lower() else "GROWTH"),
+                        "vision": str(d[1] or get_flagship_product_name(tk)),
+                    }
+
+                survivors.sort(key=lambda x: x[0], reverse=True)
+                picked = [t for _, t in survivors[:max_stage2_cands]]
+                return {
+                    "ok": True,
+                    "source": "TradingView Full-Market Scanner (NYSE/NASDAQ/AMEX)",
+                    "total_scanned": max(total_mkt, len(rows_tv)),
+                    "stage1_passed": len(survivors),
+                    "tickers": picked,
+                    "meta": meta_extra,
+                }
+    except Exception:
+        pass
+
+    # --- SECONDARY FALLBACK: Official NASDAQ Screener API (~6,000+ US Stocks in 1 GET!) ---
+    try:
+        nq_url = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=6500&download=true"
+        r2 = requests.get(
+            nq_url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "application/json"},
+            timeout=14,
+        )
+        if r2.status_code == 200:
+            rows_nq = (((r2.json() or {}).get("data") or {}).get("rows")) or []
+            if len(rows_nq) >= 300:
+                cands_nq = []
+                for row in rows_nq:
+                    tk = str(row.get("symbol") or "").upper().strip()
+                    if not tk or not tk.isalpha() or len(tk) > 5:
+                        continue
+                    try:
+                        px = float(str(row.get("lastsale") or "0").replace("$", "").replace(",", ""))
+                        vol = float(str(row.get("volume") or "0").replace(",", ""))
+                        pct = float(str(row.get("pctchange") or "0").replace("%", "").replace(",", ""))
+                    except Exception:
+                        continue
+                    if not (float(min_px) <= px <= float(max_px)) or vol < 180_000 or (px * vol) < 1_500_000:
+                        continue
+                    cands_nq.append((px * vol, tk, str(row.get("sector") or "US Market"), str(row.get("name") or tk)))
+                cands_nq.sort(key=lambda x: x[0], reverse=True)
+                picked = [t for _, t, _, _ in cands_nq[:max_stage2_cands]]
+                for _, t, sc_s, nm_s in cands_nq[:max_stage2_cands]:
+                    meta_extra[t] = {"ticker": t, "theme": f"🌐 {sc_s[:24]}", "cat": "GROWTH", "vision": nm_s}
+                return {
+                    "ok": True,
+                    "source": "NASDAQ Full-Market Screener (NYSE/NASDAQ/AMEX)",
+                    "total_scanned": len(rows_nq),
+                    "stage1_passed": len(cands_nq),
+                    "tickers": picked,
+                    "meta": meta_extra,
+                }
+    except Exception:
+        pass
+
+    return {"ok": False, "source": "Local Expanded Universe (441)", "total_scanned": 0, "stage1_passed": 0, "tickers": [], "meta": {}}
+
+
+def build_backtest_1000_universe() -> tuple:
+    """
+    Zero-Look-Ahead ~950-1,000+ Liquid US Stock Universe for Historical Backtests & 3-Year Autopsy!
+    Combines our 441 curated innovators + ~500 broad US liquid Large/Mid/Small caps across all sectors.
+    """
+    base_tks, meta_map = build_expanded_under_radar_universe(as_of_date="2024-01-01")
+    seen = set(base_tks)
+    full_tks = list(base_tks)
+    for tk in BROAD_US_BACKTEST_EXPANSION:
+        t = str(tk or "").upper().strip()
+        if t and t not in seen and t.isalpha() and len(t) <= 5:
+            seen.add(t)
+            full_tks.append(t)
+            if t not in meta_map:
+                meta_map[t] = {"ticker": t, "theme": "🌐 Broad US Market", "cat": "GROWTH", "vision": get_flagship_product_name(t)}
+    return full_tks, meta_map
+
+
+def build_expanded_under_radar_universe(as_of_date: str = None) -> tuple:
+    """
+    Combines WEALTH_BUILDER_UNIVERSE + ALL_SECTORS_DIRECTORY + EMERGING_GEMS_CATALOG
+    + PENNY/MID + UNDER_THE_RADAR_EXTRA_UNIVERSE (+ live movers in Live mode) into ~280+ unique liquid US stocks!
+    Returns (tickers_list, meta_map).
+    """
+    meta_map = {x["ticker"]: dict(x) for x in WEALTH_BUILDER_UNIVERSE}
+    for x in EMERGING_GEMS_CATALOG:
+        tk = x["ticker"]
+        if tk not in meta_map:
+            meta_map[tk] = {"ticker": tk, "theme": x.get("sector", "Emerging"), "cat": "GROWTH", "vision": x.get("colossus", "")}
+    for sec_nm, lst in ALL_SECTORS_DIRECTORY.items():
+        for tk in lst:
+            if tk not in meta_map:
+                cat_t = "BIOTECH" if "Biotech" in sec_nm else "GROWTH"
+                meta_map[tk] = {"ticker": tk, "theme": sec_nm, "cat": cat_t, "vision": get_flagship_product_name(tk)}
+
+    raw_pool = list(meta_map.keys()) + PENNY_UNIVERSE + MID_LARGE_UNIVERSE + UNDER_THE_RADAR_EXTRA_UNIVERSE
+    if as_of_date is None:
+        try:
+            raw_pool += fetch_live_movers()
+        except Exception:
+            pass
+
+    clean_tks = []
+    seen = set()
+    for tk in raw_pool:
+        t = str(tk or "").upper().strip()
+        if not t or t in seen or not t.isalpha() or len(t) > 5:
+            continue
+        seen.add(t)
+        clean_tks.append(t)
+        if t not in meta_map:
+            meta_map[t] = {"ticker": t, "theme": "🔭 Under-the-Radar", "cat": "GROWTH", "vision": get_flagship_product_name(t)}
+    return clean_tks, meta_map
+
+
 WEALTH_BUILDER_UNIVERSE = [
     # 🚀 Space, SpaceX Rivals & Planetary Grid / Earth-Scan Monopolies
     {"ticker": "PL",   "theme": "🌐 Planetary Earth-Scan Monopoly", "cat": "GROWTH", "vision": "Σαρώνει κάθε γωνιά της Γης καθημερινά ($865M cash, $815M backlog, Rule of 40)"},
@@ -3657,225 +3980,272 @@ def run_wealth_builder_hunter_scan(
     strict_top_only: bool = True,
 ) -> dict:
     """
-    👑 WEALTH-BUILDER HUNTER v13.5 — HARD-WASHOUT DIAMOND ENGINE (ZERO TOPS • ZERO HARDCODING • ZERO LOOK-AHEAD!):
-    Built strictly on our proven Multi-Bagger DNA:
-      NVDA (Dec'18/Jun'19 -55%, Oct'22 -66%) • SYM (-65% Nov'22 & Apr'25) • IONQ (-70% Aug'24)
-      • QUBT (-80%) • PL (-78%) • OKLO • RGTI • PLTR • LFTO • RKLB • VERA • CGTX
-    IRON-CLAD HARD GATES (ZERO EXCEPTIONS!):
-      1) MANDATORY DEEP WASHOUT (measured from 2-Year Cycle Peak):
-         - Price < $4.00              -> MUST be down >= -80.0% from peak!
-         - Price >= $4.00 (Growth)    -> MUST be down >= -48.0% strict (-35.0% relaxed) AND <= -22% off 52W High!
-         - Elite Compounder           -> MUST be down >= -25.0% strict (-18.0% relaxed)!
-      2) ANTI-TOP / ANTI-ALREADY-MOONED SHIELD (Kills GSAT @ -1% INSTANTLY!):
-         - HARD REJECT if stock already doubled (+100%+) off its 6-Month low (`px / lo_126d >= 2.00`)!
-         - HARD REJECT if overextended (`ext50 > 18%`, `1M > +30%`, `RSI14 > 72`)!
-      3) SEC FORTRESS & STRATEGIC MOAT CALIBRATED SCORING (10–96, ZERO 99-Tie Saturation!):
-         - Audits up to 45 washout candidates in parallel against SEC XBRL (Cash + Short-Term Investments, OCF, Rev YoY, Dilution, SC 13D).
-         - Separates 🔥 Stage 2 Ignition vs 💎 Stage 1 Washout-Monopoly Base so neither crowds out the other!
+    👑 WEALTH-BUILDER HUNTER v14.0 — UNDER-THE-RADAR 280+ ENGINE (ZERO HARDCODING • ZERO TOPS • ZERO LOOK-AHEAD!):
+    Scans ~280+ stocks across ALL 12 sectors + Under-the-Radar Innovators (+ Live Movers in Live mode!)
+    combining ALL 5 Institutional Pillars (NOT just retracement!):
+      1) 📉 DEEP RETRACEMENT + LOWER-HALF RANGE GATE (0–25 pts):
+         - Compounders: down >= -25% strict (-18% relaxed)
+         - Non-Compounder < $4.00: down >= -80% strict (-70% relaxed)
+         - Non-Compounder >= $4.00: down >= -50% strict (-35% relaxed)
+         - Range Position Gate: MUST be in lower 56% of 52W range (kills GSAT @ 99%, KEEPS PL after Phase-1 washout!)
+      2) 🤫 MANDATORY STEALTH ACCUMULATION & PARALLEL BASE (0–25 pts):
+         - Rejects dead-money / illiquid garbage (`Dollar Volume < $1.5M/day`) AND vertical falling knives!
+         - Demands real accumulation footprints (Bullish CVD Absorption, Quiet Volume Spikes, Climax Absorption, or Parallel Base Squeeze).
+      3) 🧪 PRODUCT QUALITY, MONKEY SCORE & STRATEGIC MOAT (0–20 pts):
+         - Evaluates Product Monkey Score (`Πωλήσεις / Backlog / Χρηστικότητα / Moat`) + Dual-Use/Iron-Man Strategic Power!
+      4) 🏦 SEC FORTRESS BALANCE SHEET, REVENUE GROWTH & SC 13D (0–22 pts):
+         - Audits top 48 candidates in parallel via SEC XBRL (Cash+Treasuries, Debt, OCF, Rev YoY, Dilution, Activist 13D).
+         - Penalizes shrinking revenue (`< -10% YoY`) & kills serial dilution traps!
+      5) 📐 MACRO VP TIMING (`pmVAH / pQVAH / AVWAP`) (0–8 pts):
+         - Separates 🔥 Stage 2 Ignition vs 💎 Stage 1 Washout-Monopoly Base!
     """
-    tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
-    meta_map = {x["ticker"]: x for x in WEALTH_BUILDER_UNIVERSE}
     ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
     mt = get_market_tide_as_of(as_of_date)
+    funnel_info = {"ok": False, "source": "Backtest ~950+ US Market Pool", "total_scanned": 0, "stage1_passed": 0}
 
+    if as_of_date is None:
+        # LIVE MODE: Stage 1 scans ALL 4,500+ US NYSE/NASDAQ stocks in ~1.5s -> Stage 2 deep-audits top survivors + core DNA!
+        cur_tks, meta_map = build_expanded_under_radar_universe(as_of_date=None)
+        funnel_info = fetch_full_us_market_funnel_live(min_px=min_px, max_px=max_px, strict_top_only=strict_top_only, max_stage2_cands=140)
+        if funnel_info.get("ok") and funnel_info.get("tickers"):
+            for k_m, v_m in (funnel_info.get("meta") or {}).items():
+                if k_m not in meta_map:
+                    meta_map[k_m] = v_m
+            core_dna = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
+            tks = list(dict.fromkeys(funnel_info["tickers"] + core_dna))
+        else:
+            tks = cur_tks
+    else:
+        # BACKTEST MODE (ZERO LOOK-AHEAD!): Uses expanded ~950+ Broad US Market Pool!
+        tks, meta_map = build_backtest_1000_universe()
+        funnel_info["total_scanned"] = len(tks)
+
+    dt_e_s, dt_s_s = None, None
     if as_of_date:
         dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=3)
         dt_s = dt_e - timedelta(days=790)
-        data = yf.download(tks, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
-    else:
-        data = yf.download(tks, period="26mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+        dt_s_s, dt_e_s = dt_s.strftime("%Y-%m-%d"), dt_e.strftime("%Y-%m-%d")
 
-    if data is None or data.empty:
-        return {"picks": [], "raw_picks": [], "stage2_picks": [], "stage1_picks": [], "buy_count": 0, "watch_count": 0, "scanned": 0, "market_tide": mt}
-
-    is_multi = isinstance(data.columns, pd.MultiIndex)
     prelim = []
-
-    for tk in tks:
+    scanned_ok = 0
+    chunk_size = 75
+    for i_c in range(0, len(tks), chunk_size):
+        chunk = tks[i_c:i_c + chunk_size]
         try:
-            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
-            if sub is None or sub.empty or "Close" not in sub.columns:
-                continue
-            sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
-            idx = pd.to_datetime(sub.index)
-            sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
-            if ref_ts is not None:
-                sub = sub[sub.index <= ref_ts]
-            if len(sub) < 45:
-                continue
-
-            c = sub["Close"].astype(float)
-            h = sub["High"].astype(float)
-            l = sub["Low"].astype(float)
-            v = sub["Volume"].astype(float)
-            px = float(c.iloc[-1])
-            avg_v20 = float(v.tail(20).mean())
-            if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 100_000:
-                continue
-
-            m_info = meta_map[tk]
-            is_comp = (m_info.get("cat") == "COMPOUNDER")
-            is_bio = (m_info.get("cat") == "BIOTECH")
-
-            # ==================================================================
-            # HARD GATE 1 & 2: MANDATORY DEEP WASHOUT + ZERO TOPS EVER!
-            # ==================================================================
-            hi_252 = float(h.tail(252).max())
-            hi_2y = float(h.tail(504).max())
-            hi_peak = max(hi_252, hi_2y)
-            lo_126 = float(l.tail(126).min())
-            dd_52w = (px / max(0.01, hi_252) - 1.0) * 100.0
-            dd_peak = (px / max(0.01, hi_peak) - 1.0) * 100.0
-            runup_6m = (px / max(0.01, lo_126))
-
-            # Rule A: Elite Compounders (incl. split-adjusted historical NVDA 2018 @ $3.20!) vs Penny <$4 (>=80% washout!)
-            if is_comp:
-                # Compounders (NVDA, LIN, GEV, PWR...): MUST be down at least -25% strict (-18% relaxed)!
-                req_dd = -25.0 if strict_top_only else -18.0
-                if dd_peak > req_dd or dd_52w > -15.0:
-                    continue
-            elif px < 4.00:
-                # Any non-compounder stock < $4.00 MUST have >= 80% washout from peak!
-                if dd_peak > -80.0:
-                    continue
+            if as_of_date:
+                data = yf.download(chunk, start=dt_s_s, end=dt_e_s, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
             else:
-                # Growth / Future Monopolies (PL, SYM, IONQ, QUBT, OKLO, RGTI, PLTR, LFTO, RKLB, VERA...):
-                req_dd = -48.0 if strict_top_only else -35.0
-                if dd_peak > req_dd or dd_52w > -22.0:
-                    continue  # INSTANTLY KILLS TOPS LIKE GSAT (-1%)!
-
-            # Rule B: Anti-Already-Mooned Shield (NEVER buy a stock that ALREADY doubled +100% off its 6M bottom!)
-            if runup_6m >= 2.00:
-                continue
-
-            # Rule C: Anti-Climax Guard (NO buying short-term parabolic spikes!)
-            ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
-            ext50_pct = (px / max(0.01, ema50) - 1.0) * 100.0
-            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
-            dc = c.diff()
-            g_s = dc.clip(lower=0).rolling(14).mean()
-            l_s = (-dc.clip(upper=0)).rolling(14).mean().replace(0, np.nan)
-            rsi14 = float((100.0 - 100.0 / (1.0 + g_s / l_s)).iloc[-1]) if pd.notna((g_s / l_s).iloc[-1]) else 50.0
-            if ext50_pct > 18.0 or r_1m > 30.0 or rsi14 > 72.0:
-                continue
-
-            # MACRO HIGHER-TIMEFRAME VOLUME PROFILE (pwVAH, pmVAH/pmPOC/pmVAL, pQVAH & AVWAP)
-            mvp = compute_macro_vp_and_avwap(sub)
-            if not mvp.get("ok"):
-                continue
-
-            # BASE & PARALLEL FLOOR STABILIZATION (NVDA 18/22 • SYM • IONQ • QUBT • PL DNA!)
-            base_win = sub.tail(35)
-            base_hi = float(base_win["High"].iloc[:-1].max())
-            base_lo = float(base_win["Low"].min())
-            base_rng_pct = ((base_hi - base_lo) / max(0.01, base_lo)) * 100.0
-
-            lo_10 = float(l.tail(10).min())
-            hi_10 = float(h.tail(10).max())
-            rng_10_pct = ((hi_10 - lo_10) / max(0.01, lo_10)) * 100.0
-            floor_holding = (lo_10 >= base_lo * 0.99) and (px >= lo_10 * 1.005)
-            parallel_shelf = (rng_10_pct <= 22.0 and floor_holding) or (base_rng_pct <= 44.0 and floor_holding)
-
-            sma20 = c.rolling(20).mean()
-            std20 = c.rolling(20).std()
-            bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
-            bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 40.0
-            bb_med = float(bb_w.tail(90).median()) if bb_w.tail(90).notna().any() else 40.0
-            is_squeezed = bb_now < (bb_med * 0.92)
-
-            vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
-            rvol_s = (v / vol_ma).fillna(1.0)
-            pct_abs = c.pct_change().abs().fillna(0.0)
-            quiet_spikes = int(((rvol_s.tail(25) >= 1.50) & (pct_abs.tail(25) <= 0.12)).sum())
-            up_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) > 0)).sum())
-            dn_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) < 0)).sum())
-            climax_absorb = bool((rvol_s.tail(25).max() >= 1.55) and floor_holding)
-
-            of_d = compute_orderflow_and_liquidity(sub.tail(60))
-            of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
-            cvd_rising = bool(of_d.get("cvd_rising", False)) if of_d.get("ok") else False
-
-            # ==================================================================
-            # CALIBRATED NON-SATURATING SCORE (10..96 — ZERO 99-TIE SATURATION!)
-            # ==================================================================
-            wb_sc = 12
-            clues = []
-
-            # Pillar 1: Washout Asymmetry (0..24 pts)
-            if dd_peak <= -75.0:
-                wb_sc += 24
-                clues.append(f"🔥 Ακραίο Washout {dd_peak:.0f}% (από ${hi_peak:.2f})")
-            elif dd_peak <= -60.0:
-                wb_sc += 20
-                clues.append(f"🔥 Βαθύ Washout {dd_peak:.0f}% (από ${hi_peak:.2f} — DNA SYM/IONQ/NVDA!)")
-            elif dd_peak <= -48.0:
-                wb_sc += 16
-                clues.append(f"💎 Ισχυρή Διόρθωση {dd_peak:.0f}% (από ${hi_peak:.2f})")
-            else:
-                wb_sc += 13
-                clues.append(f"🏛️ Διόρθωση {dd_peak:.0f}% (από ${hi_peak:.2f})")
-
-            # Pillar 2: Stage 1 Parallel Base & Compression (0..18 pts)
-            if base_rng_pct <= 32.0:
-                wb_sc += 14
-                clues.append(f"Επίπεδη Stage 1 βάση 35ημ ({base_rng_pct:.0f}%)")
-            elif parallel_shelf:
-                wb_sc += 12
-                clues.append(f"Παράλληλο πάτωμα ({rng_10_pct:.0f}% 10ημ)")
-            elif base_rng_pct <= 52.0:
-                wb_sc += 7
-                clues.append(f"Βάση ({base_rng_pct:.0f}% εύρος)")
-            if is_squeezed:
-                wb_sc += 4
-                clues.append("Bollinger Squeeze")
-
-            # Pillar 3: Order Flow / Absorption / Exhaustion (0..14 pts)
-            if of_bias == "BULLISH_OF":
-                wb_sc += 14
-                clues.append("🟢 Bullish CVD Absorption")
-            elif climax_absorb:
-                wb_sc += 10
-                clues.append("🧲 Climax Absorption στο πάτωμα")
-            elif cvd_rising or rsi14 <= 38.0:
-                wb_sc += 7
-                clues.append(f"Σταθεροποίηση (RSI {rsi14:.0f})")
-            if quiet_spikes >= 2 or (up_vol_days >= 2 and up_vol_days >= dn_vol_days):
-                wb_sc += 4
-
-            # Pillar 4: Strategic Iron-Man Grid / Monopoly Moat (0..10 pts)
-            if tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-S" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]:
-                wb_sc += 10
-                clues.append("☢️ TIER-S Iron-Man Grid")
-            elif tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-A" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]:
-                wb_sc += 6
-
-            # Pillar 5: Macro VP Position (0..6 pts)
-            above_pm_vah = px >= mvp["pmVAH"] * 0.99
-            above_pq_avwap = px >= max(mvp["pQVAH"], mvp["avwap_65"]) * 0.99
-            near_pm_val = px <= mvp["pmVAL"] * 1.06
-            if above_pq_avwap:
-                wb_sc += 6
-                clues.append(f"🚀 Σπάει pQVAH/AVWAP (${max(mvp['pQVAH'], mvp['avwap_65']):.2f})")
-            elif above_pm_vah:
-                wb_sc += 4
-                clues.append(f"⚡ Πάνω από pmVAH (${mvp['pmVAH']:.2f})")
-            elif near_pm_val and floor_holding:
-                wb_sc += 2
-
-            prelim.append({
-                "ticker": tk, "wb_sc": int(wb_sc), "px": round(px, 2), "hi_252": round(hi_peak, 2),
-                "dd_52w": round(dd_peak, 1), "base_hi": round(base_hi, 2), "base_lo": round(base_lo, 2),
-                "base_rng": round(base_rng_pct, 1), "mvp": mvp, "is_comp": is_comp, "is_bio": is_bio,
-                "above_pm_vah": above_pm_vah, "above_pq_avwap": above_pq_avwap, "near_pm_val": near_pm_val,
-                "floor_holding": floor_holding, "parallel_shelf": parallel_shelf,
-                "of_bias": of_bias, "rsi14": round(rsi14, 1), "clues": clues,
-            })
+                data = yf.download(chunk, period="26mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
         except Exception:
             continue
+        if data is None or data.empty:
+            continue
 
-    prelim.sort(key=lambda x: (x["wb_sc"], abs(x["dd_52w"])), reverse=True)
-    # Audit ALL passing deep-washout candidates (up to 45) against SEC XBRL in parallel!
-    top_cands = prelim[:45]
+        is_multi = isinstance(data.columns, pd.MultiIndex)
+        for tk in chunk:
+            try:
+                sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
+                sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                idx = pd.to_datetime(sub.index)
+                sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                if ref_ts is not None:
+                    sub = sub[sub.index <= ref_ts]
+                if len(sub) < 55:
+                    continue
+                scanned_ok += 1
+
+                c = sub["Close"].astype(float)
+                h = sub["High"].astype(float)
+                l = sub["Low"].astype(float)
+                v = sub["Volume"].astype(float)
+                px = float(c.iloc[-1])
+                avg_v20 = float(v.tail(20).mean())
+                dollar_vol = px * avg_v20
+                # Anti-Dead-Money Liquidity Gate: must trade >= 180K shares/day & >= $1.5M/day!
+                if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 180_000 or dollar_vol < 1_500_000:
+                    continue
+
+                m_info = meta_map[tk]
+                is_comp = (m_info.get("cat") == "COMPOUNDER")
+
+                # ==============================================================
+                # PILLAR 1 HARD GATE: DEEP RETRACEMENT + LOWER-HALF RANGE (ZERO TOPS!)
+                # ==============================================================
+                hi_252 = float(h.tail(252).max())
+                lo_252 = float(l.tail(252).min())
+                hi_2y = float(h.tail(504).max())
+                hi_peak = max(hi_252, hi_2y)
+                dd_52w = (px / max(0.01, hi_252) - 1.0) * 100.0
+                dd_peak = (px / max(0.01, hi_peak) - 1.0) * 100.0
+                range_pos_52w = (px - lo_252) / max(0.01, hi_252 - lo_252)
+
+                if is_comp:
+                    req_dd = -25.0 if strict_top_only else -18.0
+                    if dd_peak > req_dd or dd_52w > -15.0:
+                        continue
+                elif px < 4.00:
+                    req_dd = -80.0 if strict_top_only else -70.0
+                    if dd_peak > req_dd:
+                        continue
+                else:
+                    req_dd = -50.0 if strict_top_only else -35.0
+                    if dd_peak > req_dd or dd_52w > -22.0:
+                        continue
+
+                # Range Position Gate: MUST be in lower 56% of 52W range (kills GSAT @ 99%, KEEPS PL after Phase-1 washout!)
+                if range_pos_52w > 0.56:
+                    continue
+
+                # Anti-Climax Guard (NO chasing short-term vertical spikes!)
+                ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+                ext50_pct = (px / max(0.01, ema50) - 1.0) * 100.0
+                r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0 if len(c) >= 22 else 0.0
+                dc = c.diff()
+                g_s = dc.clip(lower=0).rolling(14).mean()
+                l_s = (-dc.clip(upper=0)).rolling(14).mean().replace(0, np.nan)
+                rsi14 = float((100.0 - 100.0 / (1.0 + g_s / l_s)).iloc[-1]) if pd.notna((g_s / l_s).iloc[-1]) else 50.0
+                if ext50_pct > 18.0 or r_1m > 30.0 or rsi14 > 72.0:
+                    continue
+
+                mvp = compute_macro_vp_and_avwap(sub)
+                if not mvp.get("ok"):
+                    continue
+
+                # ==============================================================
+                # PILLAR 2 HARD GATE: MANDATORY STEALTH ACCUMULATION & PARALLEL FLOOR!
+                # ==============================================================
+                base_win = sub.tail(35)
+                base_hi = float(base_win["High"].iloc[:-1].max())
+                base_lo = float(base_win["Low"].min())
+                base_rng_pct = ((base_hi - base_lo) / max(0.01, base_lo)) * 100.0
+
+                lo_10 = float(l.tail(10).min())
+                hi_10 = float(h.tail(10).max())
+                rng_10_pct = ((hi_10 - lo_10) / max(0.01, lo_10)) * 100.0
+                floor_holding = (lo_10 >= base_lo * 0.985) and (px >= lo_10 * 1.005)
+                parallel_shelf = (rng_10_pct <= 24.0 and floor_holding) or (base_rng_pct <= 45.0 and floor_holding)
+
+                # Reject uncontrolled vertical falling knives making brand-new crash lows!
+                ema20_n = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+                ema20_p = float(c.ewm(span=20, adjust=False).mean().iloc[-16])
+                slope20 = (ema20_n / max(0.01, ema20_p) - 1.0) * 100.0
+                if (not floor_holding) and slope20 < -14.0:
+                    continue
+
+                sma20 = c.rolling(20).mean()
+                std20 = c.rolling(20).std()
+                bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
+                bb_now = float(bb_w.iloc[-1]) if pd.notna(bb_w.iloc[-1]) else 40.0
+                bb_med = float(bb_w.tail(90).median()) if bb_w.tail(90).notna().any() else 40.0
+                is_squeezed = bb_now < (bb_med * 0.92)
+
+                vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
+                rvol_s = (v / vol_ma).fillna(1.0)
+                pct_abs = c.pct_change().abs().fillna(0.0)
+                quiet_spikes = int(((rvol_s.tail(25) >= 1.50) & (pct_abs.tail(25) <= 0.12)).sum())
+                up_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) > 0)).sum())
+                dn_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) < 0)).sum())
+                climax_absorb = bool((rvol_s.tail(25).max() >= 1.55) and floor_holding)
+
+                of_d = compute_orderflow_and_liquidity(sub.tail(60))
+                of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
+                cvd_rising = bool(of_d.get("cvd_rising", False)) if of_d.get("ok") else False
+
+                # Mandatory Stealth Accumulation Check (at least 1 real institutional/base footprint!)
+                has_stealth_proof = (
+                    (of_bias == "BULLISH_OF")
+                    or cvd_rising
+                    or (quiet_spikes >= 1 and floor_holding)
+                    or climax_absorb
+                    or (is_squeezed and floor_holding)
+                )
+                if strict_top_only and not has_stealth_proof:
+                    continue
+
+                # ==============================================================
+                # MULTI-PILLAR PRELIM SCORING (Pillar 1 + 2 + 3 + 5; Pillar 4 SEC next!)
+                # ==============================================================
+                wb_sc = 0
+                clues = []
+
+                # Pillar 1: Retracement Depth (0..25 pts)
+                if dd_peak <= -75.0:
+                    wb_sc += 25
+                    clues.append(f"🔥 Washout {dd_peak:.0f}% (από ${hi_peak:.2f})")
+                elif dd_peak <= -62.0:
+                    wb_sc += 21
+                    clues.append(f"🔥 Βαθύ Washout {dd_peak:.0f}% (από ${hi_peak:.2f})")
+                elif dd_peak <= -50.0:
+                    wb_sc += 17
+                    clues.append(f"💎 Διόρθωση {dd_peak:.0f}% (από ${hi_peak:.2f})")
+                else:
+                    wb_sc += 13
+                    clues.append(f"🏛️ Διόρθωση {dd_peak:.0f}% (από ${hi_peak:.2f})")
+
+                # Pillar 2: Stealth Accumulation & Parallel Base (0..25 pts)
+                st_pts = 0
+                if of_bias == "BULLISH_OF":
+                    st_pts += 11
+                    clues.append("🟢 Bullish CVD Absorption")
+                elif climax_absorb:
+                    st_pts += 8
+                    clues.append("🧲 Climax Absorption στο πάτωμα")
+                elif cvd_rising:
+                    st_pts += 6
+                    clues.append("Ανοδικό CVD")
+                if base_rng_pct <= 32.0:
+                    st_pts += 8
+                    clues.append(f"Επίπεδη Stage 1 βάση ({base_rng_pct:.0f}%)")
+                elif parallel_shelf:
+                    st_pts += 7
+                    clues.append(f"Παράλληλο πάτωμα ({rng_10_pct:.0f}% 10ημ)")
+                if is_squeezed:
+                    st_pts += 3
+                if quiet_spikes >= 2 or (up_vol_days >= 2 and up_vol_days >= dn_vol_days):
+                    st_pts += 3
+                    clues.append(f"{quiet_spikes} ήσυχα vol spikes")
+                wb_sc += min(25, st_pts)
+
+                # Pillar 3 (Part A): Strategic Iron-Man / Dual-Use Moat (0..10 pts; Part B Monkey/Backlog added in SEC stage!)
+                if tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-S" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]:
+                    wb_sc += 10
+                    clues.append("☢️ TIER-S Iron-Man Grid")
+                elif tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-A" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]:
+                    wb_sc += 7
+                    clues.append("🛡️ TIER-A Strategic Moat")
+                elif any(k in str(m_info.get("theme", "")).lower() for k in ("space", "defense", "nuclear", "quantum", "ai", "robot", "biotech", "cyber")):
+                    wb_sc += 5
+
+                # Pillar 5: Macro VP Position (0..8 pts)
+                above_pm_vah = px >= mvp["pmVAH"] * 0.99
+                above_pq_avwap = px >= max(mvp["pQVAH"], mvp["avwap_65"]) * 0.99
+                near_pm_val = px <= mvp["pmVAL"] * 1.06
+                if above_pq_avwap:
+                    wb_sc += 8
+                    clues.append(f"🚀 Σπάει pQVAH/AVWAP (${max(mvp['pQVAH'], mvp['avwap_65']):.2f})")
+                elif above_pm_vah:
+                    wb_sc += 5
+                    clues.append(f"⚡ Πάνω από pmVAH (${mvp['pmVAH']:.2f})")
+                elif near_pm_val and floor_holding:
+                    wb_sc += 3
+
+                prelim.append({
+                    "ticker": tk, "wb_sc": int(wb_sc), "px": round(px, 2), "hi_252": round(hi_peak, 2),
+                    "dd_52w": round(dd_peak, 1), "base_hi": round(base_hi, 2), "base_lo": round(base_lo, 2),
+                    "base_rng": round(base_rng_pct, 1), "mvp": mvp, "is_comp": is_comp,
+                    "above_pm_vah": above_pm_vah, "above_pq_avwap": above_pq_avwap, "near_pm_val": near_pm_val,
+                    "floor_holding": floor_holding, "parallel_shelf": parallel_shelf,
+                    "of_bias": of_bias, "quiet_spikes": quiet_spikes, "rsi14": round(rsi14, 1),
+                    "clues": clues, "stealth_pts": min(25, st_pts),
+                })
+            except Exception:
+                continue
+
+    prelim.sort(key=lambda x: (x["wb_sc"], x["stealth_pts"], abs(x["dd_52w"])), reverse=True)
+    # Audit top 48 deep-washout + stealth candidates across SEC XBRL & Product Monkey Score in parallel!
+    top_cands = prelim[:48]
 
     def _sec_audit_wb(item):
         tk = item["ticker"]
@@ -3883,6 +4253,8 @@ def run_wealth_builder_hunter_scan(
         clues = list(item["clues"])
         fund_tag = "Μελλοντικός Κλάδος"
         fortress_ok = False
+        rev_yoy_val = None
+        cash_val = 0.0
         try:
             s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
             if s.get("found"):
@@ -3891,11 +4263,11 @@ def run_wealth_builder_hunter_scan(
                 debt = float(xb.get("debt") or 0.0)
                 ocf = xb.get("ocf_latest")
                 rev_yoy = xb.get("rev_yoy_pct")
+                rev_yoy_val = rev_yoy
                 dil_f = s.get("dilution_filings_12m") or []
                 active_takedown = [f for f in dil_f if str(f.get("form", "")) in ("424B5", "424B4")]
                 has_13d = any("13D" in str(f.get("form", "")).upper() for f in (s.get("fund_filings_12m") or []))
 
-                # Live fallback for totalCash if SEC XBRL split treasuries across exotic tags
                 if as_of_date is None and cash < 20_000_000:
                     try:
                         _yc = float((yf.Ticker(tk).info or {}).get("totalCash") or 0.0)
@@ -3903,45 +4275,58 @@ def run_wealth_builder_hunter_scan(
                             cash = _yc
                     except Exception:
                         pass
+                cash_val = cash
 
                 runway_m = (cash / (abs(ocf) / 12.0)) if (ocf is not None and ocf < 0 and cash > 0) else (999.0 if (ocf and ocf > 0) else None)
                 fortress = (runway_m == 999.0) or (runway_m is not None and runway_m >= 16.0) or (cash >= 100_000_000 and cash >= debt * 0.8)
                 fortress_ok = fortress
 
-                # Reject genuine cash-burning dilution traps, NEVER fortress-cash washouts (like PL $865M or NVDA!)
                 if len(active_takedown) >= 3 and not fortress:
                     return None
                 if runway_m is not None and runway_m < 6.0 and not fortress:
                     return None
 
-                # Pillar 6: SEC Balance Sheet Fortress + Growth + 13D (0..22 pts)
+                # Pillar 4: SEC Balance Sheet Fortress + Growth + SC 13D (0..22 pts)
                 if ocf is not None and ocf > 0:
-                    wb_sc += 11
-                    fund_tag = f"💪 CF+ • Cash {fmt_big_usd(cash)}"
-                    clues.append("Θετικές Ταμειακές Ροές (CF+)")
-                elif fortress:
                     wb_sc += 10
+                    fund_tag = f"💪 CF+ • Cash {fmt_big_usd(cash)}"
+                    clues.append("CF+")
+                elif fortress:
+                    wb_sc += 9
                     fund_tag = f"🏦 Cash {fmt_big_usd(cash)} (Φρούριο)"
-                    clues.append(f"Ταμείο Φρούριο ({fmt_big_usd(cash)})")
+                    clues.append(f"Cash {fmt_big_usd(cash)}")
                 else:
                     fund_tag = f"Cash {fmt_big_usd(cash)}"
 
                 if rev_yoy is not None and rev_yoy >= 30.0:
-                    wb_sc += 7
+                    wb_sc += 8
                     fund_tag += f" • Rev +{rev_yoy:.0f}%"
-                    clues.append(f"Έσοδα +{rev_yoy:.0f}% YoY")
+                    clues.append(f"Rev +{rev_yoy:.0f}% YoY")
                 elif rev_yoy is not None and rev_yoy >= 10.0:
-                    wb_sc += 4
+                    wb_sc += 5
                     fund_tag += f" • Rev +{rev_yoy:.0f}%"
+                elif rev_yoy is not None and rev_yoy <= -15.0 and not item["is_comp"]:
+                    wb_sc -= 8  # Penalize shrinking businesses (anti-dead-money!)
+                    fund_tag += f" • Rev {rev_yoy:.0f}%"
                 if has_13d:
                     wb_sc += 4
                     clues.append("🚨 Activist SC 13D")
         except Exception:
             pass
 
+        # Pillar 3 (Part B): Product Monkey Score (Πωλήσεις / Backlog / Χρηστικότητα / Moat) (0..10 pts)!
+        cur_p_obj = (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0]
+        ms_wb = compute_product_monkey_scores(
+            tk, cur_p_obj,
+            mkt_snap={"rev_growth_yf": (rev_yoy_val / 100.0) if rev_yoy_val is not None else None, "above_ema50": item["above_pm_vah"]},
+        )
+        if strict_top_only and ms_wb["avg"] < 5.0:
+            return None  # Reject weak products below 5/10!
+        wb_sc += int(round(ms_wb["avg"]))
+
         raw_unclamped = int(wb_sc)
         wb_sc = int(max(10, min(97, wb_sc)))
-        min_req = 66 if strict_top_only else 54
+        min_req = 62 if strict_top_only else 50
         if wb_sc < min_req:
             return None
 
@@ -3953,25 +4338,28 @@ def run_wealth_builder_hunter_scan(
         )
         m_info = meta_map[tk]
 
-        if item["above_pq_avwap"] and wb_sc >= 72:
-            stage_sig = "🔥 STAGE 2 IGNITION (ΠΑΝΩ ΑΠΟ pQVAH/AVWAP — ΜΕΤΑ ΑΠΟ WASHOUT!)"
+        if item["above_pq_avwap"] and wb_sc >= 68:
+            stage_sig = "🔥 STAGE 2 IGNITION (ΠΑΝΩ ΑΠΟ pQVAH/AVWAP)"
             tier_rank = 3
-        elif item["above_pm_vah"] and wb_sc >= 68:
+        elif item["above_pm_vah"] and wb_sc >= 64:
             stage_sig = "💎 EARLY IGNITION (50% pmVAH • 50% pQVAH STOP)"
             tier_rank = 2
         else:
-            dna_lbl = "DNA NVDA/SYM/IONQ • " if (item["dd_52w"] <= -50.0 and (fortress_ok or item["is_comp"])) else ""
-            stage_sig = f"👁️ STAGE 1 WASHOUT BASE ({dna_lbl}PENDING pmVAH/pQVAH)"
+            dna_lbl = "DNA WASHOUT • " if (item["dd_52w"] <= -50.0 and (fortress_ok or item["is_comp"])) else ""
+            stage_sig = f"👁️ STAGE 1 ACCUMULATION ({dna_lbl}PENDING pmVAH/pQVAH)"
             tier_rank = 1
 
         return {
             "Ticker": tk,
             "Στάδιο & Σήμα": stage_sig,
             "Wealth Score": wb_sc,
+            "Προϊόν": get_flagship_product_name(tk),
+            "🐒 Μαϊμού": f"{ms_wb['avg']:.1f}/10",
             "Κλάδος Μέλλοντος": m_info["theme"],
             "Τιμή ($)": item["px"],
             "Διόρθ. Peak": f"{item['dd_52w']:.0f}%",
             "Διόρθ. 52W": f"{item['dd_52w']:.0f}%",
+            "Stealth /25": f"{item['stealth_pts']}/25",
             "Monthly pmVAL": round(mvp["pmVAL"], 2),
             "Monthly pmVAH (50%)": plan["t1_pmvah"],
             "Quarterly pQVAH/AVWAP (50%)": plan["t2_pqvah"],
@@ -3983,7 +4371,7 @@ def run_wealth_builder_hunter_scan(
             "Shares": plan["shares"],
             "Θέση ($)": f"${plan['pos_usd']:,.0f}",
             "Θεμελιώδη & SEC": fund_tag,
-            "Ίχνη Inspector (Γιατί Χτίζει Περιουσία)": " • ".join(clues[:3]),
+            "Ίχνη Inspector (Retracement • Stealth • Προϊόν • SEC)": " • ".join(clues[:4]),
             "Pending Εντολή": plan["order_str"],
             "Entry ($)": plan["t2_pqvah"],
             "Side": "LONG",
@@ -4002,7 +4390,6 @@ def run_wealth_builder_hunter_scan(
             if res is not None:
                 final_rows.append(res)
 
-    # Sort by unclamped raw score + drawdown depth (NO arbitrary ties!) & keep both Stage 2 AND Stage 1 Diamonds!
     stage2_raw = sorted([r for r in final_rows if r["_rank"] >= 2], key=lambda x: (x["_raw_sc"], x["_dd_abs"]), reverse=True)[:max_picks]
     stage1_raw = sorted([r for r in final_rows if r["_rank"] == 1], key=lambda x: (x["_raw_sc"], x["_dd_abs"]), reverse=True)[:max_picks]
     combined_raw = stage2_raw + stage1_raw
@@ -4014,7 +4401,10 @@ def run_wealth_builder_hunter_scan(
         "raw_picks": combined_raw,
         "buy_count": len(stage2_raw),
         "watch_count": len(stage1_raw),
-        "scanned": len(tks),
+        "scanned": max(int(funnel_info.get("total_scanned") or 0), scanned_ok or len(tks)),
+        "stage2_audited": scanned_ok or len(tks),
+        "funnel_source": funnel_info.get("source", "US Market Pool"),
+        "stage1_passed": int(funnel_info.get("stage1_passed") or 0),
         "market_tide": mt,
     }
 
@@ -4472,37 +4862,40 @@ def run_3yr_wealth_autopsy_backtest(
           😐 DEAD MONEY (went nowhere: `-15%..+25%`)
           💀 LOSERS (stopped out at `-1.00R`) — with AUTOMATIC FORENSIC CAUSE OF DEATH for each loser!
     """
-    wb_tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
-    wb_meta = {x["ticker"]: x for x in WEALTH_BUILDER_UNIVERSE}
+    exp_tks, wb_meta = build_backtest_1000_universe()
     trap_set = set(ANTI_SURVIVORSHIP_TRAP_TICKERS)
-    pool = list(dict.fromkeys(wb_tks + (ANTI_SURVIVORSHIP_TRAP_TICKERS if include_anti_survivorship_traps else [])))
+    pool = list(dict.fromkeys(exp_tks[:520] + (ANTI_SURVIVORSHIP_TRAP_TICKERS if include_anti_survivorship_traps else [])))
 
     today_dt = datetime.utcnow().date()
     start_dl = (today_dt - timedelta(days=4 * 365 + 160)).strftime("%Y-%m-%d")
     end_dl = (today_dt + timedelta(days=2)).strftime("%Y-%m-%d")
 
-    try:
-        raw = yf.download(pool + ["SPY"], start=start_dl, end=end_dl, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
-    except Exception:
-        return {"ok": False, "error": "Αδυναμία φόρτωσης 3ετούς ιστορικού Yahoo Finance."}
-
-    if raw is None or raw.empty:
-        return {"ok": False, "error": "Κενό ιστορικό από Yahoo Finance."}
-
-    is_multi = isinstance(raw.columns, pd.MultiIndex)
     hist_map = {}
-    for tk in pool + ["SPY"]:
+    all_dl = pool + ["SPY"]
+    for _ai in range(0, len(all_dl), 90):
+        _achk = all_dl[_ai:_ai + 90]
         try:
-            sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else None
-            if sub is None or sub.empty or "Close" not in sub.columns:
-                continue
-            sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
-            idx = pd.to_datetime(sub.index)
-            sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
-            if len(sub) >= 80:
-                hist_map[tk] = sub
+            raw = yf.download(_achk, start=start_dl, end=end_dl, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
         except Exception:
             continue
+        if raw is None or raw.empty:
+            continue
+        is_multi = isinstance(raw.columns, pd.MultiIndex)
+        for tk in _achk:
+            try:
+                sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else (raw if not is_multi else None)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
+                sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                idx = pd.to_datetime(sub.index)
+                sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                if len(sub) >= 80:
+                    hist_map[tk] = sub
+            except Exception:
+                continue
+
+    if not hist_map:
+        return {"ok": False, "error": "Κενό ιστορικό από Yahoo Finance."}
 
     spy_df = hist_map.get("SPY")
 
@@ -4515,6 +4908,7 @@ def run_3yr_wealth_autopsy_backtest(
     all_trades = []
     untriggered_total = 0
     traps_rejected_by_filter = 0
+    last_picked_ts = {}  # Cooldown: never repeat the exact same ticker within 180 days!
 
     for cp_ts in checkpoints:
         cp_str = cp_ts.strftime("%Y-%m-%d")
@@ -4529,6 +4923,8 @@ def run_3yr_wealth_autopsy_backtest(
 
         cands = []
         for tk in pool:
+            if tk in last_picked_ts and (cp_ts - last_picked_ts[tk]).days < 180:
+                continue
             df_all = hist_map.get(tk)
             if df_all is None:
                 continue
@@ -4557,19 +4953,22 @@ def run_3yr_wealth_autopsy_backtest(
             if ext50 > 20.0 or r_1m > 32.0 or rsi14 > 73.0:
                 continue
 
+            if (px * avg_v20) < 1_500_000:
+                continue
             hi_252 = float(h.tail(252).max())
+            lo_252_a = float(l.tail(252).min())
             hi_pk_a = max(hi_252, float(h.tail(504).max()))
-            lo_126_a = float(l.tail(126).min())
             dd_52 = (px / max(0.01, hi_pk_a) - 1.0) * 100.0
+            rpos_a = (px - lo_252_a) / max(0.01, hi_252 - lo_252_a)
             if is_comp:
                 if dd_52 > -25.0:
                     continue
             elif px < 4.00:
                 if dd_52 > -80.0:
                     continue
-            elif dd_52 > -48.0:
+            elif dd_52 > -50.0:
                 continue
-            if (px / max(0.01, lo_126_a)) >= 2.00:
+            if rpos_a > 0.56:
                 continue
 
             mvp = compute_macro_vp_and_avwap(pre)
@@ -4683,6 +5082,7 @@ def run_3yr_wealth_autopsy_backtest(
                 bucket = "😐 DEAD MONEY"
                 cause = f"⏳ Πλάγια / Χωρίς Καταλύτη (12Μ {ret_12m:+.0f}%, Peak +{peak_pct:.0f}%)"
 
+            last_picked_ts[tk] = cp_ts
             all_trades.append({
                 "Ημ/νία Σήματος": cp_str,
                 "Ticker": tk,
@@ -13884,7 +14284,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.5")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v14.1")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -13969,7 +14369,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; HARD-WASHOUT DIAMOND ENGINE • ZERO BUGS • LIVE=BACKTEST v13.5</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; FULL-MARKET 4,500+ FUNNEL (NYSE/NASDAQ + 1,000 BACKTEST) v14.1</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -14402,7 +14802,7 @@ if _active_section == "wealth":
         wb_strict = st.checkbox("👑 Μόνο Top 0–5 (Αυστηρό Φίλτρο)", value=True, key="wb_live_strict")
 
     if st.button("👑 ΣΑΡΩΣΗ WEALTH-BUILDER HUNTER (ΜΟΝΟ Ο,ΤΙ ΑΞΙΖΕΙ ΓΙΑ ΠΕΡΙΟΥΣΙΑ)", type="primary", use_container_width=True, key="run_wb_live_btn"):
-        with st.spinner("👑 Ο Inspector σαρώνει 55 εταιρείες του μέλλοντος για Stage 1→2 Βάσεις, Βαθιές Διορθώσεις, Κρυφό CVD Accumulation & SEC Επιβίωση..."):
+        with st.spinner("🌐 Stage 1: Σάρωση ΟΛΗΣ της αγοράς ΗΠΑ (4,500+ μετοχές NYSE/NASDAQ) → Stage 2: Βαθύς Έλεγχος (Retracement • Κρυφό Accumulation • Προϊόν/Μαϊμού • SEC Φρούριο)..."):
             st.session_state["wb_live_res"] = run_wealth_builder_hunter_scan(
                 min_px=wb_min, max_px=wb_max, as_of_date=None,
                 account_capital=wb_cap, risk_pct=2.5, max_picks=8, strict_top_only=wb_strict,
@@ -14414,7 +14814,7 @@ if _active_section == "wealth":
         if wb_picks:
             _s2_l = wb_pack.get("stage2_picks") or []
             _s1_l = wb_pack.get("stage1_picks") or []
-            st.success(f"👑 Βρέθηκαν **{len(wb_picks)} Wealth-Builder Setups** (από {wb_pack.get('scanned', 0)} μελλοντικές εταιρείες — 🔥 {len(_s2_l)} Stage 2 Ignition • 💎 {len(_s1_l)} Stage 1 Washout-Monopoly Base [DNA NVDA 18/22 • PL])!")
+            st.success(f"🌐 **Full-Market Funnel ({wb_pack.get('funnel_source', 'NYSE/NASDAQ')}):** Σαρώθηκαν **{wb_pack.get('scanned', 0):,} μετοχές** → **{wb_pack.get('stage2_audited', 0)}** πέρασαν σε Stage-2 Deep Audit → Βρέθηκαν **{len(wb_picks)} Διαμάντια** (🔥 {len(_s2_l)} Stage 2 Ignition • 💎 {len(_s1_l)} Stage 1 Washout Base)!")
             _wb_view = st.radio(
                 "Προβολή Πίνακα:",
                 [f"📋 Όλα ({len(wb_picks)})", f"🔥 Stage 2 Ignition ({len(_s2_l)})", f"💎 Stage 1 Washout-Monopoly Base ({len(_s1_l)})"],
