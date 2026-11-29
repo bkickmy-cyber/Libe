@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -24,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v11.7 BUY FULL/STAGED & PRO TABS EDITION",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v11.8 PRIVATE VAULT & TRADE THE POOL EDITION",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -611,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/11.7 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/11.8 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -8616,7 +8617,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v11.7 BUY FULL/STAGED & PRO TABS WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v11.8 PRIVATE VAULT & TRADE THE POOL WHISPERER** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -9705,12 +9706,368 @@ def analyze_account_inspector(tm_acc: dict, equity_now: float, unrl_pnl: float, 
 
 
 # ==============================================================================
+# v11.8 PRIVATE VAULT LOCK + SAFE DATE CLAMP + TRADE THE POOL DEMO & SWING ENGINE
+# ==============================================================================
+TTP_DEMO_FILE = "ttp_demo_account.json"
+SWING_ACC_FILE = "swing_portfolio_account.json"
+
+
+def _clamp_date(val_dt: date, min_dt: date, max_dt: date) -> date:
+    """Guarantees min_dt <= val_dt <= max_dt so st.date_input NEVER throws StreamlitValueAboveMaxError!"""
+    if val_dt < min_dt:
+        return min_dt
+    if val_dt > max_dt:
+        return max_dt
+    return val_dt
+
+
+def _safe_parse_date(date_str: str, fallback: date, min_dt: date, max_dt: date) -> date:
+    try:
+        parsed = datetime.strptime(str(date_str)[:10], "%Y-%m-%d").date()
+    except Exception:
+        parsed = fallback
+    return _clamp_date(parsed, min_dt, max_dt)
+
+
+def get_app_passcode() -> tuple:
+    """Returns (passcode_str, is_custom_secret_bool). Set APP_PASSWORD in Streamlit Cloud Secrets to lock privately!"""
+    try:
+        sec_pw = str(st.secrets.get("APP_PASSWORD", "")).strip()
+        if sec_pw:
+            return sec_pw, True
+    except Exception:
+        pass
+    env_pw = str(os.environ.get("APP_PASSWORD", "")).strip()
+    if env_pw:
+        return env_pw, True
+    return "LIBE2026", False
+
+
+def enforce_private_vault_lock():
+    """Blocks all public/unauthorized access behind an Obsidian & Gold Private Fund Login Gate."""
+    if st.session_state.get("libe_unlocked", False):
+        return
+    expected_pw, is_custom = get_app_passcode()
+    _, mid_col, _ = st.columns([1.0, 1.8, 1.0])
+    with mid_col:
+        st.markdown("""
+        <div class="libe-card" style="text-align:center; border:2px solid #D4AF37; margin-top:40px; padding:28px 24px;">
+            <div style="font-size:2.4rem;">🛡️</div>
+            <div class="libe-brand-name" style="font-size:1.55rem; margin-top:6px;">LIBE FUND // PRIVATE VAULT</div>
+            <div class="libe-brand-sub" style="margin-top:4px;">RESTRICTED INSTITUTIONAL TERMINAL — AUTHORIZED ACCESS ONLY</div>
+            <div style="font-size:0.84rem; color:#94A3B8; margin-top:14px;">
+                Η εφαρμογή είναι κλειδωμένη σε <b>Private Mode</b>. Βάλε τον προσωπικό σου κωδικό πρόσβασης για είσοδο.
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+        with st.form("libe_vault_login_form", clear_on_submit=False):
+            pw_in = st.text_input("🔑 Κωδικός Πρόσβασης (Passcode):", type="password", placeholder="Βάλε τον κωδικό σου...")
+            submitted = st.form_submit_button("🔓 ΕΙΣΟΔΟΣ ΣΤΟ PRIVATE TERMINAL", type="primary", use_container_width=True)
+            if submitted:
+                if hmac.compare_digest(pw_in.strip(), expected_pw):
+                    st.session_state["libe_unlocked"] = True
+                    st.toast("🔓 Καλώς ήρθες στο LIBE FUND Private Terminal!")
+                    st.rerun()
+                else:
+                    st.error("⛔ Λάθος κωδικός πρόσβασης! Πρόσβαση απορρίφθηκε.")
+        if not is_custom:
+            st.caption("ℹ️ Default κωδικός πρώτης εισόδου: `LIBE2026` — Άλλαξέ τον αμέσως προσθέτοντας `APP_PASSWORD = \"ο_κωδικός_σου\"` στα Streamlit Cloud Secrets!")
+    st.stop()
+
+
+def default_ttp_demo_state() -> dict:
+    """Exact Trade The Pool Demo Evaluation #709235 rules from user dashboard."""
+    today_s = date.today().strftime("%Y-%m-%d")
+    return {
+        "account_id": "709235 (Trade The Pool Demo Evaluation)",
+        "start_date": today_s,
+        "starting_equity": 1_000_000.0,
+        "expiry_days_limit": 15,
+        "daily_pause_pct": 1.0,       # -$10,000 -> Level $990,000
+        "max_loss_pct": 6.0,          # -$60,000 (6% trailing from HWM)
+        "profit_goal_pct": 6.0,       # +$60,000 -> Target $1,060,000
+        "risk_per_trade_pct": 0.25,   # $2,500 per trade (4 full stops cushion before Daily Pause!)
+        "max_pos_notional_pct": 20.0, # Max $200,000 notional per position
+        "hwm_equity": 1_000_000.0,
+        "open_trades": [],
+        "closed_trades": [],
+    }
+
+
+def load_ttp_demo() -> dict:
+    if "ttp_demo" not in st.session_state:
+        loaded = None
+        if os.path.exists(TTP_DEMO_FILE):
+            try:
+                with open(TTP_DEMO_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+            except Exception:
+                loaded = None
+        if not isinstance(loaded, dict) or "starting_equity" not in loaded:
+            loaded = default_ttp_demo_state()
+        st.session_state["ttp_demo"] = loaded
+    return st.session_state["ttp_demo"]
+
+
+def save_ttp_demo(ttp: dict):
+    st.session_state["ttp_demo"] = ttp
+    try:
+        with open(TTP_DEMO_FILE, "w", encoding="utf-8") as f:
+            json.dump(ttp, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def compute_ttp_metrics(ttp: dict) -> dict:
+    """Computes live Trade The Pool Evaluation metrics, Daily Pause, Trailing Max Loss, Profit Goal & Journal Stats."""
+    start_eq = float(ttp.get("starting_equity", 1_000_000.0))
+    closed = ttp.get("closed_trades") or []
+    opens = ttp.get("open_trades") or []
+
+    realized_pnl = sum(float(t.get("pnl_usd", 0.0)) for t in closed)
+    closed_balance = round(start_eq + realized_pnl, 2)
+
+    # Track running High Water Mark (HWM) across closed trades
+    hwm = max(start_eq, float(ttp.get("hwm_equity", start_eq)))
+    run_eq = start_eq
+    for t in closed:
+        run_eq += float(t.get("pnl_usd", 0.0))
+        if run_eq > hwm:
+            hwm = run_eq
+    if closed_balance > hwm:
+        hwm = closed_balance
+
+    # Today's realized P&L & Start-of-Day Equity for Daily Pause
+    today_s = date.today().strftime("%Y-%m-%d")
+    today_trades = [t for t in closed if str(t.get("closed_date", ""))[:10] == today_s]
+    today_pnl = sum(float(t.get("pnl_usd", 0.0)) for t in today_trades)
+    day_start_eq = closed_balance - today_pnl
+
+    dp_pct = float(ttp.get("daily_pause_pct", 1.0))
+    ml_pct = float(ttp.get("max_loss_pct", 6.0))
+    pg_pct = float(ttp.get("profit_goal_pct", 6.0))
+
+    daily_pause_limit = round(day_start_eq * (dp_pct / 100.0), 2)
+    daily_pause_level = round(day_start_eq - daily_pause_limit, 2)
+    daily_pause_left = round(max(0.0, closed_balance - daily_pause_level), 2)
+    is_daily_paused = closed_balance <= daily_pause_level
+
+    max_loss_limit = round(start_eq * (ml_pct / 100.0), 2)
+    trailing_floor = round(hwm - max_loss_limit, 2)
+    max_loss_left = round(max(0.0, closed_balance - trailing_floor), 2)
+    is_blown = closed_balance <= trailing_floor
+
+    profit_goal_usd = round(start_eq * (pg_pct / 100.0), 2)
+    profit_target_eq = round(start_eq + profit_goal_usd, 2)
+    profit_to_go = round(max(0.0, profit_target_eq - closed_balance), 2)
+    passed_eval = closed_balance >= profit_target_eq
+    progress_pct = float(np.clip((realized_pnl / max(1.0, profit_goal_usd)) * 100.0, 0.0, 100.0))
+
+    # Expiry days elapsed
+    try:
+        sd = datetime.strptime(str(ttp.get("start_date", today_s))[:10], "%Y-%m-%d").date()
+        days_used = max(0, (date.today() - sd).days)
+    except Exception:
+        days_used = 0
+    exp_limit = int(ttp.get("expiry_days_limit", 15))
+    days_left = max(0, exp_limit - days_used)
+
+    # Full Journal Stats (mirroring Trade The Pool Dashboard)
+    wins = [float(t["pnl_usd"]) for t in closed if float(t.get("pnl_usd", 0.0)) > 0]
+    losses = [abs(float(t["pnl_usd"])) for t in closed if float(t.get("pnl_usd", 0.0)) < 0]
+    n_tot = len(closed)
+    win_rate = (len(wins) / n_tot * 100.0) if n_tot > 0 else 0.0
+    gross_profit = sum(wins)
+    gross_loss = sum(losses)
+    best_profit = max(wins) if wins else 0.0
+    biggest_loss = max(losses) if losses else 0.0
+    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (99.0 if gross_profit > 0 else 0.0)
+    expectancy = (realized_pnl / n_tot) if n_tot > 0 else 0.0
+    avg_trade_size = float(np.mean([float(t.get("notional_usd", 0.0)) for t in closed])) if n_tot > 0 else 0.0
+
+    # Daily Summary grouped by closed_date
+    daily_map = {}
+    for t in closed:
+        d_k = str(t.get("closed_date", today_s))[:10]
+        rec = daily_map.setdefault(d_k, {"Ημερομηνία": d_k, "Trades": 0, "Result ($)": 0.0, "Max DD %": 0.0})
+        rec["Trades"] += 1
+        rec["Result ($)"] = round(rec["Result ($)"] + float(t.get("pnl_usd", 0.0)), 2)
+    daily_rows = []
+    for dk in sorted(daily_map.keys(), reverse=True):
+        r_d = daily_map[dk]
+        dd_p = round(min(0.0, r_d["Result ($)"] / max(1.0, start_eq) * 100.0), 2)
+        daily_rows.append({"Ημερομηνία": dk, "Trades": r_d["Trades"], "Drawdown %": f"{dd_p:.2f}%", "Result ($)": f"{r_d['Result ($)']:+,.2f}$"})
+
+    return {
+        "start_eq": start_eq,
+        "closed_balance": closed_balance,
+        "realized_pnl": round(realized_pnl, 2),
+        "hwm": round(hwm, 2),
+        "today_pnl": round(today_pnl, 2),
+        "today_trades_count": len(today_trades),
+        "daily_pause_limit": daily_pause_limit,
+        "daily_pause_level": daily_pause_level,
+        "daily_pause_left": daily_pause_left,
+        "is_daily_paused": is_daily_paused,
+        "max_loss_limit": max_loss_limit,
+        "trailing_floor": trailing_floor,
+        "max_loss_left": max_loss_left,
+        "is_blown": is_blown,
+        "profit_goal_usd": profit_goal_usd,
+        "profit_target_eq": profit_target_eq,
+        "profit_to_go": profit_to_go,
+        "passed_eval": passed_eval,
+        "progress_pct": round(progress_pct, 1),
+        "days_used": days_used,
+        "exp_limit": exp_limit,
+        "days_left": days_left,
+        "open_count": len(opens),
+        "closed_count": n_tot,
+        "win_rate": round(win_rate, 1),
+        "gross_profit": round(gross_profit, 2),
+        "gross_loss": round(gross_loss, 2),
+        "best_profit": round(best_profit, 2),
+        "biggest_loss": round(biggest_loss, 2),
+        "profit_factor": round(profit_factor, 2),
+        "expectancy": round(expectancy, 2),
+        "avg_trade_size": round(avg_trade_size, 2),
+        "daily_rows": daily_rows,
+    }
+
+
+def compute_ttp_gap_order_ticket(ttp: dict, gap_item: dict, risk_pct_override: float = None) -> dict:
+    """
+    Calculates exact Trade The Pool Demo Evaluation execution order (Buy/Sell Stop/Limit, exact Shares, exact $ Risk,
+    TP1/TP2 $ payouts, and strict Daily Pause / Trailing Max Loss safety guardrails) for ANY live Gap setup!
+    """
+    m = compute_ttp_metrics(ttp)
+    eq = m["closed_balance"]
+    side = str(gap_item.get("side_code", "LONG")).upper()
+    cur_px = float(gap_item.get("price", 10.0))
+    ent = float(gap_item.get("entry", cur_px))
+    sl = float(gap_item.get("sl", ent * (0.985 if side == "LONG" else 1.015)))
+    tp1 = float(gap_item.get("tp1", ent * (1.02 if side == "LONG" else 0.98)))
+    tp2 = float(gap_item.get("tp2", ent * (1.035 if side == "LONG" else 0.965)))
+
+    risk_pct = float(risk_pct_override if risk_pct_override is not None else ttp.get("risk_per_trade_pct", 0.25))
+    max_notional_pct = float(ttp.get("max_pos_notional_pct", 20.0))
+
+    target_risk_usd = eq * (risk_pct / 100.0)
+    # Hard safety cap: NEVER risk more than 45% of remaining Daily Pause or 20% of remaining Max Loss on a single Gap trade!
+    dp_cap_risk = m["daily_pause_left"] * 0.45
+    ml_cap_risk = m["max_loss_left"] * 0.20
+    safe_risk_usd = max(0.0, min(target_risk_usd, dp_cap_risk, ml_cap_risk))
+
+    risk_per_sh = max(0.02, abs(ent - sl))
+    raw_shares = int(safe_risk_usd // risk_per_sh)
+    max_notional_usd = eq * (max_notional_pct / 100.0)
+    notional_cap_shares = int(max_notional_usd // max(0.01, ent))
+    shares = max(0, min(raw_shares, notional_cap_shares))
+
+    actual_risk_usd = round(shares * risk_per_sh, 2)
+    actual_risk_pct = round((actual_risk_usd / max(1.0, eq)) * 100.0, 3)
+    pct_of_dp = round((actual_risk_usd / max(1.0, m["daily_pause_limit"])) * 100.0, 1)
+    notional_usd = round(shares * ent, 2)
+
+    rew1_sh = (tp1 - ent) if side == "LONG" else (ent - tp1)
+    rew2_sh = (tp2 - ent) if side == "LONG" else (ent - tp2)
+    pot_tp1_usd = round(shares * max(0.0, rew1_sh), 2)
+    pot_tp2_usd = round(shares * max(0.0, rew2_sh), 2)
+    pot_blended_usd = round(0.5 * pot_tp1_usd + 0.5 * pot_tp2_usd, 2)
+
+    # Exact Order Type Instruction (Buy Stop / Sell Short Stop / Limit)
+    if side == "LONG":
+        ord_type = f"BUY STOP @ ${ent:.2f}" if ent >= cur_px else f"BUY LIMIT @ ${ent:.2f}"
+        sl_ord = f"SELL STOP @ ${sl:.2f}"
+        tp_ord = f"50% SELL LIMIT @ ${tp1:.2f} • 50% SELL LIMIT @ ${tp2:.2f}"
+    else:
+        ord_type = f"SELL SHORT STOP @ ${ent:.2f}" if ent <= cur_px else f"SELL SHORT LIMIT @ ${ent:.2f}"
+        sl_ord = f"BUY STOP (Cover) @ ${sl:.2f}"
+        tp_ord = f"50% BUY LIMIT @ ${tp1:.2f} • 50% BUY LIMIT @ ${tp2:.2f}"
+
+    warnings_list = []
+    can_trade = True
+    if m["is_blown"]:
+        can_trade = False
+        warnings_list.append("🛑 Εχει παραβιαστεί το Max Trailing Loss — ΜΗΝ ανοίξεις εντολή!")
+    elif m["is_daily_paused"]:
+        can_trade = False
+        warnings_list.append(f"⏸️ ΕΝΕΡΓΟ DAILY PAUSE (κάτω από ${m['daily_pause_level']:,.0f}) — Κλείσε την πλατφόρμα για σήμερα!")
+    elif m["daily_pause_left"] < m["daily_pause_limit"] * 0.45:
+        warnings_list.append(f"⚠️ Προσοχή: Απέμειναν μόνο ${m['daily_pause_left']:,.0f} μέχρι το Daily Pause — το ρίσκο μειώθηκε αυτόματα!")
+    if shares < raw_shares and raw_shares > 0:
+        warnings_list.append(f"🛡️ Πλαφόν θέσης ({max_notional_pct:.0f}% = {fmt_big_usd(max_notional_usd)}) περιόρισε τις μετοχές για προστασία από slippage.")
+    warnings_list.append("⏰ Κανόνας TTP Day-Trade: Πάντα bracket Stop-Loss & κλείσιμο πριν τις 22:55 ώρα Ελλάδας (χωρίς overnight ρίσκο!).")
+
+    return {
+        "can_trade": can_trade,
+        "side": side,
+        "order_type": ord_type,
+        "sl_order": sl_ord,
+        "tp_order": tp_ord,
+        "entry": round(ent, 2),
+        "sl": round(sl, 2),
+        "tp1": round(tp1, 2),
+        "tp2": round(tp2, 2),
+        "shares": shares,
+        "risk_per_sh": round(risk_per_sh, 2),
+        "actual_risk_usd": actual_risk_usd,
+        "actual_risk_pct": actual_risk_pct,
+        "pct_of_dp": pct_of_dp,
+        "notional_usd": notional_usd,
+        "pot_tp1_usd": pot_tp1_usd,
+        "pot_tp2_usd": pot_tp2_usd,
+        "pot_blended_usd": pot_blended_usd,
+        "warnings": warnings_list,
+        "metrics": m,
+    }
+
+
+def load_swing_account() -> dict:
+    if "swing_acc" not in st.session_state:
+        loaded = None
+        if os.path.exists(SWING_ACC_FILE):
+            try:
+                with open(SWING_ACC_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+            except Exception:
+                loaded = None
+        if not isinstance(loaded, dict) or "cash_balance" not in loaded:
+            loaded = {
+                "starting_balance": 25_000.0,
+                "cash_balance": 25_000.0,
+                "realized_pnl": 0.0,
+                "open_positions": [],
+                "closed_trades": [],
+            }
+        st.session_state["swing_acc"] = loaded
+    return st.session_state["swing_acc"]
+
+
+def save_swing_account(sw: dict):
+    st.session_state["swing_acc"] = sw
+    try:
+        with open(SWING_ACC_FILE, "w", encoding="utf-8") as f:
+            json.dump(sw, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# ==============================================================================
 # SIDEBAR CONTROLS
 # ==============================================================================
+enforce_private_vault_lock()
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v11.7")
+    _, _is_custom_pw = get_app_passcode()
+    st.markdown("<div style='font-size:0.78rem; color:#34D399; font-family:JetBrains Mono,monospace;'>🔒 PRIVATE VAULT: UNLOCKED</div>", unsafe_allow_html=True)
+    if st.button("🔒 ΚΛΕΙΔΩΜΑ / LOGOUT", use_container_width=True, key="sb_lock_app_btn"):
+        st.session_state["libe_unlocked"] = False
+        st.rerun()
+    if not _is_custom_pw:
+        st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v11.8")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -9791,7 +10148,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; BUY FULL/STAGED & PRO TABS EDITION v11.7</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; PRIVATE VAULT & TRADE THE POOL EDITION v11.8</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -10601,6 +10958,32 @@ if _active_section == "scan":
 # ==============================================================================
 if _active_section == "scr":
     st.markdown("<div class='sec-hdr'>🎯 SMART GAP SCREENER ($10+, PM VOL ≥ 1M, AVG VOL ≥ 2M, GAP 3%–20% ΜΕ ΕΙΔΗΣΗ)</div>", unsafe_allow_html=True)
+
+    # LIVE TRADE THE POOL DEMO STATUS STRIP (#709235) RIGHT ABOVE GAPPERS!
+    _ttp_live = load_ttp_demo()
+    _ttp_m = compute_ttp_metrics(_ttp_live)
+    _dp_col = "#FF3355" if _ttp_m["is_daily_paused"] else ("#FACC15" if _ttp_m["daily_pause_left"] < _ttp_m["daily_pause_limit"] * 0.5 else "#00FF9C")
+    st.markdown(
+        f"<div class='libe-card' style='border-left:5px solid {_dp_col}; padding:11px 15px;'>"
+        f"<div class='mono' style='font-size:0.84rem; color:#F3D27A; font-weight:700;'>🏊 TRADE THE POOL DEMO (#{_ttp_live['account_id']}) — LIVE GAP RISK GUARD</div>"
+        f"<div class='mono' style='font-size:0.80rem; margin-top:4px; color:#E2E8F0;'>"
+        f"Equity: <b><code>${_ttp_m['closed_balance']:,.0f}</code></b> &nbsp;|&nbsp; "
+        f"Daily Pause Left: <b style='color:{_dp_col};'><code>${_ttp_m['daily_pause_left']:,.0f}</code></b> (Level <code>${_ttp_m['daily_pause_level']:,.0f}</code>) &nbsp;|&nbsp; "
+        f"Max Trailing Loss Left: <b><code>${_ttp_m['max_loss_left']:,.0f}</code></b> (6%) &nbsp;|&nbsp; "
+        f"Profit Goal: <b><code>${_ttp_m['realized_pnl']:+,.0f} / ${_ttp_m['profit_goal_usd']:,.0f}</code></b> ({_ttp_m['progress_pct']:.1f}%) &nbsp;|&nbsp; "
+        f"Expiry: <b><code>{_ttp_m['days_used']} / {_ttp_m['exp_limit']}</code> μέρες</b>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+    ttp_r_c1, ttp_r_c2 = st.columns([1.8, 2.2])
+    with ttp_r_c1:
+        ttp_risk_pct_live = st.slider(
+            "🏊 Ρίσκο ανά Gap Trade (% του TTP Equity — Προτεινόμενο 0.25% = 4 στοπ πριν Daily Pause):",
+            min_value=0.10, max_value=0.50, value=float(min(0.50, max(0.10, float(_ttp_live.get("risk_per_trade_pct", 0.25))))),
+            step=0.05, format="%.2f%%", key="scr_ttp_risk_slider"
+        )
+    with ttp_r_c2:
+        st.caption(f"🎯 Με `{ttp_risk_pct_live:.2f}%` ρίσκο = **`${_ttp_m['closed_balance'] * ttp_risk_pct_live / 100.0:,.0f}`** ανά trade — προστατεύει το Daily Pause (`${_ttp_m['daily_pause_limit']:,.0f}`) και στοχεύει **+$4,000–$6,000/μέρα** για να περάσεις το Evaluation!")
     sc1, sc2, sc3, sc4, sc5 = st.columns([1.0, 1.1, 1.2, 1.0, 1.0])
     with sc1:
         scr_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
@@ -10692,9 +11075,58 @@ if _active_section == "scr":
                         use_container_width=True,
                         key=f"scr_{bucket_tag}_{g['ticker']}_{idx_num}"
                     )
-            if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ΓΙΑ {g['ticker']}", key=f"scr_open_{bucket_tag}_{g['ticker']}_{idx_num}"):
-                st.session_state["active_ticker"] = g["ticker"]
-                st.toast(f"Φορτώθηκε το {g['ticker']} στο Tab 1!")
+            # TRADE THE POOL DEMO EXACT EXECUTION & RISK SIZING BOX!
+            _tkt = compute_ttp_gap_order_ticket(_ttp_live, g, risk_pct_override=ttp_risk_pct_live)
+            _tkt_col = "#00FF9C" if _tkt["can_trade"] else "#FF3355"
+            _w_html = "<br>".join([f"• {w}" for w in _tkt["warnings"]])
+            st.markdown(
+                f"<div class='libe-card' style='border-left:5px solid {_tkt_col}; background:rgba(8,14,28,0.96);'>"
+                f"<div class='mono' style='font-size:0.88rem; font-weight:700; color:#F3D27A;'>🏊 ΠΛΑΝΟ ΕΚΤΕΛΕΣΗΣ TRADE THE POOL DEMO ({g['ticker']} — {_tkt['side']})</div>"
+                f"<div class='mono' style='font-size:0.83rem; margin-top:6px; line-height:1.65; color:#F8FAFC;'>"
+                f"• <b>Πώς βάζω την εντολή:</b> <code style='color:#C084FC;'>{_tkt['order_type']}</code> &nbsp;|&nbsp; "
+                f"<b>🛑 Stop-Loss:</b> <code style='color:#FF5577;'>{_tkt['sl_order']}</code> (ρίσκο <code>${_tkt['risk_per_sh']:.2f}/μετ.</code>)<br>"
+                f"• <b>🎯 Take Profits:</b> <code style='color:#00FF9C;'>{_tkt['tp_order']}</code><br>"
+                f"• <b>📦 Πόσες Μετοχές (Shares):</b> <b style='color:#FACC15; font-size:0.96rem;'><code>{_tkt['shares']:,} shares</code></b> "
+                f"(Αξία Θέσης: <code>${_tkt['notional_usd']:,.0f}</code>)<br>"
+                f"• <b>🛡️ Ακριβές Ρίσκο:</b> <b style='color:#FF5577;'><code>-${_tkt['actual_risk_usd']:,.0f}</code></b> "
+                f"(<code>{_tkt['actual_risk_pct']:.2f}%</code> Equity | <code>{_tkt['pct_of_dp']:.0f}%</code> του Daily Pause)<br>"
+                f"• <b>💰 Πιθανό Κέρδος:</b> TP1 <code>+${_tkt['pot_tp1_usd']:,.0f}</code> | TP2 <code>+${_tkt['pot_tp2_usd']:,.0f}</code> "
+                f"| <b>Μικτό 50/50:</b> <b style='color:#00FF9C;'><code>+${_tkt['pot_blended_usd']:,.0f}</code></b>"
+                f"</div>"
+                f"<div style='font-size:0.78rem; color:#CBD5E1; margin-top:6px;'>{_w_html}</div>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+            _gb1, _gb2 = st.columns([1.4, 1.2])
+            with _gb1:
+                if st.button(
+                    f"📝 ΚΑΤΑΧΩΡΗΣΗ ΣΤΟ TTP GAP JOURNAL ({_tkt['shares']:,} sh {g['ticker']})",
+                    type="primary", disabled=(not _tkt["can_trade"] or _tkt["shares"] <= 0),
+                    use_container_width=True, key=f"scr_ttp_log_{bucket_tag}_{g['ticker']}_{idx_num}"
+                ):
+                    _ttp_live["risk_per_trade_pct"] = float(ttp_risk_pct_live)
+                    _ttp_live["open_trades"].append({
+                        "id": f"TTP_{g['ticker']}_{int(time.time())%100000}_{idx_num}",
+                        "ticker": g["ticker"],
+                        "side": _tkt["side"],
+                        "order_type": _tkt["order_type"],
+                        "shares": int(_tkt["shares"]),
+                        "entry": float(_tkt["entry"]),
+                        "sl": float(_tkt["sl"]),
+                        "tp1": float(_tkt["tp1"]),
+                        "tp2": float(_tkt["tp2"]),
+                        "risk_usd": float(_tkt["actual_risk_usd"]),
+                        "notional_usd": float(_tkt["notional_usd"]),
+                        "gap_pct": float(g.get("gap_pct", 0.0)),
+                        "opened_date": date.today().strftime("%Y-%m-%d"),
+                        "notes": f"Gap {g.get('gap_pct', 0):+.1f}% | Inspector {g.get('inspector_score', 50)}/100",
+                    })
+                    save_ttp_demo(_ttp_live)
+                    st.toast(f"🏊 Καταχωρήθηκε στο Trade The Pool Journal: {_tkt['side']} {_tkt['shares']:,} {g['ticker']} @ ${_tkt['entry']:.2f}!")
+                    st.rerun()
+            with _gb2:
+                if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ({g['ticker']})", use_container_width=True, key=f"scr_open_{bucket_tag}_{g['ticker']}_{idx_num}"):
+                    navigate_to_ticker_context(g["ticker"], as_of_date=None)
 
     if g_ups or g_dns:
         st.markdown(f"<div class='sec-hdr'>🚀 TOP 5 GAP UPS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 2M — Βρέθηκαν: {len(g_ups)}/5)</div>", unsafe_allow_html=True)
@@ -10925,203 +11357,507 @@ if _active_section == "hold":
 # SEPARATE TAB: 💼 Ο ΛΟΓΑΡΙΑΣΜΟΣ (PORTFOLIO ACCOUNT, ORDER TICKET, JOURNAL & INSPECTOR COACH)
 # ==============================================================================
 if _active_section == "acc":
-    st.markdown("<div class='sec-hdr'>💼 Ο ΛΟΓΑΡΙΑΣΜΟΣ ΜΟΥ — ΧΑΡΤΟΦΥΛΑΚΙΟ, ΕΝΤΟΛΕΣ, JOURNAL &amp; ΦΟΥΛ ΑΝΑΛΥΣΗ INSPECTOR</div>", unsafe_allow_html=True)
-    tm_acc = load_tm_account()
-    t_tk_a = tm_acc.get("active_ticker") or "RKLB"
-    t_cur_a = tm_acc.get("cur_date") or date.today().strftime("%Y-%m-%d")
+    st.markdown("<div class='sec-hdr'>💼 ΟΙ ΛΟΓΑΡΙΑΣΜΟΙ ΜΟΥ — TRADE THE POOL DEMO • SWING PORTFOLIO • TIME MACHINE</div>", unsafe_allow_html=True)
 
-    acc_mode = st.radio(
-        "Τιμές Αποτίμησης Λογαριασμού:",
-        [f"⏳ Ημερομηνία Time Machine ({t_cur_a})", "🟢 Τωρινές Live Τιμές (Σήμερα)"],
-        horizontal=True,
-        key="acc_valuation_mode",
-    )
-    eval_dt_acc = t_cur_a if acc_mode.startswith("⏳") else None
+    acc_t1, acc_t2, acc_t3 = st.tabs([
+        "🏊 Trade The Pool Demo (#709235 — Gaps)",
+        "📈 Swing Account (Μετοχές που Κρατάμε)",
+        "⏳ Time Machine Account (Backtest)",
+    ])
 
-    unrl_pnl_a = 0.0
-    pos_mkt_val_a = 0.0
-    open_pos_a = tm_acc.get("open_positions") or []
-    pos_snap_cache = {}
-    for op in open_pos_a:
-        m_p = fetch_market_snapshot(op["ticker"], as_of_date=eval_dt_acc)
-        pos_snap_cache[op["id"]] = m_p
-        if m_p.get("ok"):
-            p_pnl, _ = compute_pos_unrealized_pnl(op, m_p["price"])
-            unrl_pnl_a += p_pnl
-            if op["side"] == "LONG":
-                pos_mkt_val_a += float(op["shares"]) * m_p["price"]
-            else:
-                pos_mkt_val_a += float(op.get("margin_used") or 0.0) + p_pnl
+    # ==========================================================================
+    # ACCOUNT TAB 1: 🏊 TRADE THE POOL DEMO EVALUATION (#709235) + GAP JOURNAL
+    # ==========================================================================
+    with acc_t1:
+        ttp = load_ttp_demo()
+        tm_m = compute_ttp_metrics(ttp)
 
-    equity_now_a = tm_acc["cash_balance"] + pos_mkt_val_a
-    total_acc_ret_a = (equity_now_a / max(1.0, tm_acc["starting_balance"]) - 1.0) * 100.0
+        # Full Inspector Coaching Analysis for passing the Trade The Pool Demo Evaluation!
+        daily_needed = round(tm_m["profit_to_go"] / max(1, tm_m["days_left"]), 0) if tm_m["days_left"] > 0 else tm_m["profit_to_go"]
+        r_unit_now = round(tm_m["closed_balance"] * (float(ttp.get("risk_per_trade_pct", 0.25)) / 100.0), 0)
+        r_needed_day = round(daily_needed / max(1.0, r_unit_now), 2)
 
-    # FULL INSPECTOR EXPLANATION & COACHING FOR THE ACCOUNT!
-    av_v, av_b, av_act, av_col = analyze_account_inspector(tm_acc, equity_now_a, unrl_pnl_a, open_pos_a)
-    render_inspector_tab_analysis("Ο ΛΟΓΑΡΙΑΣΜΟΣ & ΔΙΑΧΕΙΡΙΣΗ ΡΙΣΚΟΥ", av_v, av_b, av_act, border_col=av_col)
+        if tm_m["passed_eval"]:
+            ttp_verd, ttp_col = f"🏆 ΠΕΡΑΣΕΣ ΤΟ EVALUATION! (+${tm_m['realized_pnl']:,.0f} ≥ ${tm_m['profit_goal_usd']:,.0f})", "#00FF9C"
+            ttp_act = "Συγχαρητήρια! Το σύστημα & η πειθαρχία δούλεψαν — είμαστε έτοιμοι για το πραγματικό Evaluation!"
+        elif tm_m["is_blown"]:
+            ttp_verd, ttp_col = "💀 ΠΑΡΑΒΙΑΣΗ MAX TRAILING LOSS (6%) — RESET & ΑΝΑΛΥΣΗ ΛΑΘΩΝ", "#FF3355"
+            ttp_act = "Μην αγχωθείς — γι' αυτό κάνουμε Demo! Δες το Journal παρακάτω, βρες τι έσπασε (υπερβολικό ρίσκο ή κόντρα SPY) και κάνε Reset."
+        elif tm_m["is_daily_paused"]:
+            ttp_verd, ttp_col = f"⏸️ ΕΝΕΡΓΟ DAILY PAUSE ΣΗΜΕΡΑ (Level ${tm_m['daily_pause_level']:,.0f})", "#FF5577"
+            ttp_act = "ΣΤΟΠ ΓΙΑ ΣΗΜΕΡΑ! Αύριο επιστρέφουμε φρέσκοι με 0.20%–0.25% ρίσκο ανά Gap trade."
+        else:
+            ttp_verd = f"🏊 TRADE THE POOL DEMO #{ttp['account_id']} — IN PROGRESS ({tm_m['progress_pct']:.1f}% προς Στόχο)"
+            ttp_col = "#38BDF8"
+            ttp_act = (
+                f"Χρειάζεσαι <b>${tm_m['profit_to_go']:,.0f}</b> στις επόμενες <b>{tm_m['days_left']} μέρες</b> "
+                f"(~<b>${daily_needed:,.0f}/μέρα</b> = <b>{r_needed_day:.1f}R/μέρα</b> με ρίσκο <code>${r_unit_now:,.0f}</code>). "
+                f"Με 1–2 καθαρά Live Gappers τη μέρα (στόχος 2R) περνάς άνετα χωρίς να αγγίξεις το Daily Pause!"
+            )
 
-    ac1, ac2, ac3, ac4, ac5 = st.columns([1.4, 1.4, 1.4, 1.4, 1.3])
-    ac1.metric("ΚΕΦΑΛΑΙΟ (EQUITY)", fmt_big_usd(equity_now_a), f"{total_acc_ret_a:+.1f}% vs Αρχικό")
-    ac2.metric("ΔΙΑΘΕΣΙΜΑ ΜΕΤΡΗΤΑ", fmt_big_usd(tm_acc["cash_balance"]))
-    ac3.metric("REALIZED P&L", f"{'+' if tm_acc['realized_pnl'] >= 0 else ''}{fmt_big_usd(tm_acc['realized_pnl'])}")
-    ac4.metric("UNREALIZED P&L", f"{'+' if unrl_pnl_a >= 0 else ''}{fmt_big_usd(unrl_pnl_a)}")
-    ac5.metric("ΚΛΕΙΣΤΑ TRADES", f"{len(tm_acc.get('closed_trades') or [])} / 30+")
-
-    with st.expander("⚙️ Ρύθμιση Ποσού Λογαριασμού ή 🗑️ DELETE (Διαγραφή Λογαριασμού & Journal)"):
-        rc1, rc2, rc3 = st.columns([1.5, 1.2, 1.3])
-        with rc1:
-            new_start_bal_a = st.number_input("Ποσό Λογαριασμού ($):", min_value=500.0, max_value=10_000_000.0, value=float(tm_acc["starting_balance"]), step=1000.0, key="acc_bal_input")
-        with rc2:
-            st.write("")
-            if st.button("💾 ΕΦΑΡΜΟΓΗ ΠΟΣΟΥ", use_container_width=True, key="acc_apply_bal"):
-                diff_a = new_start_bal_a - tm_acc["starting_balance"]
-                tm_acc["starting_balance"] = float(new_start_bal_a)
-                tm_acc["cash_balance"] = round(max(0.0, tm_acc["cash_balance"] + diff_a), 2)
-                save_tm_account(tm_acc)
-                st.success(f"Ο λογαριασμός ορίστηκε στα ${new_start_bal_a:,.0f}!")
-                st.rerun()
-        with rc3:
-            st.write("")
-            if st.button("🗑️ DELETE ΛΟΓΑΡΙΑΣΜΟ & JOURNAL", type="secondary", use_container_width=True, key="acc_delete_btn"):
-                fresh = default_tm_state(starting_balance=new_start_bal_a, start_date=t_cur_a, ticker=t_tk_a)
-                st.session_state["tm_acc"] = fresh
-                if os.path.exists(TM_JOURNAL_FILE):
-                    try:
-                        os.remove(TM_JOURNAL_FILE)
-                    except Exception:
-                        pass
-                save_tm_account(fresh)
-                st.toast("🗑️ Ο λογαριασμός & το Journal διαγράφηκαν!")
-                st.rerun()
-
-    st.divider()
-    # ORDER TICKET WITH BUY FULL (100%) vs BUY ΣΤΑΔΙΑΚΟ (40%) SIZING HELPER!
-    st.markdown("<div class='sec-hdr'>⚡ ΝΕΑ ΕΝΤΟΛΗ ΣΥΝΑΛΛΑΓΗΣ (BUY FULL 100% • BUY ΣΤΑΔΙΑΚΟ 40% • SHORT)</div>", unsafe_allow_html=True)
-    tk_ord_col, dt_ord_col = st.columns([1.5, 2.5])
-    with tk_ord_col:
-        ord_tk = st.text_input("🎯 Ticker Εντολής:", value=t_tk_a, key="acc_ord_tk_in").upper().strip() or "RKLB"
-    with dt_ord_col:
-        st.caption(f"Ημερομηνία εκτέλεσης: `{eval_dt_acc or date.today().strftime('%Y-%m-%d')}` — Ο Inspector υπολογίζει αυτόματα Stop-Loss, TP1, TP2 & Μακροχρόνιο Στόχο.")
-
-    mkt_ord = fetch_market_snapshot(ord_tk, as_of_date=eval_dt_acc)
-    if mkt_ord.get("ok"):
-        sec_ord = fetch_sec_company_data(ord_tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=eval_dt_acc)
-        ev_ord = score_company(mkt_ord, sec_ord, ism_mfg, ism_srv)
-        px_o = float(mkt_ord["price"])
-        atr_o = float(mkt_ord.get("atr14") or px_o * 0.05)
-
-        sug_sl_l = round(max(0.01, min(mkt_ord["support_lvl"], px_o - 1.5 * atr_o)), 2)
-        risk_ol = max(0.05, px_o - sug_sl_l)
-        sug_tp1_l = round(px_o + 2.0 * risk_ol, 2)
-        sug_tp2_l = round(px_o + 3.5 * risk_ol, 2)
-        sug_ltp_l = round(max(mkt_ord["high_9m"] * 1.15, px_o * 1.45), 2)
-
-        sug_sl_s = round(px_o + 1.5 * atr_o, 2)
-        risk_os = max(0.05, sug_sl_s - px_o)
-        sug_tp1_s = round(max(0.25, px_o - 2.0 * risk_os), 2)
-        sug_tp2_s = round(max(0.20, px_o - 3.5 * risk_os), 2)
-        sug_ltp_s = round(max(0.15, px_o * 0.65), 2)
-
-        st.markdown(
-            f"<div class='journal-box'>"
-            f"<b>🕵️ ΕΤΥΜΗΓΟΡΙΑ INSPECTOR ΓΙΑ {ord_tk} (@ ${px_o:.2f}):</b> <code>{ev_ord['action_grade']}</code> (Score {ev_ord['score']}/100)<br>"
-            f"• <b>Προτεινόμενο Sizing:</b> {ev_ord.get('sizing_plan', '')}<br>"
-            f"• <b>LONG:</b> SL <code>${sug_sl_l:.2f}</code> | TP1 <code>${sug_tp1_l:.2f}</code> | TP2 <code>${sug_tp2_l:.2f}</code> | 🏆 Μακροχρόνιο <code>${sug_ltp_l:.2f}</code><br>"
-            f"• <b>SHORT:</b> SL <code>${sug_sl_s:.2f}</code> | TP1 <code>${sug_tp1_s:.2f}</code> | TP2 <code>${sug_tp2_s:.2f}</code> | 🏆 Μακροχρόνιο <code>${sug_ltp_s:.2f}</code>"
-            f"</div>",
-            unsafe_allow_html=True,
+        render_inspector_tab_analysis(
+            "TRADE THE POOL DEMO EVALUATION (#709235)",
+            ttp_verd,
+            [
+                f"**Equity & Στόχος:** Balance `${tm_m['closed_balance']:,.0f}` (Αρχικό `${tm_m['start_eq']:,.0f}`) | Στόχος Profit Goal: **`${tm_m['profit_target_eq']:,.0f}`** (`+${tm_m['profit_goal_usd']:,.0f}` • Πρόοδος `{tm_m['progress_pct']:.1f}%`).",
+                f"**Περιορισμός 1 — Daily Pause (`-{ttp['daily_pause_pct']}%`):** Level `${tm_m['daily_pause_level']:,.0f}` — απομένουν **`${tm_m['daily_pause_left']:,.0f}`** σήμερα (με `0.25%` ρίσκο = `$2,500`, αντέχεις 4 συνεχόμενα στοπ πριν το pause!).",
+                f"**Περιορισμός 2 — Trailing Max Loss (`-{ttp['max_loss_pct']}%`):** HWM `${tm_m['hwm']:,.0f}` → Trailing Floor `${tm_m['trailing_floor']:,.0f}` — απομένουν **`${tm_m['max_loss_left']:,.0f}`**.",
+                f"**Περιορισμός 3 — Expiry Period:** `{tm_m['days_used']} / {tm_m['exp_limit']}` ημέρες (μένουν `{tm_m['days_left']}` μέρες).",
+            ],
+            ttp_act,
+            border_col=ttp_col,
         )
 
-        # Recommend 25% of cash for BUY FULL, 10% for BUY ΣΤΑΔΙΑΚΟ (40% of a full 25% position!)
-        alloc_frac = 0.25 if ev_ord.get("buy_tier") == "BUY_FULL" else 0.10
-        def_sh_a = max(1, int((tm_acc["cash_balance"] * alloc_frac) // max(0.01, px_o)))
+        # 4 VISUAL TRADING OBJECTIVES PROGRESS CARDS (EXACTLY MATCHING TRADE THE POOL DASHBOARD!)
+        ob1, ob2, ob3, ob4 = st.columns(4)
+        with ob1:
+            exp_pct = int(min(100, (tm_m["days_used"] / max(1, tm_m["exp_limit"])) * 100))
+            st.markdown(
+                f"<div class='libe-kpi-card'><div class='libe-kpi-top'><span>⏱️ EXPIRY PERIOD</span><span style='color:#38BDF8;'>In progress</span></div>"
+                f"<div class='libe-kpi-val' style='color:#F8FAFC;'>{tm_m['days_used']} / {tm_m['exp_limit']}</div>"
+                f"<div class='libe-bar-bg'><div class='libe-bar-fill-cyan' style='width:{max(4, exp_pct)}%;'></div></div>"
+                f"<div class='libe-kpi-sub'>{tm_m['exp_limit']} day limit ({tm_m['days_left']} left)</div></div>",
+                unsafe_allow_html=True,
+            )
+        with ob2:
+            dp_used_pct = int(min(100, max(0, (1.0 - tm_m["daily_pause_left"] / max(1.0, tm_m["daily_pause_limit"])) * 100)))
+            st.markdown(
+                f"<div class='libe-kpi-card'><div class='libe-kpi-top'><span>⏸️ DAILY PAUSE</span><span style='color:#34D399;'>Level ${tm_m['daily_pause_level']:,.0f}</span></div>"
+                f"<div class='libe-kpi-val' style='color:#34D399;'>${tm_m['daily_pause_left']:,.0f} left</div>"
+                f"<div class='libe-bar-bg'><div class='libe-bar-fill-green' style='width:{max(4, 100 - dp_used_pct)}%;'></div></div>"
+                f"<div class='libe-kpi-sub'>Limit: ${tm_m['daily_pause_limit']:,.0f} ({ttp['daily_pause_pct']:.1f}% daily)</div></div>",
+                unsafe_allow_html=True,
+            )
+        with ob3:
+            ml_rem_pct = int(min(100, max(0, (tm_m["max_loss_left"] / max(1.0, tm_m["max_loss_limit"])) * 100)))
+            st.markdown(
+                f"<div class='libe-kpi-card'><div class='libe-kpi-top'><span>🛡️ MAX LOSS</span><span style='color:#FACC15;'>Floor ${tm_m['trailing_floor']:,.0f}</span></div>"
+                f"<div class='libe-kpi-val' style='color:#F3D27A;'>${tm_m['max_loss_left']:,.0f} left</div>"
+                f"<div class='libe-bar-bg'><div class='libe-bar-fill-gold' style='width:{max(4, ml_rem_pct)}%;'></div></div>"
+                f"<div class='libe-kpi-sub'>Limit: ${tm_m['max_loss_limit']:,.0f} ({ttp['max_loss_pct']:.1f}% trailing)</div></div>",
+                unsafe_allow_html=True,
+            )
+        with ob4:
+            st.markdown(
+                f"<div class='libe-kpi-card'><div class='libe-kpi-top'><span>🎯 PROFIT GOAL</span><span style='color:#00FF9C;'>{tm_m['progress_pct']:.1f}%</span></div>"
+                f"<div class='libe-kpi-val' style='color:#00FF9C;'>${tm_m['realized_pnl']:+,.0f}</div>"
+                f"<div class='libe-bar-bg'><div class='libe-bar-fill-green' style='width:{max(3, int(tm_m['progress_pct']))}%;'></div></div>"
+                f"<div class='libe-kpi-sub'>Target: ${tm_m['profit_target_eq']:,.0f} (+${tm_m['profit_goal_usd']:,.0f})</div></div>",
+                unsafe_allow_html=True,
+            )
 
-        ot1, ot2, ot3, ot4, ot5 = st.columns([1.2, 1.2, 1.2, 1.2, 1.3])
-        with ot1:
-            side_c_a = st.selectbox("Κατεύθυνση", ["LONG (Αγορά)", "SHORT (Margin)"], key=f"acc_side_{ord_tk}_{eval_dt_acc}")
-        with ot2:
-            sh_in_a = st.number_input("Μετοχές (Shares):", min_value=0.01, value=float(max(1, def_sh_a)), step=1.0, key=f"acc_sh_{ord_tk}_{eval_dt_acc}")
-        with ot3:
-            sl_in_a = st.number_input("🛑 Stop-Loss ($):", min_value=0.01, value=float(sug_sl_l if side_c_a.startswith("LONG") else sug_sl_s), step=0.05, key=f"acc_sl_{ord_tk}_{eval_dt_acc}")
-        with ot4:
-            tp1_in_a = st.number_input("🎯 Πρόφιτ 1 ($):", min_value=0.01, value=float(sug_tp1_l if side_c_a.startswith("LONG") else sug_tp1_s), step=0.05, key=f"acc_tp1_{ord_tk}_{eval_dt_acc}")
-            tp2_in_a = st.number_input("🎯 Πρόφιτ 2 ($):", min_value=0.01, value=float(sug_tp2_l if side_c_a.startswith("LONG") else sug_tp2_s), step=0.05, key=f"acc_tp2_{ord_tk}_{eval_dt_acc}")
-        with ot5:
-            ltp_in_a = st.number_input("🏆 Μακροχρόνιο ($):", min_value=0.01, value=float(sug_ltp_l if side_c_a.startswith("LONG") else sug_ltp_s), step=0.10, key=f"acc_ltp_{ord_tk}_{eval_dt_acc}")
-            st.write("")
-            btn_lbl_a = "🟢 ΑΓΟΡΑ ΤΩΡΑ (LONG)" if side_c_a.startswith("LONG") else "🔴 ΣΟΡΤ ΤΩΡΑ (SHORT)"
-            if st.button(btn_lbl_a, type="primary", use_container_width=True, key="acc_exec_order_btn"):
-                notional_a = float(sh_in_a) * px_o
-                req_cash_a = notional_a if side_c_a.startswith("LONG") else (notional_a * 0.50)
-                if req_cash_a > tm_acc["cash_balance"] + 1e-6:
-                    st.error(f"Δεν φτάνουν τα διαθέσιμα μετρητά ({fmt_big_usd(tm_acc['cash_balance'])}) για εντολή {fmt_big_usd(req_cash_a)}!")
-                else:
-                    tm_acc["cash_balance"] = round(tm_acc["cash_balance"] - req_cash_a, 2)
-                    tm_acc["open_positions"].append({
-                        "id": f"{ord_tk}_{eval_dt_acc or 'LIVE'}_{len(tm_acc['open_positions'])+1}_{int(time.time())%1000}",
-                        "ticker": ord_tk,
-                        "side": "LONG" if side_c_a.startswith("LONG") else "SHORT",
-                        "shares": float(sh_in_a),
-                        "entry_price": round(px_o, 2),
-                        "stop_loss": round(float(sl_in_a), 2),
-                        "tp1": round(float(tp1_in_a), 2),
-                        "tp2": round(float(tp2_in_a), 2),
-                        "long_tp": round(float(ltp_in_a), 2),
-                        "opened_date": eval_dt_acc or date.today().strftime("%Y-%m-%d"),
-                        "margin_used": round(req_cash_a, 2) if side_c_a.startswith("SHORT") else 0.0,
-                    })
-                    save_tm_account(tm_acc)
-                    st.toast(f"✅ Άνοιξε {side_c_a} {sh_in_a:g} {ord_tk} @ ${px_o:.2f}!")
-                    st.rerun()
+        # TTP PERFORMANCE METRICS GRID (MIRRORING SCREENSHOT 2!)
+        st.write("")
+        tm1, tm2, tm3, tm4, tm5, tm6 = st.columns(6)
+        tm1.metric("NET PROFIT", f"${tm_m['realized_pnl']:+,.0f}", f"Equity ${tm_m['closed_balance']:,.0f}")
+        tm2.metric("WIN RATE", f"{tm_m['win_rate']:.1f}%", f"{tm_m['closed_count']} trades")
+        tm3.metric("PROFIT FACTOR", f"{tm_m['profit_factor']:.2f}", f"Exp ${tm_m['expectancy']:+,.0f}")
+        tm4.metric("BEST / BIGGEST LOSS", f"+${tm_m['best_profit']:,.0f}", f"-${tm_m['biggest_loss']:,.0f}")
+        tm5.metric("GROSS P / GROSS L", f"+${tm_m['gross_profit']:,.0f}", f"-${tm_m['gross_loss']:,.0f}")
+        tm6.metric("AVG TRADE SIZE", fmt_big_usd(tm_m["avg_trade_size"]), f"HWM ${tm_m['hwm']:,.0f}")
 
-    # OPEN POSITIONS
-    if open_pos_a:
-        st.markdown("<div class='sec-hdr'>📂 ΑΝΟΙΚΤΕΣ ΘΕΣΕΙΣ (ΚΛΕΙΣΙΜΟ Ή ΔΙΑΚΡΑΤΗΣΗ)</div>", unsafe_allow_html=True)
-        for p in list(open_pos_a):
-            m_p = pos_snap_cache.get(p["id"]) or {}
-            px_p = m_p["price"] if m_p.get("ok") else p["entry_price"]
-            pnl_p, pct_p = compute_pos_unrealized_pnl(p, px_p)
-            pnl_col = "#00FF9C" if pnl_p >= 0 else "#FF3355"
-            pc1, pc2 = st.columns([3.8, 1.2])
-            with pc1:
+        # OPEN TTP GAP POSITIONS (1-CLICK CLOSE AT TP1 / TP2 / SL / CUSTOM EXIT!)
+        st.markdown("<div class='sec-hdr'>📂 ΑΝΟΙΚΤΕΣ ΕΝΤΟΛΕΣ GAPS (TRADE THE POOL DEMO)</div>", unsafe_allow_html=True)
+        ttp_opens = ttp.get("open_trades") or []
+        if ttp_opens:
+            for op_t in list(ttp_opens):
                 st.markdown(
-                    f"<div class='intel-box mono' style='font-size:0.84rem;'>"
-                    f"<b>{p['side']} {p['shares']:g} {p['ticker']}</b> (Άνοιξε {p['opened_date']} @ <b>${p['entry_price']:.2f}</b> | Τώρα: <b>${px_p:.2f}</b>) "
-                    f"&nbsp;|&nbsp; P&amp;L: <span style='color:{pnl_col}; font-weight:700;'>{pnl_p:+,.2f}$ ({pct_p:+.1f}%)</span><br>"
-                    f"<span style='color:#94A3B8; font-size:0.78rem;'>🛑 SL: ${p.get('stop_loss', 0):.2f} | 🎯 TP1: ${p.get('tp1', 0):.2f} | 🎯 TP2: ${p.get('tp2', 0):.2f} | 🏆 Μακροχρόνιο: ${p.get('long_tp', 0):.2f}</span>"
+                    f"<div class='intel-box mono' style='font-size:0.84rem; border-left-color:#00FF9C;'>"
+                    f"<b>{op_t['side']} {op_t['shares']:,} {op_t['ticker']}</b> ({op_t.get('order_type', '')}) | "
+                    f"Entry <b>${op_t['entry']:.2f}</b> | 🛑 SL <b>${op_t['sl']:.2f}</b> | 🎯 TP1 <b>${op_t['tp1']:.2f}</b> | 🏆 TP2 <b>${op_t['tp2']:.2f}</b><br>"
+                    f"<span style='color:#94A3B8; font-size:0.78rem;'>Άνοιξε: {op_t['opened_date']} | Ρίσκο: -${op_t['risk_usd']:,.0f} | Αξία Θέσης: ${op_t['notional_usd']:,.0f} | {op_t.get('notes', '')}</span>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
-            with pc2:
-                st.write("")
-                if st.button(f"🔒 ΚΛΕΙΣΙΜΟ {p['ticker']}", key=f"acc_close_pos_{p['id']}", use_container_width=True):
-                    tm_acc = close_tm_position(tm_acc, p["id"], px_p, eval_dt_acc or date.today().strftime("%Y-%m-%d"), "Χειροκίνητο κλείσιμο από χρήστη")
-                    save_tm_account(tm_acc)
-                    st.toast(f"🔒 Έκλεισε {p['ticker']} ({pnl_p:+.2f}$)")
+                cl1, cl2, cl3, cl4, cl5 = st.columns([1.2, 1.0, 1.0, 1.0, 1.2])
+                with cl1:
+                    cust_exit_p = st.number_input("Τιμή Κλεισίματος ($):", min_value=0.01, value=float(op_t["entry"]), step=0.05, key=f"ttp_ce_{op_t['id']}")
+                def _close_ttp_tr(tr_obj, exit_p, rsn_s):
+                    sh_n = int(tr_obj["shares"])
+                    ep_n = float(tr_obj["entry"])
+                    pnl_n = ((exit_p - ep_n) * sh_n) if tr_obj["side"] == "LONG" else ((ep_n - exit_p) * sh_n)
+                    r_n = round(pnl_n / max(1.0, float(tr_obj.get("risk_usd", 1.0))), 2)
+                    ttp["open_trades"] = [x for x in ttp["open_trades"] if x["id"] != tr_obj["id"]]
+                    ttp["closed_trades"].append({
+                        "Ημ. Κλεισίματος": date.today().strftime("%Y-%m-%d"),
+                        "closed_date": date.today().strftime("%Y-%m-%d"),
+                        "Ticker": tr_obj["ticker"],
+                        "Side": tr_obj["side"],
+                        "Shares": sh_n,
+                        "Entry ($)": round(ep_n, 2),
+                        "Exit ($)": round(exit_p, 2),
+                        "notional_usd": float(tr_obj.get("notional_usd", sh_n * ep_n)),
+                        "pnl_usd": round(pnl_n, 2),
+                        "R": r_n,
+                        "Λόγος": rsn_s,
+                    })
+                    new_m = compute_ttp_metrics(ttp)
+                    ttp["hwm_equity"] = new_m["hwm"]
+                    save_ttp_demo(ttp)
+                    st.toast(f"🔒 Έκλεισε {tr_obj['ticker']} @ ${exit_p:.2f} → {pnl_n:+,.0f}$ ({r_n:+.2f}R)")
                     st.rerun()
 
-    # CLOSED TRADES JOURNAL + EXPECTANCY
-    closed_list_a = tm_acc.get("closed_trades") or []
-    st.markdown("<div class='sec-hdr'>📓 JOURNAL ΚΛΕΙΣΤΩΝ TRADES &amp; EXPECTANCY REPORT</div>", unsafe_allow_html=True)
-    if closed_list_a:
-        st.dataframe(pd.DataFrame(closed_list_a), use_container_width=True, hide_index=True, key="acc_closed_df")
-        exp_st = compute_expectancy_stats(closed_list_a)
-        exp_col = "#00FF9C" if exp_st["expectancy_usd"] >= 0 else "#FF3355"
-        st.markdown(
-            f"<div class='expectancy-box'>"
-            f"<div style='font-size:1.02rem; font-weight:700; color:#00FF9C;'>📊 EXPECTANCY REPORT ({exp_st['count']} ΚΛΕΙΣΤΑ TRADES)</div>"
-            f"<div style='margin-top:6px;'>"
-            f"• <b>Mathematical Expectancy ανά Trade:</b> <span style='color:{exp_col}; font-size:1.15rem; font-weight:700;'>{exp_st['expectancy_usd']:+,.2f}$</span><br>"
-            f"• <b>Win Rate:</b> <code>{exp_st['win_rate_pct']:.1f}%</code> ({exp_st['wins']}W / {exp_st['losses']}L) &nbsp;|&nbsp; "
-            f"<b>Avg Win:</b> <code>+${exp_st['avg_win']:,.2f}</code> &nbsp;|&nbsp; <b>Avg Loss:</b> <code>-${exp_st['avg_loss']:,.2f}</code><br>"
-            f"• <b>Payoff Ratio (R:R):</b> <code>{exp_st['payoff_ratio']:.2f}</code> &nbsp;|&nbsp; "
-            f"<b>Profit Factor:</b> <code>{exp_st['profit_factor']:.2f}</code> &nbsp;|&nbsp; "
-            f"<b>Συνολικό Realized P&amp;L:</b> <code>{exp_st['total_pnl']:+,.2f}$</code>"
-            f"</div></div>",
-            unsafe_allow_html=True,
+                with cl2:
+                    st.write("")
+                    if st.button(f"🛑 SL (${op_t['sl']:.2f})", use_container_width=True, key=f"ttp_csl_{op_t['id']}"):
+                        _close_ttp_tr(op_t, float(op_t["sl"]), "🛑 Stop-Loss")
+                with cl3:
+                    st.write("")
+                    if st.button(f"🎯 TP1 (${op_t['tp1']:.2f})", use_container_width=True, key=f"ttp_ctp1_{op_t['id']}"):
+                        _close_ttp_tr(op_t, float(op_t["tp1"]), "🎯 Target 1")
+                with cl4:
+                    st.write("")
+                    if st.button(f"🏆 TP2 (${op_t['tp2']:.2f})", use_container_width=True, key=f"ttp_ctp2_{op_t['id']}"):
+                        _close_ttp_tr(op_t, float(op_t["tp2"]), "🏆 Target 2")
+                with cl5:
+                    st.write("")
+                    if st.button("🔒 Κλείσιμο Τιμής", type="primary", use_container_width=True, key=f"ttp_ccust_{op_t['id']}"):
+                        _close_ttp_tr(op_t, float(cust_exit_p), "🔒 Χειροκίνητο Κλείσιμο")
+        else:
+            st.info("ℹ️ Δεν έχεις ανοικτά Gap trades στο TTP Journal. Πήγαινε **🎯 ALPHA HUNTERS → 🎯 Gappers & Breakdowns** για να δεις έτοιμο πλάνο (με ακριβή Shares & Ρίσκο) και να το καταχωρήσεις με 1 κλικ!")
+
+        # MANUAL GAP TRADE LOGGER (SYNC ANY TRADE FROM TRADE THE POOL PLATFORM!)
+        with st.expander("➕ Χειροκίνητη Καταχώρηση Κλειστού Trade από Trade The Pool", expanded=False):
+            m1, m2, m3, m4, m5, m6 = st.columns(6)
+            with m1:
+                mt_tk = st.text_input("Ticker:", value="NVDA", key="ttp_m_tk").upper().strip()
+            with m2:
+                mt_side = st.selectbox("Side:", ["LONG", "SHORT"], key="ttp_m_side")
+            with m3:
+                mt_sh = st.number_input("Shares:", min_value=1, value=1000, step=100, key="ttp_m_sh")
+            with m4:
+                mt_en = st.number_input("Entry ($):", min_value=0.10, value=100.0, step=0.50, key="ttp_m_en")
+            with m5:
+                mt_ex = st.number_input("Exit ($):", min_value=0.10, value=102.5, step=0.50, key="ttp_m_ex")
+            with m6:
+                mt_rsk = st.number_input("Ρίσκο ($):", min_value=50.0, value=2500.0, step=250.0, key="ttp_m_rsk")
+            if st.button("💾 ΑΠΟΘΗΚΕΥΣΗ TRADE ΣΤΟ TTP JOURNAL", type="primary", use_container_width=True, key="ttp_m_save_btn"):
+                m_pnl = ((mt_ex - mt_en) * mt_sh) if mt_side == "LONG" else ((mt_en - mt_ex) * mt_sh)
+                m_r = round(m_pnl / max(1.0, mt_rsk), 2)
+                ttp["closed_trades"].append({
+                    "Ημ. Κλεισίματος": date.today().strftime("%Y-%m-%d"),
+                    "closed_date": date.today().strftime("%Y-%m-%d"),
+                    "Ticker": mt_tk, "Side": mt_side, "Shares": int(mt_sh),
+                    "Entry ($)": round(mt_en, 2), "Exit ($)": round(mt_ex, 2),
+                    "notional_usd": round(mt_sh * mt_en, 2), "pnl_usd": round(m_pnl, 2),
+                    "R": m_r, "Λόγος": "📝 Χειροκίνητη Καταχώρηση TTP",
+                })
+                ttp["hwm_equity"] = compute_ttp_metrics(ttp)["hwm"]
+                save_ttp_demo(ttp)
+                st.toast(f"💾 Αποθηκεύτηκε {mt_side} {mt_tk}: {m_pnl:+,.0f}$ ({m_r:+.2f}R)")
+                st.rerun()
+
+        # DAILY SUMMARY + CLOSED TRADES JOURNAL
+        jc1, jc2 = st.columns([1.0, 1.6])
+        with jc1:
+            st.markdown("<div class='sec-hdr'>📅 DAILY SUMMARY</div>", unsafe_allow_html=True)
+            if tm_m["daily_rows"]:
+                st.dataframe(pd.DataFrame(tm_m["daily_rows"]), use_container_width=True, hide_index=True, key="ttp_daily_df")
+            else:
+                st.caption(f"Σήμερα ({date.today().strftime('%d %b')}): 0 trades • 0% Drawdown • $0 Result")
+        with jc2:
+            st.markdown("<div class='sec-hdr'>📓 TTP CLOSED GAP TRADES</div>", unsafe_allow_html=True)
+            if ttp.get("closed_trades"):
+                show_cols = [c for c in ["Ημ. Κλεισίματος", "Ticker", "Side", "Shares", "Entry ($)", "Exit ($)", "pnl_usd", "R", "Λόγος"] if c in ttp["closed_trades"][0]]
+                df_cl = pd.DataFrame(ttp["closed_trades"])[show_cols].rename(columns={"pnl_usd": "P&L ($)"})
+                st.dataframe(df_cl, use_container_width=True, hide_index=True, key="ttp_closed_df")
+            else:
+                st.caption("Δεν υπάρχουν ακόμα κλειστά trades στο Trade The Pool Journal.")
+
+        # SETTINGS / EDIT RULES / RESET TTP EVALUATION
+        with st.expander("⚙️ Ρυθμίσεις Κανόνων Trade The Pool (ή αλλαγή σε Real Funded Account) / Reset", expanded=False):
+            ts1, ts2, ts3, ts4 = st.columns(4)
+            with ts1:
+                n_eq = st.number_input("Αρχικό Equity ($):", min_value=5000.0, max_value=5_000_000.0, value=float(ttp["starting_equity"]), step=25_000.0, key="ttp_set_eq")
+                n_exp = st.number_input("Expiry Days Limit:", min_value=5, max_value=180, value=int(ttp["expiry_days_limit"]), step=1, key="ttp_set_exp")
+            with ts2:
+                n_dp = st.number_input("Daily Pause (%):", min_value=0.5, max_value=10.0, value=float(ttp["daily_pause_pct"]), step=0.25, key="ttp_set_dp")
+                n_ml = st.number_input("Max Trailing Loss (%):", min_value=1.0, max_value=20.0, value=float(ttp["max_loss_pct"]), step=0.5, key="ttp_set_ml")
+            with ts3:
+                n_pg = st.number_input("Profit Goal (%):", min_value=1.0, max_value=30.0, value=float(ttp["profit_goal_pct"]), step=0.5, key="ttp_set_pg")
+                n_rk = st.number_input("Default Ρίσκο/Trade (%):", min_value=0.10, max_value=2.0, value=float(ttp["risk_per_trade_pct"]), step=0.05, key="ttp_set_rk")
+            with ts4:
+                n_id = st.text_input("Account ID / Label:", value=str(ttp["account_id"]), key="ttp_set_id")
+                n_sdate = st.date_input("Ημ. Έναρξης Evaluation:", value=_safe_parse_date(ttp.get("start_date", ""), date.today(), date(2024, 1, 1), date.today()), min_value=date(2024, 1, 1), max_value=date.today(), key="ttp_set_sd")
+            sb_a, sb_b = st.columns(2)
+            with sb_a:
+                if st.button("💾 ΑΠΟΘΗΚΕΥΣΗ ΚΑΝΟΝΩΝ TTP", type="primary", use_container_width=True, key="ttp_save_rules_btn"):
+                    ttp.update({
+                        "account_id": n_id, "start_date": n_sdate.strftime("%Y-%m-%d"),
+                        "starting_equity": float(n_eq), "expiry_days_limit": int(n_exp),
+                        "daily_pause_pct": float(n_dp), "max_loss_pct": float(n_ml),
+                        "profit_goal_pct": float(n_pg), "risk_per_trade_pct": float(n_rk),
+                    })
+                    ttp["hwm_equity"] = max(float(n_eq), compute_ttp_metrics(ttp)["hwm"])
+                    save_ttp_demo(ttp)
+                    st.toast("✅ Οι κανόνες του Trade The Pool ενημερώθηκαν!")
+                    st.rerun()
+            with sb_b:
+                if st.button("🗑️ RESET DEMO EVALUATION (ΜΗΔΕΝΙΣΜΟΣ)", use_container_width=True, key="ttp_reset_btn"):
+                    fresh_ttp = default_ttp_demo_state()
+                    save_ttp_demo(fresh_ttp)
+                    st.toast("🗑️ Το Trade The Pool Demo μηδενίστηκε στα $1,000,000!")
+                    st.rerun()
+
+    # ==========================================================================
+    # ACCOUNT TAB 2: 📈 SWING PORTFOLIO ACCOUNT (ΜΕΤΟΧΕΣ ΠΟΥ ΚΡΑΤΑΜΕ — BUY FULL / ΣΤΑΔΙΑΚΟ!)
+    # ==========================================================================
+    with acc_t2:
+        sw = load_swing_account()
+        sw_opens = sw.get("open_positions") or []
+        sw_unrl, sw_val = 0.0, 0.0
+        sw_px_map = {}
+        for sp in sw_opens:
+            msw = fetch_market_snapshot(sp["ticker"])
+            px_s = msw["price"] if msw.get("ok") else sp["entry_price"]
+            sw_px_map[sp["id"]] = px_s
+            sw_unrl += (px_s - float(sp["entry_price"])) * float(sp["shares"])
+            sw_val += float(sp["shares"]) * px_s
+        sw_eq = float(sw["cash_balance"]) + sw_val
+        sw_ret = (sw_eq / max(1.0, float(sw["starting_balance"])) - 1.0) * 100.0
+
+        render_inspector_tab_analysis(
+            "SWING PORTFOLIO (ΜΕΤΟΧΕΣ ΠΟΥ ΚΡΑΤΑΜΕ)",
+            f"📈 Swing Equity: {fmt_big_usd(sw_eq)} ({sw_ret:+.1f}%) | Ανοικτές Μετοχές: {len(sw_opens)}",
+            [
+                f"**Ρευστότητα:** Μετρητά `{fmt_big_usd(sw['cash_balance'])}` | Αξία Μετοχών `{fmt_big_usd(sw_val)}` | Unrealized P&L `{sw_unrl:+,.0f}$`.",
+                "**Κανόνας Swing Inspector:** Για **🔥 BUY FULL** μπαίνουμε με 100% της προγραμματισμένης θέσης — για **🟢 BUY ΣΤΑΔΙΑΚΟ** μπαίνουμε 40% τώρα και 60% στο Breakout!",
+            ],
+            "Κρατάμε τις μετοχές όσο είναι πάνω από EMA50 / Λευκή Γραμμή & παίρνουμε 50% κέρδος στο 2x!",
+            border_col="#00FF9C" if sw_ret >= 0 else "#FACC15",
         )
-    else:
-        st.info("ℹ️ Το Journal είναι άδειο ακόμα. Κλείσε ένα trade για να εμφανιστούν τα στατιστικά Expectancy.")
+
+        s_m1, s_m2, s_m3, s_m4 = st.columns(4)
+        s_m1.metric("SWING EQUITY", fmt_big_usd(sw_eq), f"{sw_ret:+.1f}%")
+        s_m2.metric("ΔΙΑΘΕΣΙΜΑ CASH", fmt_big_usd(sw["cash_balance"]))
+        s_m3.metric("UNREALIZED P&L", f"{sw_unrl:+,.0f}$")
+        s_m4.metric("REALIZED P&L", f"{sw['realized_pnl']:+,.0f}$")
+
+        with st.expander("➕ Αγορά Μετοχής στο Swing Portfolio (ή Ρύθμιση Κεφαλαίου)", expanded=True):
+            sw1, sw2, sw3, sw4, sw5 = st.columns([1.2, 1.1, 1.1, 1.1, 1.3])
+            with sw1:
+                sw_tk = st.text_input("Ticker Swing:", value="RKLB", key="sw_add_tk").upper().strip()
+            with sw2:
+                sw_tier = st.selectbox("Τύπος BUY:", ["🔥 BUY FULL (100%)", "🟢 BUY ΣΤΑΔΙΑΚΟ (40%)"], key="sw_add_tier")
+            with sw3:
+                sw_sh = st.number_input("Μετοχές:", min_value=0.1, value=50.0, step=5.0, key="sw_add_sh")
+            with sw4:
+                sw_px_in = st.number_input("Τιμή Αγοράς ($):", min_value=0.05, value=25.0, step=0.25, key="sw_add_px")
+            with sw5:
+                sw_sl_in = st.number_input("Stop-Loss ($):", min_value=0.05, value=21.0, step=0.25, key="sw_add_sl")
+                if st.button("🟢 ΑΓΟΡΑ SWING", type="primary", use_container_width=True, key="sw_buy_btn"):
+                    cost_s = float(sw_sh) * float(sw_px_in)
+                    if cost_s > sw["cash_balance"] + 1e-6:
+                        st.error(f"Δεν φτάνουν τα Swing Cash ({fmt_big_usd(sw['cash_balance'])}) για {fmt_big_usd(cost_s)}.")
+                    else:
+                        sw["cash_balance"] = round(sw["cash_balance"] - cost_s, 2)
+                        sw["open_positions"].append({
+                            "id": f"SW_{sw_tk}_{int(time.time())%100000}",
+                            "ticker": sw_tk, "tier": sw_tier, "shares": float(sw_sh),
+                            "entry_price": round(float(sw_px_in), 2), "stop_loss": round(float(sw_sl_in), 2),
+                            "opened_date": date.today().strftime("%Y-%m-%d"),
+                        })
+                        save_swing_account(sw)
+                        st.toast(f"📈 Προστέθηκε Swing {sw_tk} ({sw_sh:g} sh @ ${sw_px_in:.2f})!")
+                        st.rerun()
+
+            swc1, swc2 = st.columns([1.6, 1.0])
+            with swc1:
+                new_sw_bal = st.number_input("Αρχικό Κεφάλαιο Swing ($):", min_value=500.0, max_value=5_000_000.0, value=float(min(5_000_000.0, max(500.0, float(sw["starting_balance"])))), step=1000.0, key="sw_set_bal")
+            with swc2:
+                st.write("")
+                if st.button("💾 ΕΦΑΡΜΟΓΗ SWING ΚΕΦΑΛΑΙΟΥ", use_container_width=True, key="sw_apply_bal"):
+                    d_sw = new_sw_bal - float(sw["starting_balance"])
+                    sw["starting_balance"] = float(new_sw_bal)
+                    sw["cash_balance"] = round(max(0.0, float(sw["cash_balance"]) + d_sw), 2)
+                    save_swing_account(sw)
+                    st.rerun()
+
+        if sw_opens:
+            st.markdown("<div class='sec-hdr'>📂 ΑΝΟΙΚΤΕΣ SWING ΜΕΤΟΧΕΣ</div>", unsafe_allow_html=True)
+            for sp in list(sw_opens):
+                px_l = sw_px_map.get(sp["id"], sp["entry_price"])
+                sp_pnl = (px_l - float(sp["entry_price"])) * float(sp["shares"])
+                sp_pct = (px_l / max(0.01, float(sp["entry_price"])) - 1.0) * 100.0
+                sc_c = "#00FF9C" if sp_pnl >= 0 else "#FF3355"
+                c_s1, c_s2 = st.columns([3.8, 1.2])
+                with c_s1:
+                    st.markdown(
+                        f"<div class='intel-box mono' style='font-size:0.84rem;'>"
+                        f"<b>{sp['ticker']}</b> ({sp.get('tier', 'SWING')}) — {sp['shares']:g} sh @ <b>${sp['entry_price']:.2f}</b> → Live <b>${px_l:.2f}</b> "
+                        f"| P&amp;L: <span style='color:{sc_c}; font-weight:700;'>{sp_pnl:+,.0f}$ ({sp_pct:+.1f}%)</span> | 🛑 SL: ${sp.get('stop_loss', 0):.2f}</div>",
+                        unsafe_allow_html=True,
+                    )
+                with c_s2:
+                    if st.button(f"🔒 Πώληση {sp['ticker']}", key=f"sw_sell_{sp['id']}", use_container_width=True):
+                        sw["open_positions"] = [x for x in sw["open_positions"] if x["id"] != sp["id"]]
+                        sw["cash_balance"] = round(sw["cash_balance"] + float(sp["shares"]) * px_l, 2)
+                        sw["realized_pnl"] = round(sw["realized_pnl"] + sp_pnl, 2)
+                        sw["closed_trades"].append({
+                            "Ticker": sp["ticker"], "Shares": sp["shares"], "Entry ($)": sp["entry_price"],
+                            "Exit ($)": round(px_l, 2), "P&L ($)": round(sp_pnl, 2), "Απόδοση %": round(sp_pct, 1),
+                            "Κλείσιμο": date.today().strftime("%Y-%m-%d"),
+                        })
+                        save_swing_account(sw)
+                        st.rerun()
+        if sw.get("closed_trades"):
+            st.markdown("<div class='sec-hdr'>📓 ΚΛΕΙΣΤΑ SWING TRADES</div>", unsafe_allow_html=True)
+            st.dataframe(pd.DataFrame(sw["closed_trades"]), use_container_width=True, hide_index=True, key="sw_closed_df")
+
+    # ==========================================================================
+    # ACCOUNT TAB 3: ⏳ TIME MACHINE ACCOUNT (BACKTEST PORTFOLIO & JOURNAL)
+    # ==========================================================================
+    with acc_t3:
+        tm_acc = load_tm_account()
+        t_tk_a = tm_acc.get("active_ticker") or "RKLB"
+        t_cur_a = tm_acc.get("cur_date") or date.today().strftime("%Y-%m-%d")
+
+        acc_mode = st.radio(
+            "Τιμές Αποτίμησης Time Machine Λογαριασμού:",
+            [f"⏳ Ημερομηνία Time Machine ({t_cur_a})", "🟢 Τωρινές Live Τιμές (Σήμερα)"],
+            horizontal=True,
+            key="acc_valuation_mode",
+        )
+        eval_dt_acc = t_cur_a if acc_mode.startswith("⏳") else None
+
+        unrl_pnl_a, pos_mkt_val_a = 0.0, 0.0
+        open_pos_a = tm_acc.get("open_positions") or []
+        pos_snap_cache = {}
+        for op in open_pos_a:
+            m_p = fetch_market_snapshot(op["ticker"], as_of_date=eval_dt_acc)
+            pos_snap_cache[op["id"]] = m_p
+            if m_p.get("ok"):
+                p_pnl, _ = compute_pos_unrealized_pnl(op, m_p["price"])
+                unrl_pnl_a += p_pnl
+                if op["side"] == "LONG":
+                    pos_mkt_val_a += float(op["shares"]) * m_p["price"]
+                else:
+                    pos_mkt_val_a += float(op.get("margin_used") or 0.0) + p_pnl
+
+        equity_now_a = tm_acc["cash_balance"] + pos_mkt_val_a
+        total_acc_ret_a = (equity_now_a / max(1.0, tm_acc["starting_balance"]) - 1.0) * 100.0
+
+        av_v, av_b, av_act, av_col = analyze_account_inspector(tm_acc, equity_now_a, unrl_pnl_a, open_pos_a)
+        render_inspector_tab_analysis("TIME MACHINE ACCOUNT & ΔΙΑΧΕΙΡΙΣΗ ΡΙΣΚΟΥ", av_v, av_b, av_act, border_col=av_col)
+
+        ac1, ac2, ac3, ac4, ac5 = st.columns([1.4, 1.4, 1.4, 1.4, 1.3])
+        ac1.metric("ΚΕΦΑΛΑΙΟ (EQUITY)", fmt_big_usd(equity_now_a), f"{total_acc_ret_a:+.1f}% vs Αρχικό")
+        ac2.metric("ΔΙΑΘΕΣΙΜΑ ΜΕΤΡΗΤΑ", fmt_big_usd(tm_acc["cash_balance"]))
+        ac3.metric("REALIZED P&L", f"{'+' if tm_acc['realized_pnl'] >= 0 else ''}{fmt_big_usd(tm_acc['realized_pnl'])}")
+        ac4.metric("UNREALIZED P&L", f"{'+' if unrl_pnl_a >= 0 else ''}{fmt_big_usd(unrl_pnl_a)}")
+        ac5.metric("ΚΛΕΙΣΤΑ TRADES", f"{len(tm_acc.get('closed_trades') or [])} / 30+")
+
+        with st.expander("⚙️ Ρύθμιση Ποσού Λογαριασμού ή 🗑️ DELETE"):
+            rc1, rc2, rc3 = st.columns([1.5, 1.2, 1.3])
+            with rc1:
+                new_start_bal_a = st.number_input("Ποσό Λογαριασμού ($):", min_value=500.0, max_value=10_000_000.0, value=float(min(10_000_000.0, max(500.0, float(tm_acc["starting_balance"])))), step=1000.0, key="acc_bal_input")
+            with rc2:
+                st.write("")
+                if st.button("💾 ΕΦΑΡΜΟΓΗ ΠΟΣΟΥ", use_container_width=True, key="acc_apply_bal"):
+                    diff_a = new_start_bal_a - tm_acc["starting_balance"]
+                    tm_acc["starting_balance"] = float(new_start_bal_a)
+                    tm_acc["cash_balance"] = round(max(0.0, tm_acc["cash_balance"] + diff_a), 2)
+                    save_tm_account(tm_acc)
+                    st.rerun()
+            with rc3:
+                st.write("")
+                if st.button("🗑️ DELETE ΛΟΓΑΡΙΑΣΜΟ & JOURNAL", type="secondary", use_container_width=True, key="acc_delete_btn"):
+                    fresh = default_tm_state(starting_balance=new_start_bal_a, start_date=t_cur_a, ticker=t_tk_a)
+                    st.session_state["tm_acc"] = fresh
+                    if os.path.exists(TM_JOURNAL_FILE):
+                        try:
+                            os.remove(TM_JOURNAL_FILE)
+                        except Exception:
+                            pass
+                    save_tm_account(fresh)
+                    st.rerun()
+
+        st.divider()
+        st.markdown("<div class='sec-hdr'>⚡ ΝΕΑ ΕΝΤΟΛΗ TIME MACHINE (BUY FULL 100% • BUY ΣΤΑΔΙΑΚΟ 40% • SHORT)</div>", unsafe_allow_html=True)
+        ord_tk = st.text_input("🎯 Ticker Εντολής:", value=t_tk_a, key="acc_ord_tk_in").upper().strip() or "RKLB"
+        mkt_ord = fetch_market_snapshot(ord_tk, as_of_date=eval_dt_acc)
+        if mkt_ord.get("ok"):
+            sec_ord = fetch_sec_company_data(ord_tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=eval_dt_acc)
+            ev_ord = score_company(mkt_ord, sec_ord, ism_mfg, ism_srv)
+            px_o = float(mkt_ord["price"])
+            atr_o = float(mkt_ord.get("atr14") or px_o * 0.05)
+
+            sug_sl_l = round(max(0.01, min(mkt_ord["support_lvl"], px_o - 1.5 * atr_o)), 2)
+            risk_ol = max(0.05, px_o - sug_sl_l)
+            sug_tp1_l = round(px_o + 2.0 * risk_ol, 2)
+            sug_tp2_l = round(px_o + 3.5 * risk_ol, 2)
+            sug_ltp_l = round(max(mkt_ord["high_9m"] * 1.15, px_o * 1.45), 2)
+            sug_sl_s = round(px_o + 1.5 * atr_o, 2)
+            risk_os = max(0.05, sug_sl_s - px_o)
+            sug_tp1_s = round(max(0.25, px_o - 2.0 * risk_os), 2)
+            sug_tp2_s = round(max(0.20, px_o - 3.5 * risk_os), 2)
+            sug_ltp_s = round(max(0.15, px_o * 0.65), 2)
+
+            st.markdown(
+                f"<div class='journal-box'><b>🕵️ INSPECTOR ({ord_tk} @ ${px_o:.2f}):</b> <code>{ev_ord['action_grade']}</code> ({ev_ord['score']}/100) — {ev_ord.get('sizing_plan', '')}</div>",
+                unsafe_allow_html=True,
+            )
+            alloc_frac = 0.25 if ev_ord.get("buy_tier") == "BUY_FULL" else 0.10
+            def_sh_a = max(1, int((tm_acc["cash_balance"] * alloc_frac) // max(0.01, px_o)))
+
+            ot1, ot2, ot3, ot4, ot5 = st.columns([1.2, 1.2, 1.2, 1.2, 1.3])
+            with ot1:
+                side_c_a = st.selectbox("Κατεύθυνση", ["LONG (Αγορά)", "SHORT (Margin)"], key=f"acc_side_{ord_tk}_{eval_dt_acc}")
+            with ot2:
+                sh_in_a = st.number_input("Μετοχές (Shares):", min_value=0.01, value=float(max(1, def_sh_a)), step=1.0, key=f"acc_sh_{ord_tk}_{eval_dt_acc}")
+            with ot3:
+                sl_in_a = st.number_input("🛑 Stop-Loss ($):", min_value=0.01, value=float(sug_sl_l if side_c_a.startswith("LONG") else sug_sl_s), step=0.05, key=f"acc_sl_{ord_tk}_{eval_dt_acc}")
+            with ot4:
+                tp1_in_a = st.number_input("🎯 Πρόφιτ 1 ($):", min_value=0.01, value=float(sug_tp1_l if side_c_a.startswith("LONG") else sug_tp1_s), step=0.05, key=f"acc_tp1_{ord_tk}_{eval_dt_acc}")
+                tp2_in_a = st.number_input("🎯 Πρόφιτ 2 ($):", min_value=0.01, value=float(sug_tp2_l if side_c_a.startswith("LONG") else sug_tp2_s), step=0.05, key=f"acc_tp2_{ord_tk}_{eval_dt_acc}")
+            with ot5:
+                ltp_in_a = st.number_input("🏆 Μακροχρόνιο ($):", min_value=0.01, value=float(sug_ltp_l if side_c_a.startswith("LONG") else sug_ltp_s), step=0.10, key=f"acc_ltp_{ord_tk}_{eval_dt_acc}")
+                st.write("")
+                btn_lbl_a = "🟢 ΑΓΟΡΑ ΤΩΡΑ (LONG)" if side_c_a.startswith("LONG") else "🔴 ΣΟΡΤ ΤΩΡΑ (SHORT)"
+                if st.button(btn_lbl_a, type="primary", use_container_width=True, key="acc_exec_order_btn"):
+                    notional_a = float(sh_in_a) * px_o
+                    req_cash_a = notional_a if side_c_a.startswith("LONG") else (notional_a * 0.50)
+                    if req_cash_a > tm_acc["cash_balance"] + 1e-6:
+                        st.error(f"Δεν φτάνουν τα διαθέσιμα μετρητά ({fmt_big_usd(tm_acc['cash_balance'])})!")
+                    else:
+                        tm_acc["cash_balance"] = round(tm_acc["cash_balance"] - req_cash_a, 2)
+                        tm_acc["open_positions"].append({
+                            "id": f"{ord_tk}_{eval_dt_acc or 'LIVE'}_{len(tm_acc['open_positions'])+1}_{int(time.time())%1000}",
+                            "ticker": ord_tk, "side": "LONG" if side_c_a.startswith("LONG") else "SHORT",
+                            "shares": float(sh_in_a), "entry_price": round(px_o, 2),
+                            "stop_loss": round(float(sl_in_a), 2), "tp1": round(float(tp1_in_a), 2),
+                            "tp2": round(float(tp2_in_a), 2), "long_tp": round(float(ltp_in_a), 2),
+                            "opened_date": eval_dt_acc or date.today().strftime("%Y-%m-%d"),
+                            "margin_used": round(req_cash_a, 2) if side_c_a.startswith("SHORT") else 0.0,
+                        })
+                        save_tm_account(tm_acc)
+                        st.toast(f"✅ Άνοιξε {side_c_a} {sh_in_a:g} {ord_tk} @ ${px_o:.2f}!")
+                        st.rerun()
+
+        if open_pos_a:
+            st.markdown("<div class='sec-hdr'>📂 ΑΝΟΙΚΤΕΣ ΘΕΣΕΙΣ TIME MACHINE</div>", unsafe_allow_html=True)
+            for p in list(open_pos_a):
+                m_p = pos_snap_cache.get(p["id"]) or {}
+                px_p = m_p["price"] if m_p.get("ok") else p["entry_price"]
+                pnl_p, pct_p = compute_pos_unrealized_pnl(p, px_p)
+                pnl_col = "#00FF9C" if pnl_p >= 0 else "#FF3355"
+                pc1, pc2 = st.columns([3.8, 1.2])
+                with pc1:
+                    st.markdown(
+                        f"<div class='intel-box mono' style='font-size:0.84rem;'><b>{p['side']} {p['shares']:g} {p['ticker']}</b> "
+                        f"(@ <b>${p['entry_price']:.2f}</b> → <b>${px_p:.2f}</b>) | P&amp;L: <span style='color:{pnl_col}; font-weight:700;'>{pnl_p:+,.2f}$ ({pct_p:+.1f}%)</span></div>",
+                        unsafe_allow_html=True,
+                    )
+                with pc2:
+                    if st.button(f"🔒 ΚΛΕΙΣΙΜΟ {p['ticker']}", key=f"acc_close_pos_{p['id']}", use_container_width=True):
+                        tm_acc = close_tm_position(tm_acc, p["id"], px_p, eval_dt_acc or date.today().strftime("%Y-%m-%d"), "Χειροκίνητο κλείσιμο")
+                        save_tm_account(tm_acc)
+                        st.rerun()
+
+        closed_list_a = tm_acc.get("closed_trades") or []
+        if closed_list_a:
+            st.markdown("<div class='sec-hdr'>📓 JOURNAL ΚΛΕΙΣΤΩΝ TRADES TIME MACHINE</div>", unsafe_allow_html=True)
+            st.dataframe(pd.DataFrame(closed_list_a), use_container_width=True, hide_index=True, key="acc_closed_df")
 
 
 # ==============================================================================
@@ -11160,11 +11896,14 @@ if _active_section == "tm":
     with bt_t1:
         tm_c1, tm_c2, tm_c3 = st.columns([1.4, 1.6, 1.5])
         with tm_c1:
+            _tm_max_dt = today_obj
+            _tm_min_dt = date(2021, 1, 1)
+            _tm_def_dt = _safe_parse_date(t_cur, date(2024, 8, 15), _tm_min_dt, _tm_max_dt)
             tm_start_date = st.date_input(
                 "📅 Ημερομηνία Ταξιδιού στον Χρόνο:",
-                value=datetime.strptime(t_cur, "%Y-%m-%d").date() if len(t_cur) == 10 else date(2024, 8, 15),
-                min_value=date(2021, 1, 1),
-                max_value=today_obj - timedelta(days=1),
+                value=_tm_def_dt,
+                min_value=_tm_min_dt,
+                max_value=_tm_max_dt,
                 key="tm_date_picker",
             )
         with tm_c2:
@@ -11381,11 +12120,14 @@ if _active_section == "tm":
         st.markdown("<div class='sec-hdr'>🧪 BACKTEST ΤΑΣΕΩΝ ΠΡΟΪΟΝΤΩΝ ΑΝΑ ΕΠΟΧΗ (TOP 100 • TOP 20 ΑΝΕΡΧΟΜΕΝΑ • ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ — ZERO LOOK-AHEAD!)</div>", unsafe_allow_html=True)
         pt_c1, pt_c2, pt_c3 = st.columns([1.3, 1.3, 1.4])
         with pt_c1:
+            _pt_max_dt = today_obj
+            _pt_min_dt = date(2021, 6, 1)
+            _pt_def_dt = _safe_parse_date(t_cur, date(2024, 8, 15), _pt_min_dt, _pt_max_dt)
             pt_era_dt = st.date_input(
                 "📅 Ημερομηνία Εποχής Προϊόντων:",
-                value=datetime.strptime(t_cur, "%Y-%m-%d").date() if len(t_cur) == 10 else date(2024, 8, 15),
-                min_value=date(2021, 6, 1),
-                max_value=today_obj - timedelta(days=1),
+                value=_pt_def_dt,
+                min_value=_pt_min_dt,
+                max_value=_pt_max_dt,
                 key="bt_prod_era_dt",
             )
             pt_era_str = pt_era_dt.strftime("%Y-%m-%d")
