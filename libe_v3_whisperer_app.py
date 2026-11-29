@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v14.1 FULL-MARKET 4,500+ FUNNEL (NYSE/NASDAQ LIVE + ~1,000 BACKTEST)",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v14.2 FULL-MARKET 4,500+ • WASHOUT LANDING + BACKLOG > 8 + PRODUCTS",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/14.1 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/14.2 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -4052,7 +4052,7 @@ def run_wealth_builder_hunter_scan(
                 sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
                 if ref_ts is not None:
                     sub = sub[sub.index <= ref_ts]
-                if len(sub) < 55:
+                if len(sub) < 25:
                     continue
                 scanned_ok += 1
 
@@ -4127,12 +4127,11 @@ def run_wealth_builder_hunter_scan(
                 floor_holding = (lo_10 >= base_lo * 0.985) and (px >= lo_10 * 1.005)
                 parallel_shelf = (rng_10_pct <= 24.0 and floor_holding) or (base_rng_pct <= 45.0 and floor_holding)
 
-                # Reject uncontrolled vertical falling knives making brand-new crash lows!
-                ema20_n = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
-                ema20_p = float(c.ewm(span=20, adjust=False).mean().iloc[-16])
+                # Check vertical slope vs 🧲 WASHOUT LANDING candidate (deep washout >=-58% landing on lower 32% support!)
+                ema20_s = c.ewm(span=20, adjust=False).mean()
+                ema20_n = float(ema20_s.iloc[-1])
+                ema20_p = float(ema20_s.iloc[-16]) if len(ema20_s) >= 16 else float(ema20_s.iloc[0])
                 slope20 = (ema20_n / max(0.01, ema20_p) - 1.0) * 100.0
-                if (not floor_holding) and slope20 < -14.0:
-                    continue
 
                 sma20 = c.rolling(20).mean()
                 std20 = c.rolling(20).std()
@@ -4147,13 +4146,15 @@ def run_wealth_builder_hunter_scan(
                 quiet_spikes = int(((rvol_s.tail(25) >= 1.50) & (pct_abs.tail(25) <= 0.12)).sum())
                 up_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) > 0)).sum())
                 dn_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) < 0)).sum())
+                max_rvol_5d = float(rvol_s.tail(5).max())
+                last_day_chg = (px / float(c.iloc[-2]) - 1.0) * 100.0 if len(c) >= 2 else 0.0
                 climax_absorb = bool((rvol_s.tail(25).max() >= 1.55) and floor_holding)
 
                 of_d = compute_orderflow_and_liquidity(sub.tail(60))
                 of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
                 cvd_rising = bool(of_d.get("cvd_rising", False)) if of_d.get("ok") else False
 
-                # Mandatory Stealth Accumulation Check (at least 1 real institutional/base footprint!)
+                # Mandatory Stealth Accumulation Check for Stage 1/2
                 has_stealth_proof = (
                     (of_bias == "BULLISH_OF")
                     or cvd_rising
@@ -4161,8 +4162,21 @@ def run_wealth_builder_hunter_scan(
                     or climax_absorb
                     or (is_squeezed and floor_holding)
                 )
-                if strict_top_only and not has_stealth_proof:
-                    continue
+
+                # 🧲 WASHOUT LANDING CANDIDATE (Phase 0: First touch of major support after >=-58% washout, e.g. PL @ $11.20!)
+                # Allowed to bypass falling-knife & parallel-base checks ONLY if it passes strict Fortress Cash + Product + Backlog > 8 in SEC audit!
+                is_washout_landing = (
+                    (dd_peak <= -58.0)
+                    and (range_pos_52w <= 0.34)
+                    and ((max_rvol_5d >= 1.25) or (last_day_chg > 0.0) or floor_holding)
+                    and ((not has_stealth_proof) or (slope20 < -10.0) or (base_rng_pct > 55.0))
+                )
+
+                if not is_washout_landing:
+                    if (not floor_holding) and slope20 < -14.0:
+                        continue
+                    if strict_top_only and not has_stealth_proof:
+                        continue
 
                 # ==============================================================
                 # MULTI-PILLAR PRELIM SCORING (Pillar 1 + 2 + 3 + 5; Pillar 4 SEC next!)
@@ -4239,13 +4253,15 @@ def run_wealth_builder_hunter_scan(
                     "floor_holding": floor_holding, "parallel_shelf": parallel_shelf,
                     "of_bias": of_bias, "quiet_spikes": quiet_spikes, "rsi14": round(rsi14, 1),
                     "clues": clues, "stealth_pts": min(25, st_pts),
+                    "is_landing": bool(is_washout_landing), "max_rvol_5d": round(max_rvol_5d, 2),
                 })
             except Exception:
                 continue
 
-    prelim.sort(key=lambda x: (x["wb_sc"], x["stealth_pts"], abs(x["dd_52w"])), reverse=True)
-    # Audit top 48 deep-washout + stealth candidates across SEC XBRL & Product Monkey Score in parallel!
-    top_cands = prelim[:48]
+    # Keep separate audit slots for Stage 1/2 (42 slots) AND 🧲 Washout Landing (18 slots) so neither crowds out the other!
+    std_prelim = sorted([x for x in prelim if not x.get("is_landing")], key=lambda x: (x["wb_sc"], x["stealth_pts"], abs(x["dd_52w"])), reverse=True)
+    land_prelim = sorted([x for x in prelim if x.get("is_landing")], key=lambda x: (x["wb_sc"], abs(x["dd_52w"]), x.get("max_rvol_5d", 1.0)), reverse=True)
+    top_cands = std_prelim[:42] + land_prelim[:18]
 
     def _sec_audit_wb(item):
         tk = item["ticker"]
@@ -4314,19 +4330,35 @@ def run_wealth_builder_hunter_scan(
         except Exception:
             pass
 
-        # Pillar 3 (Part B): Product Monkey Score (Πωλήσεις / Backlog / Χρηστικότητα / Moat) (0..10 pts)!
+        # Pillar 3 (Part B): Product Monkey Score & HARD BACKLOG > 8.0 GATE (Πωλήσεις / Backlog / Χρηστικότητα / Moat)!
         cur_p_obj = (PRODUCT_ENCYCLOPEDIA_DB.get(tk) or [{}])[0]
         ms_wb = compute_product_monkey_scores(
             tk, cur_p_obj,
             mkt_snap={"rev_growth_yf": (rev_yoy_val / 100.0) if rev_yoy_val is not None else None, "above_ema50": item["above_pm_vah"]},
         )
-        if strict_top_only and ms_wb["avg"] < 5.0:
-            return None  # Reject weak products below 5/10!
+        is_land = bool(item.get("is_landing", False))
+
+        # HARD PRODUCT & BACKLOG GATE:
+        # - Strict mode: Backlog MUST be > 8.0 (or >= 8.0) & Product Monkey >= 6.0!
+        # - 🧲 Washout Landing (Phase 0): MUST ALSO have Fortress Cash/CF+ & strong Product Monkey >= 6.8 & Backlog > 8.0!
+        if strict_top_only:
+            if ms_wb["backlog"] <= 8.0 or ms_wb["avg"] < 6.0:
+                return None
+        elif ms_wb["avg"] < 5.0:
+            return None
+
+        if is_land:
+            if (not fortress_ok and not item["is_comp"]) or ms_wb["backlog"] <= 8.0 or ms_wb["avg"] < 6.8:
+                return None
+            clues.insert(0, f"🧲 Πρώτη επαφή πάτου ({item['max_rvol_5d']:.1f}x RVOL) • Backlog {ms_wb['backlog']:.1f}/10")
+
         wb_sc += int(round(ms_wb["avg"]))
+        if ms_wb["backlog"] >= 9.0:
+            wb_sc += 4
 
         raw_unclamped = int(wb_sc)
         wb_sc = int(max(10, min(97, wb_sc)))
-        min_req = 62 if strict_top_only else 50
+        min_req = (56 if is_land else 62) if strict_top_only else 50
         if wb_sc < min_req:
             return None
 
@@ -4338,7 +4370,10 @@ def run_wealth_builder_hunter_scan(
         )
         m_info = meta_map[tk]
 
-        if item["above_pq_avwap"] and wb_sc >= 68:
+        if is_land:
+            stage_sig = f"🧲 WASHOUT LANDING (ΠΑΤΟΣ {item['dd_52w']:.0f}% • BACKLOG {ms_wb['backlog']:.1f}/10 • WATCH ΓΙΑ ΒΑΣΗ)"
+            tier_rank = 0
+        elif item["above_pq_avwap"] and wb_sc >= 68:
             stage_sig = "🔥 STAGE 2 IGNITION (ΠΑΝΩ ΑΠΟ pQVAH/AVWAP)"
             tier_rank = 3
         elif item["above_pm_vah"] and wb_sc >= 64:
@@ -4355,6 +4390,7 @@ def run_wealth_builder_hunter_scan(
             "Wealth Score": wb_sc,
             "Προϊόν": get_flagship_product_name(tk),
             "🐒 Μαϊμού": f"{ms_wb['avg']:.1f}/10",
+            "📦 Backlog": f"{ms_wb['backlog']:.1f}/10",
             "Κλάδος Μέλλοντος": m_info["theme"],
             "Τιμή ($)": item["px"],
             "Διόρθ. Peak": f"{item['dd_52w']:.0f}%",
@@ -4392,15 +4428,17 @@ def run_wealth_builder_hunter_scan(
 
     stage2_raw = sorted([r for r in final_rows if r["_rank"] >= 2], key=lambda x: (x["_raw_sc"], x["_dd_abs"]), reverse=True)[:max_picks]
     stage1_raw = sorted([r for r in final_rows if r["_rank"] == 1], key=lambda x: (x["_raw_sc"], x["_dd_abs"]), reverse=True)[:max_picks]
-    combined_raw = stage2_raw + stage1_raw
+    landing_raw = sorted([r for r in final_rows if r["_rank"] == 0], key=lambda x: (x["_raw_sc"], x["_dd_abs"]), reverse=True)[:max_picks]
+    combined_raw = stage2_raw + stage1_raw + landing_raw
 
     return {
         "picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in combined_raw],
         "stage2_picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in stage2_raw],
         "stage1_picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in stage1_raw],
+        "landing_picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in landing_raw],
         "raw_picks": combined_raw,
         "buy_count": len(stage2_raw),
-        "watch_count": len(stage1_raw),
+        "watch_count": len(stage1_raw) + len(landing_raw),
         "scanned": max(int(funnel_info.get("total_scanned") or 0), scanned_ok or len(tks)),
         "stage2_audited": scanned_ok or len(tks),
         "funnel_source": funnel_info.get("source", "US Market Pool"),
@@ -5229,13 +5267,38 @@ CURATED_PRODUCT_MONKEY_SCORES = {
     "RKLB_NEUTRON": (7.4, 8.9, 8.2, 9.1),
     "RKLB_SPACE_SYS": (9.0, 9.4, 9.2, 8.6),
     "ASTS_BLUEBIRD": (6.8, 8.6, 8.4, 9.3),
-    "RGTI_ANKAA": (5.2, 6.4, 6.8, 8.0),
+    "RGTI_ANKAA": (5.2, 7.4, 6.8, 8.0),
     "NVDA_BLACKWELL": (9.9, 9.9, 9.8, 9.7),
+}
+
+# Verified Ticker-Level Product & Order-Book Backlog Scores (used when no product-id override is passed)
+CURATED_TICKER_PRODUCT_BACKLOG_SCORES = {
+    "PL":   (8.4, 9.2, 9.0, 9.5),   # $815M backlog + daily planetary earth-scan monopoly
+    "SYM":  (8.9, 9.6, 9.1, 8.9),   # $22B+ warehouse robotics backlog (Walmart/Target)
+    "LFTO": (8.8, 8.5, 8.6, 8.4),   # 61% EBITDA margin, $249M FCF, AI Cortex mobile ad-tech
+    "RKLB": (8.9, 9.4, 9.2, 9.2),   # $3.5B Space Systems & launch backlog
+    "LIN":  (8.6, 9.3, 9.4, 9.4),   # $10.8B take-or-pay industrial/space gases backlog
+    "RIG":  (7.9, 9.0, 8.4, 8.2),   # $7.7B offshore drillship backlog + FCF+
+    "LUNR": (7.6, 9.1, 8.3, 8.6),   # $4.8B NASA Artemis lunar comms contract
+    "IONQ": (7.8, 8.5, 8.1, 8.8),   # Quantum bookings & US Air Force/Cloud contracts
+    "QUBT": (6.5, 8.1, 7.5, 8.3),   # Photonic quantum room-temp + $900M cash + SC 13D
+    "VERA": (7.8, 8.6, 8.9, 8.9),   # Phase 3 IgAN breakthrough patent moat
+    "CGTX": (6.4, 8.1, 8.2, 8.5),   # Oral Alzheimer/DLB pill patent 2045 + $81M NIH grant
+    "KULR": (7.5, 8.3, 8.4, 8.2),   # NASA / US Army / AI Data Center battery thermal
+    "TLS":  (7.6, 8.5, 8.3, 8.2),   # ~$500M Federal Cybersecurity pipeline
+    "OKLO": (6.4, 9.0, 7.6, 8.9),   # 12GW+ Switch / Equinix SMR power agreements
+    "ASTS": (6.8, 8.8, 8.4, 9.3),   # AT&T/Verizon/Vodafone 2.8B subscriber grid
+    "PLTR": (9.6, 9.6, 9.4, 9.7),   # AIP/Foundry/Gotham RPO & DoD/NHS contracts
+    "NVDA": (9.9, 9.9, 9.8, 9.8),   # Blackwell/CUDA global AI compute backlog
+    "GEV":  (8.8, 9.4, 9.1, 9.0),   # Massive multi-year power grid turbine backlog
+    "PWR":  (8.7, 9.2, 9.0, 8.8),   # High-voltage grid construction backlog
+    "HOOD": (8.8, 8.3, 9.0, 8.6),   # Explosive retail/Gold/crypto AUM growth
 }
 
 
 def compute_product_monkey_scores(ticker: str, prod_obj: dict = None, mkt_snap: dict = None) -> dict:
     """Computes guaranteed 4-Metric 🐒 Monkey Scores (Πωλήσεις & Ζήτηση /10, 📦 Backlog /10, Χρηστικότητα /10, Αντιγραφή-Moat /10) for ANY product."""
+    tk_u = str(ticker or "").upper().strip()
     pid = str((prod_obj or {}).get("id") or "")
     s_raw = (prod_obj or {}).get("sales_score")
     b_raw = (prod_obj or {}).get("backlog_score")
@@ -5246,6 +5309,8 @@ def compute_product_monkey_scores(ticker: str, prod_obj: dict = None, mkt_snap: 
         s_sc, b_sc, u_sc, m_sc = float(s_raw), float(b_raw), float(u_raw), float(m_raw)
     elif pid in CURATED_PRODUCT_MONKEY_SCORES:
         s_sc, b_sc, u_sc, m_sc = CURATED_PRODUCT_MONKEY_SCORES[pid]
+    elif tk_u in CURATED_TICKER_PRODUCT_BACKLOG_SCORES:
+        s_sc, b_sc, u_sc, m_sc = CURATED_TICKER_PRODUCT_BACKLOG_SCORES[tk_u]
     else:
         rev_g = (mkt_snap or {}).get("rev_growth_yf")
         gm = (mkt_snap or {}).get("gross_margin_yf")
@@ -5258,10 +5323,10 @@ def compute_product_monkey_scores(ticker: str, prod_obj: dict = None, mkt_snap: 
         elif up:
             s_sc = 7.2
 
-        # Backlog / Order-Book proxy: high growth + sector/contract strength + uptrend
+        # Backlog / Order-Book proxy: high revenue growth + contract/moat strength (no unfair penalty for washouts!)
         b_sc = 6.2
         if rev_g is not None and not np.isnan(rev_g):
-            b_sc = float(np.clip(5.8 + float(rev_g) * 7.8 + (0.6 if up else -0.4), 2.5, 9.7))
+            b_sc = float(np.clip(6.0 + float(rev_g) * 8.2 + (0.4 if up else 0.0), 2.5, 9.7))
         elif up:
             b_sc = 7.0
 
@@ -14284,7 +14349,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v14.1")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v14.2")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -14369,7 +14434,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; FULL-MARKET 4,500+ FUNNEL (NYSE/NASDAQ + 1,000 BACKTEST) v14.1</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; FULL-MARKET 4,500+ • WASHOUT LANDING + BACKLOG > 8 v14.2</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -14814,13 +14879,14 @@ if _active_section == "wealth":
         if wb_picks:
             _s2_l = wb_pack.get("stage2_picks") or []
             _s1_l = wb_pack.get("stage1_picks") or []
-            st.success(f"🌐 **Full-Market Funnel ({wb_pack.get('funnel_source', 'NYSE/NASDAQ')}):** Σαρώθηκαν **{wb_pack.get('scanned', 0):,} μετοχές** → **{wb_pack.get('stage2_audited', 0)}** πέρασαν σε Stage-2 Deep Audit → Βρέθηκαν **{len(wb_picks)} Διαμάντια** (🔥 {len(_s2_l)} Stage 2 Ignition • 💎 {len(_s1_l)} Stage 1 Washout Base)!")
+            _ld_l = wb_pack.get("landing_picks") or []
+            st.success(f"🌐 **Full-Market Funnel ({wb_pack.get('funnel_source', 'NYSE/NASDAQ')}):** Σαρώθηκαν **{wb_pack.get('scanned', 0):,} μετοχές** → **{wb_pack.get('stage2_audited', 0)}** πέρασαν σε Stage-2 Deep Audit (Backlog > 8 & Προϊόντα) → Βρέθηκαν **{len(wb_picks)} Διαμάντια** (🔥 {len(_s2_l)} Stage 2 • 💎 {len(_s1_l)} Stage 1 Base • 🧲 {len(_ld_l)} Washout Landing)!")
             _wb_view = st.radio(
                 "Προβολή Πίνακα:",
-                [f"📋 Όλα ({len(wb_picks)})", f"🔥 Stage 2 Ignition ({len(_s2_l)})", f"💎 Stage 1 Washout-Monopoly Base ({len(_s1_l)})"],
+                [f"📋 Όλα ({len(wb_picks)})", f"🔥 Stage 2 Ignition ({len(_s2_l)})", f"💎 Stage 1 Base ({len(_s1_l)})", f"🧲 Washout Landing ({len(_ld_l)})"],
                 horizontal=True, key="wb_live_view_rad"
             )
-            _wb_show = wb_picks if _wb_view.startswith("📋") else (_s2_l if _wb_view.startswith("🔥") else _s1_l)
+            _wb_show = wb_picks if _wb_view.startswith("📋") else (_s2_l if _wb_view.startswith("🔥") else (_s1_l if _wb_view.startswith("💎") else _ld_l))
             if _wb_show:
                 st.dataframe(pd.DataFrame(_wb_show), use_container_width=True, hide_index=True, key=f"wb_live_df_{_wb_view[:4]}")
 
