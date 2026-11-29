@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v14.6",
+    page_title="LIBE FUND · Private Terminal v14.7",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -7853,6 +7853,7 @@ def compute_holistic_tv_projection(
     ism_mfg: float,
     ism_srv: float,
     as_of_date: str = None,
+    weight_preset: str = "STANDARD",
 ) -> dict:
     """
     Fuses EVERY piece of information on the Dossier card with institutional weights (100% total)
@@ -8065,14 +8066,24 @@ def compute_holistic_tv_projection(
     # --------------------------------------------------------------------------
     # WEIGHTED COMPOSITE FUSION SCORE (100% WEIGHTS) -> EXPECTED CAGR & PATHS
     # --------------------------------------------------------------------------
-    pillars = [
-        {"name": "🏦 Οικονομικά, Ταμείο & Dilution", "weight": 0.30, "score": round(p1, 1), "note": p1_note},
-        {"name": "🐒 Προϊόν, Πωλήσεις, 📦 Backlog & Moat", "weight": 0.20, "score": round(p2, 1), "note": p2_note},
-        {"name": "👔 Στελέχη & Insiders (Form 4)", "weight": 0.15, "score": round(p3, 1), "note": p3_note},
-        {"name": "🏛️ Θεσμικά Funds & SC 13D/13G", "weight": 0.15, "score": round(p4, 1), "note": p4_note},
-        {"name": "🌍 Μακροοικονομία & Οικοσύστημα", "weight": 0.10, "score": round(p5, 1), "note": p5_note},
-        {"name": "⚡ Τεχνική Δομή, Order Flow & Νέα", "weight": 0.10, "score": round(p6, 1), "note": p6_note},
-    ]
+    if weight_preset == "MACRO_SMART_MONEY":
+        pillars = [
+            {"name": "🌍 Μακροοικονομία & Οικοσύστημα", "weight": 0.30, "score": round(p5, 1), "note": p5_note},
+            {"name": "🐒 Προϊόν, Πωλήσεις, 📦 Backlog & Moat", "weight": 0.30, "score": round(p2, 1), "note": p2_note},
+            {"name": "🏛️ Θεσμικά Funds & SC 13D/13G", "weight": 0.30, "score": round(p4, 1), "note": p4_note},
+            {"name": "👔 Στελέχη & Insiders (Form 4)", "weight": 0.10, "score": round(p3, 1), "note": p3_note},
+        ]
+        _chart_label = "HOLISTIC #2 (MACRO 30% • ΠΡΟΪΟΝ 30% • ΘΕΣΜΙΚΑ 30% • ΣΤΕΛΕΧΗ 10%)"
+    else:
+        pillars = [
+            {"name": "🏦 Οικονομικά, Ταμείο & Dilution", "weight": 0.30, "score": round(p1, 1), "note": p1_note},
+            {"name": "🐒 Προϊόν, Πωλήσεις, 📦 Backlog & Moat", "weight": 0.20, "score": round(p2, 1), "note": p2_note},
+            {"name": "👔 Στελέχη & Insiders (Form 4)", "weight": 0.15, "score": round(p3, 1), "note": p3_note},
+            {"name": "🏛️ Θεσμικά Funds & SC 13D/13G", "weight": 0.15, "score": round(p4, 1), "note": p4_note},
+            {"name": "🌍 Μακροοικονομία & Οικοσύστημα", "weight": 0.10, "score": round(p5, 1), "note": p5_note},
+            {"name": "⚡ Τεχνική Δομή, Order Flow & Νέα", "weight": 0.10, "score": round(p6, 1), "note": p6_note},
+        ]
+        _chart_label = "TRADINGVIEW HOLISTIC PROJECTION"
     fusion_score = round(sum(p["score"] * p["weight"] for p in pillars), 1)
 
     # Calibrated historical volatility (strictly <= as_of_date)
@@ -8201,6 +8212,8 @@ def compute_holistic_tv_projection(
         "pillars": pillars,
         "targets": targets,
         "horizons_candles": horizons_candles,
+        "chart_label": _chart_label,
+        "weight_preset": weight_preset,
     }
 
 
@@ -8516,7 +8529,7 @@ def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "
     as_of_tag = f" | BACKTEST AS OF {hol['as_of_date']} (ZERO LOOK-AHEAD)" if hol.get("as_of_date") else " | LIVE"
     fig.update_layout(
         title=dict(
-            text=f"📺 {hol['ticker']} — TRADINGVIEW HOLISTIC PROJECTION ({horizon_key}) | ΣΥΝΟΛΙΚΟ FUSION: {hol['fusion_score']:.0f}/100{as_of_tag}",
+            text=f"📺 {hol['ticker']} — {hol.get('chart_label', 'TRADINGVIEW HOLISTIC PROJECTION')} ({horizon_key}) | FUSION: {hol['fusion_score']:.0f}/100{as_of_tag}",
             font=dict(family="JetBrains Mono, monospace", size=11, color="#FACC15"), x=0.01, y=0.98
         ),
         template="plotly_dark", paper_bgcolor="#0B0E17", plot_bgcolor="#131722", height=490,
@@ -12792,6 +12805,43 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
                     ]
                     st.dataframe(pd.DataFrame(p_rows), use_container_width=True, hide_index=True, key=f"{key_prefix}_tv_pillars_{ticker}_{as_of_date}")
 
+                # 2ND HOLISTIC CHART (MACRO & ECOSYSTEM 30% • PRODUCT 30% • INSTITUTIONAL 30% • EXECUTIVES 10%)
+                hol_tv2 = compute_holistic_tv_projection(
+                    mkt, sec, ev, funds_data, eco, ism_mfg, ism_srv,
+                    as_of_date=as_of_date, weight_preset="MACRO_SMART_MONEY",
+                )
+                if hol_tv2.get("ok"):
+                    tgts2 = hol_tv2["targets"]
+                    st.markdown(
+                        "<div class='sec-hdr' style='margin-top:14px;'>📺 HOLISTIC #2 — ΜΑΚΡΟ &amp; ΟΙΚΟΣΥΣΤΗΜΑ 30% • ΠΡΟΪΟΝ 30% • ΘΕΣΜΙΚΑ 30% • ΣΤΕΛΕΧΗ 10%</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(
+                        f"<div class='libe-card' style='border-left:5px solid {hol_tv2['v_col']}; padding:10px 14px;'>"
+                        f"<div class='mono' style='font-size:0.88rem; font-weight:700; color:{hol_tv2['v_col']};'>{hol_tv2['verdict']} &nbsp;|&nbsp; 🟡 Τιμή: ${hol_tv2['last_px']:.2f} &nbsp;|&nbsp; 30/30/30/10 Smart-Money Model</div>"
+                        f"<div class='mono' style='font-size:0.80rem; margin-top:5px; line-height:1.55;'>"
+                        f"• <b>3Μ:</b> <code>${tgts2['3Μ']['base']:.2f}</code> ({tgts2['3Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>6Μ:</b> <code>${tgts2['6Μ']['base']:.2f}</code> ({tgts2['6Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>1Χ:</b> <code>${tgts2['1Χ']['base']:.2f}</code> ({tgts2['1Χ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>5Χ:</b> <code>${tgts2['5Χ']['base']:.2f}</code> ({tgts2['5Χ']['ret_pct']:+.1f}%)"
+                        f"</div></div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.plotly_chart(
+                        plot_holistic_tv_projection_chart(
+                            mkt, hol_tv2, horizon_key=sel_h_tv, actual_fut=_fut_tv_ver,
+                            macro_vp=_dos_mvp, wb_plan=_dos_wbp,
+                        ),
+                        use_container_width=True,
+                        key=f"{key_prefix}_tv_proj2_chart_{ticker}_{sel_h_tv}_{as_of_date}_{show_bt_verify}",
+                    )
+                    with st.expander("📋 Αναλυτικός Πίνακας 4 Πυλώνων Holistic #2 (30% / 30% / 30% / 10%)", expanded=False):
+                        p_rows2 = [
+                            {"Πυλώνας": p["name"], "Βάρος": f"{int(p['weight']*100)}%", "Βαθμός": p["score"], "Συνεισφορά": round(p["score"] * p["weight"], 1), "Δεδομένα": p["note"]}
+                            for p in hol_tv2["pillars"]
+                        ]
+                        st.dataframe(pd.DataFrame(p_rows2), use_container_width=True, hide_index=True, key=f"{key_prefix}_tv_pillars2_{ticker}_{as_of_date}")
+
             # SYNCHRONIZED MONTE CARLO (NOW DRIVEN BY ALL 6 HOLISTIC PILLARS + PRODUCTS + NEWS + 13D + IRON-MAN MOAT!)
             with st.expander("👻 Συγχρονισμένο Monte Carlo («Μαϊμούδες» + Κεριά Φάντασμα + Αντίστροφη Μηχανική)", expanded=False):
                 fin_mc = ev.get("fin_mc") or run_financial_mc_and_monkey(mkt, ev, n_sims=600)
@@ -14911,7 +14961,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.6</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.7</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -15077,7 +15127,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.6 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.7 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -17628,6 +17678,43 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     use_container_width=True,
                     key=f"bt_top_tv_chart_{t_tk}_{t_cur}_{_bt_sel_h}_{_bt_show_ver}_{_bt_overlay_cur['side'] if _bt_overlay_cur else 'N'}",
                 )
+
+                # 2ND HOLISTIC CHART IN DEMO / BACKTEST (MACRO & ECOSYSTEM 30% • PRODUCT 30% • INSTITUTIONAL 30% • EXECUTIVES 10%)
+                _bt_hol2 = compute_holistic_tv_projection(
+                    _quick_mkt, _bt_sec, _bt_ev, _bt_funds, _bt_eco, ism_mfg, ism_srv,
+                    as_of_date=t_cur, weight_preset="MACRO_SMART_MONEY",
+                )
+                if _bt_hol2.get("ok"):
+                    _bt_tgts2 = _bt_hol2["targets"]
+                    st.markdown(
+                        "<div class='sec-hdr' style='margin-top:12px;'>📺 HOLISTIC #2 (BACKTEST / DEMO) — ΜΑΚΡΟ &amp; ΟΙΚΟΣΥΣΤΗΜΑ 30% • ΠΡΟΪΟΝ 30% • ΘΕΣΜΙΚΑ 30% • ΣΤΕΛΕΧΗ 10%</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(
+                        f"<div class='libe-card' style='border-left:5px solid {_bt_hol2['v_col']}; padding:9px 14px;'>"
+                        f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:{_bt_hol2['v_col']};'>{_bt_hol2['verdict']} &nbsp;|&nbsp; 🟡 Τιμή ({t_cur}): ${_bt_hol2['last_px']:.2f} &nbsp;|&nbsp; 30/30/30/10 Model</div>"
+                        f"<div class='mono' style='font-size:0.79rem; margin-top:4px;'>"
+                        f"• <b>3Μ:</b> <code>${_bt_tgts2['3Μ']['base']:.2f}</code> ({_bt_tgts2['3Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>6Μ:</b> <code>${_bt_tgts2['6Μ']['base']:.2f}</code> ({_bt_tgts2['6Μ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>1Χ:</b> <code>${_bt_tgts2['1Χ']['base']:.2f}</code> ({_bt_tgts2['1Χ']['ret_pct']:+.1f}%) &nbsp;|&nbsp; "
+                        f"<b>5Χ:</b> <code>${_bt_tgts2['5Χ']['base']:.2f}</code> ({_bt_tgts2['5Χ']['ret_pct']:+.1f}%)"
+                        f"</div></div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.plotly_chart(
+                        plot_holistic_tv_projection_chart(
+                            _quick_mkt, _bt_hol2, horizon_key=_bt_sel_h, actual_fut=_bt_fut_ver,
+                            macro_vp=_bt_mvp, wb_plan=_bt_wbp, bt_trade_overlay=_bt_overlay_cur,
+                        ),
+                        use_container_width=True,
+                        key=f"bt_top_tv2_chart_{t_tk}_{t_cur}_{_bt_sel_h}_{_bt_show_ver}_{_bt_overlay_cur['side'] if _bt_overlay_cur else 'N'}",
+                    )
+                    with st.expander("📋 Αναλυτικός Πίνακας 4 Πυλώνων Holistic #2 (30% / 30% / 30% / 10%)", expanded=False):
+                        _bt_p2_rows = [
+                            {"Πυλώνας": p["name"], "Βάρος": f"{int(p['weight']*100)}%", "Βαθμός": p["score"], "Συνεισφορά": round(p["score"] * p["weight"], 1), "Δεδομένα": p["note"]}
+                            for p in _bt_hol2["pillars"]
+                        ]
+                        st.dataframe(pd.DataFrame(_bt_p2_rows), use_container_width=True, hide_index=True, key=f"bt_top_tv2_pillars_{t_tk}_{t_cur}")
 
             # 4B. TWO-COLUMN INTELLIGENCE WINDOW: 🕵️ ΠΑΡΑΘΥΡΟ INSPECTOR + 🔮 PREDICTIVE ANALYTICS
             iw1, iw2 = st.columns([1.05, 1.0])
