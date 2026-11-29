@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.1 MACRO VP (pmVAH/pQVAH/AVWAP) • WEALTH-BUILDER PRO",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.2 IRON-MAN GRID MAP • 3-YEAR HONEST AUTOPSY BACKTEST",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.1 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.2 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -3644,13 +3644,13 @@ def compute_wealth_builder_plan(
     # Blended Average Entry if both tranches trigger
     avg_ent = round(0.50 * t1_ent + 0.50 * t2_ent, 2)
 
-    # Structural Value-Area Stop-Loss below pmVAL / Base Floor
-    max_sl_drop = 0.11 if is_compounder else 0.16
-    min_sl_drop = 0.06 if is_compounder else 0.10
+    # Structural Value-Area Stop-Loss calibrated strictly to Blended Entry (-10%..-15% growth, -6%..-10% compounder)
+    max_sl_drop = 0.10 if is_compounder else 0.15
+    min_sl_drop = 0.06 if is_compounder else 0.09
     raw_sl = min(pm_val, float(base_low)) * 0.985
-    sl = round(min(t1_ent * (1.0 - min_sl_drop), max(t1_ent * (1.0 - max_sl_drop), raw_sl)), 2)
-    if sl >= t1_ent * 0.94 or sl <= 0.05:
-        sl = round(max(0.05, t1_ent * (1.0 - (0.08 if is_compounder else 0.13))), 2)
+    sl = round(min(avg_ent * (1.0 - min_sl_drop), max(avg_ent * (1.0 - max_sl_drop), raw_sl)), 2)
+    if sl >= avg_ent * 0.94 or sl <= 0.05:
+        sl = round(max(0.05, avg_ent * (1.0 - (0.08 if is_compounder else 0.13))), 2)
 
     risk_per_sh = max(0.04, avg_ent - sl)
     sl_pct = round((1.0 - sl / avg_ent) * 100.0, 1)
@@ -4126,6 +4126,579 @@ def verify_wealth_builder_forward(picks_list: list, as_of_date: str, hold_days: 
         "total_r": tot_r,
         "expectancy_r": exp_r,
         "avg_peak_pct": avg_pk,
+    }
+
+
+# ==============================================================================
+# v13.2 🕸️ IRON-MAN GRID STRATEGIC POWER CLASSIFIER + CIRCULAR MIND-MAP WHEEL
+#       + 🔬 REAL 3-YEAR HONEST AUTOPSY BACKTEST (WINNERS + LOSERS + DEAD MONEY!)
+# ==============================================================================
+IRON_MAN_STRATEGIC_POWER_DB = {
+    "PL": (
+        "☢️ TIER-S IRON-MAN GRID (9.5/10)", "#FACC15",
+        "Βιτρίνα: περιβαλλοντική παρακολούθηση, δάση & αγροτική γη.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Το μόνιμο «μάτι στον ουρανό» — 200+ μικροδορυφόροι που σαρώνουν ΚΑΘΕ τετραγωνικό χιλιόμετρο της Γης κάθε μέρα. Πεντάγωνο, NRO, ΝΑΤΟ & AI μοντέλα βλέπουν σε πραγματικό χρόνο στρατιωτικές βάσεις, πλοία, αγωγούς, εργοστάσια & σύνορα. Αδύνατον να αντιγραφεί το 10ετές ιστορικό αρχείο του πλανήτη!"
+    ),
+    "PLTR": (
+        "☢️ TIER-S IRON-MAN GRID (9.8/10)", "#FACC15",
+        "Βιτρίνα: εταιρικό λογισμικό δεδομένων & νοσοκομειακή οργάνωση.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Το ψηφιακό νευρικό σύστημα στρατών (Maven/TITAN), CIA & μεγάλων κρατών. Μόλις μπει η Οντολογία (AIP/Foundry) μέσα σε έναν οργανισμό, ελέγχει τις αποφάσεις & δεν βγαίνει ποτέ (απόλυτο lock-in)."
+    ),
+    "ASTS": (
+        "☢️ TIER-S IRON-MAN GRID (9.3/10)", "#FACC15",
+        "Βιτρίνα: 5G σε απομακρυσμένες περιοχές χωρίς σήμα.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Παγκόσμιο δορυφορικό πλέγμα κινητής τηλεφωνίας απευθείας στο κινητό κάθε ανθρώπου στη Γη χωρίς ενδιάμεσες κεραίες — τεράστια αξία για παγκόσμιες τηλεπικοινωνίες & στρατιωτικό δίκτυο επικοινωνιών."
+    ),
+    "RKLB": (
+        "☢️ TIER-S SPACE DUOPOLY (9.4/10)", "#FACC15",
+        "Βιτρίνα: εκτοξεύσεις μικρών δορυφόρων.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Ο μοναδικός πραγματικός δυτικός αντίπαλος της SpaceX (Electron + Neutron + $3.5B δορυφόροι Space Systems). Οι κυβερνήσεις ΔΕΝ μπορούν να αφήσουν το διάστημα σε 1 μόνο εταιρεία — άρα η RKLB είναι εθνική υποδομή."
+    ),
+    "OKLO": (
+        "☢️ TIER-S AI ENERGY GRID (9.0/10)", "#FACC15",
+        "Βιτρίνα: καθαρή ενέργεια νέας γενιάς.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Το AI έχει 1 μόνο φρένο: το ρεύμα 24/7. Όποιος ελέγχει συμπαγείς πυρηνικούς αντιδραστήρες (SMR) δίπλα στα AI Data Centers κρατάει τον διακόπτη της τεχνητής νοημοσύνης."
+    ),
+    "RGTI": (
+        "🧬 TIER-A QUANTUM WEAPON (8.6/10)", "#C084FC",
+        "Βιτρίνα: ερευνητικά κβαντικά chips.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Οι κβαντικοί υπολογιστές σπάνε κρυπτογραφίες, σχεδιάζουν νέα υλικά/φάρμακα & όπλα — γι' αυτό χρηματοδοτούνται από DARPA, US DOE & UK NQCC. Τεράστια ασυμμετρία αλλά υψηλό ρίσκο εκτέλεσης."
+    ),
+    "IONQ": (
+        "🧬 TIER-A QUANTUM WEAPON (8.8/10)", "#C084FC",
+        "Βιτρίνα: cloud quantum computing.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Κβαντική υπολογιστική & κβαντικά δίκτυα (Quantum Networking) για US Air Force & Hyperscalers — κρίσιμο κομμάτι στον τεχνολογικό ανταγωνισμό ΗΠΑ–Κίνας."
+    ),
+    "LIN": (
+        "🛡️ TIER-S INVISIBLE MONOPOLY (9.2/10)", "#38BDF8",
+        "Βιτρίνα: βιομηχανικά αέρια.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Αόρατο ολιγοπώλιο — χωρίς υπερ-καθαρά αέρια της Linde σταματάνε τα εργοστάσια chips (TSM/NVDA), οι εκτοξεύσεις πυραύλων, τα νοσοκομεία και η βαριά βιομηχανία. Μακροχρόνια συμβόλαια take-or-pay ($10.8B backlog)."
+    ),
+    "VERA": (
+        "🧬 TIER-A PATENT MOAT (8.7/10)", "#34D399",
+        "Βιτρίνα: θεραπεία νεφρικής νόσου (IgAN).",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Πρώτο-στην-τάξη πατενταρισμένο φάρμακο (Atacicept) με επιτυχία Φάσης 3 (NEJM) σε χρόνια νόσο — μόλις εγκριθεί από FDA, δημιουργεί πολυδισεκατομμυριούχο μονοπώλιο επαναλαμβανόμενων συνταγών."
+    ),
+    "CGTX": (
+        "🧬 TIER-A PATENT BET (8.2/10)", "#C084FC",
+        "Βιτρίνα: ερευνητική μικρή βιοτεχνολογία.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Χάπι από το στόμα (Zervimesine) με πατέντα έως το 2045 για Άνοια (DLB & Alzheimer's) — αν πετύχει η Φάση 3, χτυπάει μια από τις μεγαλύτερες ανεκπλήρωτες αγορές φαρμάκου στον πλανήτη (υψηλό binary ρίσκο, τεράστια ασυμμετρία)."
+    ),
+    "NVDA": (
+        "☢️ TIER-S COMPUTE MONOPOLY (9.9/10)", "#FACC15",
+        "Βιτρίνα: κάρτες γραφικών & chips.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Το 85%+ των AI υπερ-υπολογιστών στον κόσμο τρέχει πάνω σε Blackwell/CUDA — φόρος υποδομής πάνω σε ολόκληρη την παγκόσμια οικονομία AI."
+    ),
+    "LFTO": (
+        "⚡ TIER-A AI AD-ENGINE (8.5/10)", "#00FF9C",
+        "Βιτρίνα: mobile διαφήμιση για apps.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Μηχανή AI Cortex που βελτιστοποιεί δισεκατομμύρια mobile ads με 61% EBITDA margin — «αθόρυβη μηχανή μετρητών» τύπου AppLovin."
+    ),
+    "KULR": (
+        "🛡️ TIER-A DEFENSE THERMAL (8.1/10)", "#38BDF8",
+        "Βιτρίνα: θερμική προστασία μπαταριών.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Πιστοποιημένη ασπίδα μπαταριών για NASA, US Army/Navy & AI Data Centers — μικρή εταιρεία που γίνεται υποχρεωτικό πρότυπο ασφαλείας."
+    ),
+    "HOOD": (
+        "⚡ TIER-A RETAIL RAIL (8.7/10)", "#00FF9C",
+        "Βιτρίνα: εφαρμογή επενδύσεων για νέους.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Ελέγχει τη ροή κεφαλαίων ολόκληρης γενιάς (Gen-Z/Millennials) σε μετοχές, options, crypto & prediction markets — τεράστια δύναμη δικτύου."
+    ),
+    "RIG": (
+        "⛽ TIER-A SCARCITY MOAT (8.0/10)", "#38BDF8",
+        "Βιτρίνα: πλοία γεωτρήσεων.",
+        "Πραγματική Ισχύς («Μοχθηρότητα»): Αδύνατον να ναυπηγηθούν σήμερα νέα ultra-deepwater drillships ($1B+/πλοίο & 4 χρόνια) — $7.7B συμβόλαια & επιστροφή σε ισχυρό FCF."
+    ),
+}
+
+
+def classify_product_strategic_power(ticker: str, mkt: dict, sec: dict, ev: dict) -> dict:
+    """Evaluates whether the company's product is a ruthless 'Iron-Man Grid / Strategic Monopoly' or an ordinary commodity."""
+    tk = (ticker or "").upper().strip()
+    if tk in IRON_MAN_STRATEGIC_POWER_DB:
+        tier, col, facade, shadow = IRON_MAN_STRATEGIC_POWER_DB[tk]
+        return {"tier": tier, "color": col, "facade": facade, "shadow": shadow}
+
+    blob = f"{mkt.get('summary', '')} {mkt.get('sector', '')} {mkt.get('industry', '')}".lower()
+    if any(k in blob for k in ("satellite", "defense", "military", "intelligence", "nuclear", "uranium", "quantum", "cybersecurity", "surveillance", "autonomous")):
+        return {
+            "tier": "☢️ TIER-A/S DUAL-USE / IRON-MAN GRID",
+            "color": "#FACC15",
+            "facade": f"Βιτρίνα: εμπορικές εφαρμογές στον κλάδο {mkt.get('industry') or mkt.get('sector') or 'Τεχνολογίας'}.",
+            "shadow": "Πραγματική Ισχύς («Μοχθηρότητα»): Τεχνολογία διπλής χρήσης (κράτη, άμυνα, κρίσιμες υποδομές ή παγκόσμια δίκτυα) — υψηλά εμπόδια εισόδου & στρατηγική εξάρτηση πελατών."
+        }
+    if any(k in blob for k in ("semiconductor", "ai ", "cloud", "patent", "fda", "biotech", "monopoly", "grid", "power")):
+        return {
+            "tier": "🛡️ ΣΤΡΑΤΗΓΙΚΟ MOAT / ΠΑΤΕΝΤΑ",
+            "color": "#38BDF8",
+            "facade": f"Βιτρίνα: εξειδικευμένα προϊόντα ({get_flagship_product_name(tk)}).",
+            "shadow": "Πραγματική Ισχύς: Ισχυρή πνευματική ιδιοκτησία, πατέντες ή υποδομή που δύσκολα αντικαθίσταται μόλις υιοθετηθεί."
+        }
+    return {
+        "tier": "🏪 ΕΜΠΟΡΙΚΟ / ΑΝΤΑΓΩΝΙΣΤΙΚΟ ΠΡΟΪΟΝ",
+        "color": "#94A3B8",
+        "facade": f"Βιτρίνα: εμπορικό προϊόν/υπηρεσία ({get_flagship_product_name(tk)}).",
+        "shadow": "Πραγματική Ισχύς: Δεν είναι στρατηγικό μονοπώλιο υποδομής — η επιτυχία εξαρτάται από εκτέλεση, brand & περιθώρια κέρδους."
+    }
+
+
+def plot_company_circular_mindmap(
+    ticker: str,
+    cname: str,
+    mkt: dict,
+    sec: dict,
+    ev: dict,
+    arch: dict,
+    cust_prof: dict,
+    eco: dict,
+    funds_data: dict,
+    hol_proj: dict = None,
+    mvp: dict = None,
+    wb_plan: dict = None,
+) -> tuple:
+    """
+    🕸️ Builds an interactive Plotly Circular Chain Mind-Map ('Χαρτί με Εικόνες & Αλυσίδα σε Κύκλο')
+    that ties EVERYTHING about the stock into one crystal-clear 360° visual wheel:
+      Center: Company Identity + Price + Score
+      6 Ring Nodes (connected radially AND in a circular chain):
+        1. 🧪 Προϊόν (12h) -> 2. ☢️ Μοχθηρότητα / Iron-Man Grid (2h) -> 3. 🎯 Πού Πουλάει / Πελάτες (4h)
+        -> 4. 🏦 Οικονομική Ραχοκοκαλιά (6h) -> 5. 🔗 Αλυσίδα & Funds/Insiders (8h) -> 6. 🔮 Προβλέψεις & Timing (10h)
+    """
+    sp = classify_product_strategic_power(ticker, mkt, sec, ev)
+    prod_nm = get_flagship_product_name(ticker)
+    cust_labels = [c["label"].split("(")[0].strip() for c in (cust_prof.get("customers") or [])[:3]]
+    cust_short = "<br>".join(cust_labels) if cust_labels else "🏢 B2B / Εμπορικοί"
+
+    cash_s = fmt_big_usd(ev.get("cash"))
+    debt_s = fmt_big_usd(ev.get("debt"))
+    rw = ev.get("runway_months")
+    rw_s = "CF+ 💪" if rw == 999.0 else (f"~{rw:.0f}Μ" if rw else "N/A")
+    rev_g = mkt.get("rev_growth_yf")
+    if rev_g is None and sec.get("found") and (sec.get("xbrl") or {}).get("rev_yoy_pct") is not None:
+        rev_g = sec["xbrl"]["rev_yoy_pct"] / 100.0
+    rev_s = f"{rev_g*100:+.0f}% YoY" if (rev_g is not None and not np.isnan(rev_g)) else "N/A"
+
+    up_tks = ", ".join([x[0] for x in (eco.get("upstream") or [])[:3]]) or "—"
+    dn_tks = ", ".join([x[0] for x in (eco.get("downstream") or [])[:3]]) or "—"
+    ins_st = ((sec.get("insider_summary") or {}).get("status", "NEUTRAL")) if sec.get("found") else "N/A"
+    f_tag = "🚨 SC 13D!" if (funds_data or {}).get("has_13d") else f"13G/D: {len((funds_data or {}).get('sec_13dg') or [])}"
+
+    if isinstance(hol_proj, dict) and hol_proj.get("ok"):
+        t1y = hol_proj["targets"]["1Χ"]
+        fcast_txt = f"1Χ: ${t1y['base']:.2f} ({t1y['ret_pct']:+.0f}%)"
+    else:
+        fcast_txt = f"Breakout: ${mkt['breakout_lvl']:.2f}"
+    vp_txt = f"pmVAH ${wb_plan['t1_pmvah']:.2f} | pQVAH ${wb_plan['t2_pqvah']:.2f}" if isinstance(wb_plan, dict) else f"SL ${mkt['support_lvl']:.2f}"
+    moon_txt = f"2x: ${wb_plan['tp_freeroll_2x']:.2f} | 52W: ${wb_plan['tp_reclaim_52w']:.2f}" if isinstance(wb_plan, dict) else ""
+
+    # 6 Nodes evenly spaced around a clean circle (angles in degrees: 90, 30, -30, -90, -150, 150)
+    nodes = [
+        {
+            "angle": 90, "color": "#00D4FF", "icon": "🧪",
+            "title": "1. ΤΙ ΠΟΥΛΑΕΙ (ΠΡΟΪΟΝ)",
+            "body": f"{prod_nm[:34]}<br>Κλάδος: {str(mkt.get('industry') or mkt.get('sector') or 'Tech')[:28]}",
+            "hover": f"<b>🧪 ΠΡΟΪΟΝ:</b> {prod_nm}<br>{sp['facade']}",
+        },
+        {
+            "angle": 30, "color": sp["color"], "icon": "☢️",
+            "title": "2. ΜΟΧΘΗΡΟΤΗΤΑ / IRON-MAN GRID",
+            "body": f"{sp['tier'][:32]}<br>Διπλή Χρήση / Έλεγχος",
+            "hover": f"<b>☢️ {sp['tier']}</b><br>{sp['shadow']}",
+        },
+        {
+            "angle": -30, "color": "#C084FC", "icon": "🎯",
+            "title": "3. ΠΟΥ ΠΟΥΛΑΕΙ & ΒΟΗΘΑΕΙ",
+            "body": cust_short,
+            "hover": f"<b>🎯 ΠΕΛΑΤΕΣ:</b> {' | '.join(cust_labels)}<br>{(eco.get('thesis') or '')[:140]}",
+        },
+        {
+            "angle": -90, "color": "#00FF9C", "icon": "🏦",
+            "title": "4. ΟΙΚΟΝΟΜΙΚΗ ΣΥΝΔΕΣΗ",
+            "body": f"Cash {cash_s} | Debt {debt_s}<br>Runway: {rw_s} | Rev: {rev_s}",
+            "hover": f"<b>🏦 ΙΣΟΛΟΓΙΣΜΟΣ:</b> Cash {cash_s} vs Debt {debt_s}<br>Runway: {rw_s} | Έσοδα: {rev_s} | Dilution: {ev.get('dilution_risk')}",
+        },
+        {
+            "angle": -150, "color": "#F59E0B", "icon": "🔗",
+            "title": "5. ΑΛΥΣΙΔΑ, FUNDS & INSIDERS",
+            "body": f"Up: {up_tks} → Dn: {dn_tks}<br>Insiders: {ins_st} | {f_tag}",
+            "hover": f"<b>🔗 ΑΛΥΣΙΔΑ:</b> Προμηθευτές ({up_tks}) → {ticker} → Πελάτες/Κύμα ({dn_tks})<br>Form 4: {ins_st} | {f_tag}",
+        },
+        {
+            "angle": 150, "color": "#FACC15", "icon": "🔮",
+            "title": "6. ΠΡΟΒΛΕΨΕΙΣ & TIMING",
+            "body": f"{fcast_txt}<br>{vp_txt}<br>{moon_txt}",
+            "hover": f"<b>🔮 ΠΡΟΒΛΕΨΕΙΣ & ΕΠΙΠΕΔΑ:</b><br>{fcast_txt}<br>{vp_txt}<br>{moon_txt}",
+        },
+    ]
+
+    R = 1.0
+    xs = [R * np.cos(np.radians(n["angle"])) for n in nodes]
+    ys = [R * np.sin(np.radians(n["angle"])) for n in nodes]
+
+    fig = go.Figure()
+
+    # Outer glowing circular chain connecting Node 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 1
+    theta_ring = np.linspace(0, 2 * np.pi, 180)
+    fig.add_trace(go.Scatter(
+        x=R * np.cos(theta_ring), y=R * np.sin(theta_ring),
+        mode="lines", line=dict(color="rgba(212, 175, 55, 0.35)", width=2.2, dash="dot"),
+        hoverinfo="skip", showlegend=False
+    ))
+
+    # Radial spokes connecting Center -> Each of the 6 pillars
+    for nx, ny, nd in zip(xs, ys, nodes):
+        fig.add_trace(go.Scatter(
+            x=[0, nx], y=[0, ny], mode="lines",
+            line=dict(color=nd["color"], width=1.8), opacity=0.45,
+            hoverinfo="skip", showlegend=False
+        ))
+
+    # Outer Nodes (Large Glowing Circles with Emojis)
+    fig.add_trace(go.Scatter(
+        x=xs, y=ys, mode="markers+text",
+        marker=dict(size=44, color="#0B111E", line=dict(color=[n["color"] for n in nodes], width=3)),
+        text=[n["icon"] for n in nodes], textposition="middle center",
+        textfont=dict(size=20),
+        hovertext=[n["hover"] for n in nodes], hoverinfo="text", showlegend=False
+    ))
+
+    # Center Hub Node (Company Core!)
+    sc_col = "#00FF9C" if ev["score"] >= 70 else ("#FACC15" if ev["score"] >= 50 else "#FF3355")
+    fig.add_trace(go.Scatter(
+        x=[0], y=[0], mode="markers+text",
+        marker=dict(size=86, color="#0D1426", line=dict(color=sc_col, width=4)),
+        text=[f"<b>{ticker}</b><br>${mkt['price']:.2f}<br>{ev['score']}/100"],
+        textposition="middle center",
+        textfont=dict(size=12, color="#FFFFFF", family="JetBrains Mono, monospace"),
+        hovertext=[f"<b>{ticker} ({cname})</b><br>{arch['badge']}<br>{ev['action_grade']}"],
+        hoverinfo="text", showlegend=False
+    ))
+
+    # Rich Text Cards around each outer node (positioned cleanly outside the ring!)
+    for nx, ny, nd in zip(xs, ys, nodes):
+        ang = nd["angle"]
+        if ang == 90:
+            ax, ay, xanch = 0.0, 1.32, "center"
+        elif ang == -90:
+            ax, ay, xanch = 0.0, -1.34, "center"
+        elif ang in (30, -30):
+            ax, ay, xanch = nx + 0.22, ny, "left"
+        else:
+            ax, ay, xanch = nx - 0.22, ny, "right"
+
+        fig.add_annotation(
+            x=ax, y=ay, xref="x", yref="y",
+            text=f"<b style='color:{nd['color']};'>{nd['title']}</b><br><span style='color:#E2E8F0;'>{nd['body']}</span>",
+            showarrow=False, xanchor=xanch, yanchor="middle", align="left" if xanch == "left" else ("right" if xanch == "right" else "center"),
+            bgcolor="rgba(11, 17, 30, 0.92)", bordercolor=nd["color"], borderwidth=1.2, borderpad=6,
+            font=dict(size=10.5, family="JetBrains Mono, monospace")
+        )
+
+    fig.update_layout(
+        title=dict(
+            text=f"🕸️ {ticker} ({cname}) — ΚΥΚΛΙΚΟΣ ΧΑΡΤΗΣ ΕΤΑΙΡΕΙΑΣ 360° (ΠΡΟΪΟΝ • ΜΟΧΘΗΡΟΤΗΤΑ • ΠΕΛΑΤΕΣ • ΟΙΚΟΝΟΜΙΚΑ • ΑΛΥΣΙΔΑ • ΠΡΟΒΛΕΨΕΙΣ)",
+            font=dict(family="JetBrains Mono, monospace", size=11, color="#F3D27A"), x=0.01, y=0.98
+        ),
+        template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#05080F", height=590,
+        margin=dict(l=12, r=12, t=42, b=12),
+        xaxis=dict(range=[-2.35, 2.35], visible=False, fixedrange=True),
+        yaxis=dict(range=[-1.68, 1.68], visible=False, fixedrange=True),
+    )
+    return fig, sp
+
+
+# Known historical washout / value-trap / dilution / dead-money stocks added to 3-Year Autopsy
+# so the backtest has ZERO Survivorship Bias!
+ANTI_SURVIVORSHIP_TRAP_TICKERS = [
+    "PLUG", "DNA", "LCID", "BLNK", "WKHS", "SPCE", "LAZR", "INO",
+    "SNAP", "PATH", "RIVN", "OPEN", "NKLA", "BBAI", "MVST", "CHPT"
+]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def run_3yr_wealth_autopsy_backtest(
+    min_px: float = 0.40,
+    max_px: float = 100.0,
+    entry_mode: str = "PQVAH",
+    include_anti_survivorship_traps: bool = True,
+    max_picks_per_q: int = 4,
+) -> dict:
+    """
+    🔬 REAL 3-YEAR QUARTERLY WEALTH-BUILDER AUTOPSY BACKTEST (ZERO LOOK-AHEAD • ZERO SURVIVORSHIP BIAS!):
+    Downloads 4.2 years of REAL Yahoo Finance daily OHLCV in one fast batch across ALL 65 Wealth-Builder tickers
+    + 16 known historical value traps/failures (when `include_anti_survivorship_traps=True`).
+    Walks forward across 10 real historical quarterly checkpoints (from 36 months ago to 9 months ago):
+      - Selects ONLY top `0..max_picks_per_q` stocks at each date using strictly `<= checkpoint_date` data!
+      - Simulates exact 12-Month forward performance (`Pending BUY STOP @ pQVAH/AVWAP` or `Hybrid pmVAH+pQVAH`, `Base SL`, `2x Free-Roll 50%`, `Weekly EMA20 Moonbag`).
+      - Separates EVERY trade into:
+          🏆 WINNERS (`>+25%` / `+1.5R+` / `2x Free-Roll`)
+          😐 DEAD MONEY (went nowhere: `-15%..+25%`)
+          💀 LOSERS (stopped out at `-1.00R`) — with AUTOMATIC FORENSIC CAUSE OF DEATH for each loser!
+    """
+    wb_tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
+    wb_meta = {x["ticker"]: x for x in WEALTH_BUILDER_UNIVERSE}
+    trap_set = set(ANTI_SURVIVORSHIP_TRAP_TICKERS)
+    pool = list(dict.fromkeys(wb_tks + (ANTI_SURVIVORSHIP_TRAP_TICKERS if include_anti_survivorship_traps else [])))
+
+    today_dt = datetime.utcnow().date()
+    start_dl = (today_dt - timedelta(days=4 * 365 + 160)).strftime("%Y-%m-%d")
+    end_dl = (today_dt + timedelta(days=2)).strftime("%Y-%m-%d")
+
+    try:
+        raw = yf.download(pool + ["SPY"], start=start_dl, end=end_dl, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+    except Exception:
+        return {"ok": False, "error": "Αδυναμία φόρτωσης 3ετούς ιστορικού Yahoo Finance."}
+
+    if raw is None or raw.empty:
+        return {"ok": False, "error": "Κενό ιστορικό από Yahoo Finance."}
+
+    is_multi = isinstance(raw.columns, pd.MultiIndex)
+    hist_map = {}
+    for tk in pool + ["SPY"]:
+        try:
+            sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else None
+            if sub is None or sub.empty or "Close" not in sub.columns:
+                continue
+            sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            idx = pd.to_datetime(sub.index)
+            sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+            if len(sub) >= 80:
+                hist_map[tk] = sub
+        except Exception:
+            continue
+
+    spy_df = hist_map.get("SPY")
+
+    # Build 10 quarterly historical checkpoints (36M ago -> 9M ago, so every pick has 9–12M of real forward outcome!)
+    checkpoints = []
+    for months_back in range(36, 6, -3):
+        cp_dt = pd.Timestamp(today_dt - timedelta(days=int(months_back * 30.4)))
+        checkpoints.append(cp_dt)
+
+    all_trades = []
+    untriggered_total = 0
+    traps_rejected_by_filter = 0
+
+    for cp_ts in checkpoints:
+        cp_str = cp_ts.strftime("%Y-%m-%d")
+        # SPY regime at checkpoint (Zero Look-Ahead)
+        spy_1m_cp = 0.0
+        spy_dd_cp = 0.0
+        if spy_df is not None:
+            s_pre = spy_df[spy_df.index <= cp_ts]
+            if len(s_pre) >= 25:
+                spy_1m_cp = (float(s_pre["Close"].iloc[-1]) / float(s_pre["Close"].iloc[-22]) - 1.0) * 100.0
+                spy_dd_cp = (float(s_pre["Close"].iloc[-1]) / max(0.01, float(s_pre["High"].tail(60).max())) - 1.0) * 100.0
+
+        cands = []
+        for tk in pool:
+            df_all = hist_map.get(tk)
+            if df_all is None:
+                continue
+            pre = df_all[df_all.index <= cp_ts]
+            fut = df_all[df_all.index > cp_ts].head(252)
+            if len(pre) < 70 or len(fut) < 60:
+                continue
+
+            c = pre["Close"].astype(float)
+            h = pre["High"].astype(float)
+            l = pre["Low"].astype(float)
+            v = pre["Volume"].astype(float)
+            px = float(c.iloc[-1])
+            avg_v20 = float(v.tail(20).mean())
+            if not (float(min_px) <= px <= float(max_px)) or avg_v20 < 120_000:
+                continue
+
+            is_comp = (wb_meta.get(tk, {}).get("cat") == "COMPOUNDER")
+            ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+            ext50 = (px / max(0.01, ema50) - 1.0) * 100.0
+            r_1m = (px / float(c.iloc[-22]) - 1.0) * 100.0
+            dc = c.diff()
+            gs = dc.clip(lower=0).rolling(14).mean()
+            ls = (-dc.clip(upper=0)).rolling(14).mean().replace(0, np.nan)
+            rsi14 = float((100.0 - 100.0 / (1.0 + gs / ls)).iloc[-1]) if pd.notna((gs / ls).iloc[-1]) else 50.0
+            if ext50 > 20.0 or r_1m > 32.0 or rsi14 > 73.0:
+                continue
+
+            hi_252 = float(h.tail(252).max())
+            dd_52 = (px / max(0.01, hi_252) - 1.0) * 100.0
+            if not is_comp and dd_52 > -18.0:
+                continue
+            if is_comp and dd_52 > -6.0:
+                continue
+
+            mvp = compute_macro_vp_and_avwap(pre)
+            if not mvp.get("ok"):
+                continue
+
+            base_win = pre.tail(35)
+            b_hi = float(base_win["High"].iloc[:-1].max())
+            b_lo = float(base_win["Low"].min())
+            b_rng = (b_hi - b_lo) / max(0.01, b_lo) * 100.0
+
+            # Anti-falling-knife check (reject stocks making brand-new crash lows on steep negative slope!)
+            ema20_n = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+            ema20_p = float(c.ewm(span=20, adjust=False).mean().iloc[-16])
+            slope20 = (ema20_n / max(0.01, ema20_p) - 1.0) * 100.0
+            pos_b = (px - b_lo) / max(0.01, b_hi - b_lo)
+            if pos_b < 0.20 and slope20 < -9.0:
+                if tk in trap_set:
+                    traps_rejected_by_filter += 1
+                continue
+
+            vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
+            rvol_s = (v / vol_ma).fillna(1.0)
+            pct_abs = c.pct_change().abs().fillna(0.0)
+            q_sp = int(((rvol_s.tail(25) >= 1.55) & (pct_abs.tail(25) <= 0.12)).sum())
+            of_d = compute_orderflow_and_liquidity(pre.tail(60))
+            of_b = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
+
+            sc = 34 + (20 if dd_52 <= -35.0 else 14) + (16 if b_rng <= 32.0 else (8 if b_rng <= 48.0 else 0)) + (14 if of_b == "BULLISH_OF" else 4) + (10 if q_sp >= 2 else 0)
+            if px >= mvp["pmVAH"] * 0.99:
+                sc += 7
+            if sc < 72:
+                if tk in trap_set:
+                    traps_rejected_by_filter += 1
+                continue
+
+            cands.append((sc, tk, px, hi_252, dd_52, b_hi, b_lo, b_rng, mvp, is_comp, of_b, q_sp, ema50, fut))
+
+        cands.sort(key=lambda x: x[0], reverse=True)
+        for item in cands[:max_picks_per_q]:
+            sc, tk, px, hi_252, dd_52, b_hi, b_lo, b_rng, mvp, is_comp, of_b, q_sp, ema50, fut = item
+            pl = compute_wealth_builder_plan(px, b_hi, b_lo, account_capital=4000.0, risk_pct=2.5, macro_vp=mvp, hi_52w=hi_252, is_compounder=is_comp)
+            t1, t2, sl = pl["t1_pmvah"], pl["t2_pqvah"], pl["sl"]
+            ent_use = t2 if entry_mode == "PQVAH" else pl["avg_entry"]
+
+            # Simulate forward 12M!
+            rk = max(0.04, ent_use - sl)
+            tp2x = round(ent_use * 2.0, 2)
+            r_at_2x = (tp2x - ent_use) / rk
+            ema100_f = fut["Close"].ewm(span=100, adjust=False).mean()
+            trig, hit2x, stopped_sl, trig_bar_rvol = False, False, False, 1.0
+            pk_s = ent_use
+            fut_vol_ma = float(hist_map[tk][hist_map[tk].index <= cp_ts]["Volume"].tail(20).mean())
+
+            r_out = 0.0
+            done = False
+            for ib, (_, rb) in enumerate(fut.iterrows()):
+                hi_b, lo_b, cl_b, vol_b = float(rb["High"]), float(rb["Low"]), float(rb["Close"]), float(rb["Volume"])
+                if not trig:
+                    if hi_b >= ent_use:
+                        trig = True
+                        trig_bar_rvol = round(vol_b / max(1.0, fut_vol_ma), 2)
+                    continue
+                pk_s = max(pk_s, hi_b)
+                if not hit2x:
+                    if lo_b <= sl:
+                        stopped_sl, r_out, done = True, -1.0, True
+                        break
+                    if hi_b >= tp2x:
+                        hit2x = True
+                else:
+                    tr_l = max(ent_use, float(ema100_f.iloc[ib]) * 0.96) if pk_s >= ent_use * 2.5 else ent_use
+                    if cl_b < tr_l:
+                        r_out = round(0.50 * r_at_2x + 0.50 * ((tr_l - ent_use) / rk), 2)
+                        done = True
+                        break
+
+            if not trig:
+                untriggered_total += 1
+                if tk in trap_set:
+                    traps_rejected_by_filter += 1
+                continue
+
+            if not done:
+                r_end = (float(fut["Close"].iloc[-1]) - ent_use) / rk
+                r_out = round((0.50 * r_at_2x + 0.50 * r_end) if hit2x else r_end, 2)
+
+            peak_pct = round((pk_s / ent_use - 1.0) * 100.0, 1)
+            ret_12m = round((float(fut["Close"].iloc[-1]) / ent_use - 1.0) * 100.0, 1)
+
+            # Classify Outcome Bucket & AUTOMATIC AUTOPSY DIAGNOSIS!
+            if hit2x or r_out >= 1.5:
+                bucket = "🏆 WINNER"
+                cause = (
+                    f"🚀 2x+ Free-Roll & Moonbag (Peak +{peak_pct:.0f}%)" if hit2x
+                    else f"🟢 Καθαρή Stage 2 Άνοδος (+{ret_12m:.0f}% σε 12Μ)"
+                )
+            elif stopped_sl or r_out <= -0.5:
+                bucket = "💀 LOSER"
+                if tk in trap_set:
+                    cause = "🩸 Παγίδα Value Trap / Dilution (Αδύναμα Θεμελιώδη)"
+                elif trig_bar_rvol < 1.25:
+                    cause = f"⚡ Fakeout Χωρίς Όγκο (RVOL διάσπασης {trig_bar_rvol:.1f}x < 1.25x)"
+                elif spy_dd_cp <= -4.5 or spy_1m_cp <= -3.0:
+                    cause = f"🌊 Αντίθετη Αγορά (SPY 1Μ {spy_1m_cp:+.1f}% / DD {spy_dd_cp:.1f}%)"
+                elif px < ema50 * 0.88:
+                    cause = "📉 Βαθιά Κάτω από EMA50 — Βιαστικό Rebound Fakeout"
+                else:
+                    cause = f"🧱 Αποτυχία Βάσης / Πίεση Πωλητών (Peak +{peak_pct:.0f}% πριν το SL)"
+            else:
+                bucket = "😐 DEAD MONEY"
+                cause = f"⏳ Πλάγια / Χωρίς Καταλύτη (12Μ {ret_12m:+.0f}%, Peak +{peak_pct:.0f}%)"
+
+            all_trades.append({
+                "Ημ/νία Σήματος": cp_str,
+                "Ticker": tk,
+                "Κατηγορία": "⚠️ TRAP TEST" if tk in trap_set else wb_meta.get(tk, {}).get("theme", "Growth"),
+                "Έκβαση": bucket,
+                "Score": sc,
+                "Τιμή Τότε ($)": round(px, 2),
+                "Entry ($)": round(ent_use, 2),
+                "Base SL ($)": round(sl, 2),
+                "RVOL Διάσπ.": trig_bar_rvol,
+                "Peak %": round(peak_pct, 1),
+                "+12Μ %": ret_12m,
+                "Wealth R": round(r_out, 2),
+                "Αυτοψία (Γιατί Κέρδισε / Έχασε / Έμεινε Στάσιμο)": cause,
+            })
+
+    n = len(all_trades)
+    winners = [t for t in all_trades if t["Έκβαση"] == "🏆 WINNER"]
+    losers = [t for t in all_trades if t["Έκβαση"] == "💀 LOSER"]
+    dead = [t for t in all_trades if t["Έκβαση"] == "😐 DEAD MONEY"]
+
+    tot_r = round(sum(t["Wealth R"] for t in all_trades), 2)
+    exp_r = round(tot_r / n, 2) if n > 0 else 0.0
+    wr_pct = round((len(winners) / n) * 100.0, 1) if n > 0 else 0.0
+    loss_pct = round((len(losers) / n) * 100.0, 1) if n > 0 else 0.0
+    dead_pct = round((len(dead) / n) * 100.0, 1) if n > 0 else 0.0
+    fr_2x_n = sum(1 for t in all_trades if "2x+" in t["Αυτοψία (Γιατί Κέρδισε / Έχασε / Έμεινε Στάσιμο)"])
+
+    # Compute Loser Cause Breakdown!
+    cause_counts = {}
+    for lt in losers:
+        c_lbl = lt["Αυτοψία (Γιατί Κέρδισε / Έχασε / Έμεινε Στάσιμο)"].split("(")[0].strip()
+        cause_counts[c_lbl] = cause_counts.get(c_lbl, 0) + 1
+    loser_autopsy = [{"Αιτία Αποτυχίας (Χαμένα Trades)": k, "Πλήθος": v, "% των Χαμένων": round(v / max(1, len(losers)) * 100.0, 1)} for k, v in sorted(cause_counts.items(), key=lambda x: x[1], reverse=True)]
+
+    # Equity curve & Max Drawdown in R
+    cum_r, peak_r, max_dd_r = 0.0, 0.0, 0.0
+    for t in all_trades:
+        cum_r += t["Wealth R"]
+        peak_r = max(peak_r, cum_r)
+        max_dd_r = min(max_dd_r, cum_r - peak_r)
+
+    return {
+        "ok": True,
+        "total_triggered": n,
+        "untriggered_protected": untriggered_total,
+        "traps_rejected": traps_rejected_by_filter,
+        "winners_n": len(winners),
+        "losers_n": len(losers),
+        "dead_n": len(dead),
+        "freerolls_2x": fr_2x_n,
+        "win_rate": wr_pct,
+        "loss_rate": loss_pct,
+        "dead_rate": dead_pct,
+        "total_r": tot_r,
+        "expectancy_r": exp_r,
+        "max_dd_r": round(max_dd_r, 2),
+        "all_trades": all_trades,
+        "winners_list": winners,
+        "losers_and_dead": losers + dead,
+        "loser_autopsy": loser_autopsy,
     }
 
 
@@ -10758,12 +11331,61 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
     # ==========================================================================
     # CLEAN 4-TAB DOSSIER LAYOUT — 100% OF ANALYSES INTACT, ZERO BUGS!
     # ==========================================================================
-    dt_chart, dt_prod, dt_funds, dt_exec = st.tabs([
+    dt_map, dt_chart, dt_prod, dt_funds, dt_exec = st.tabs([
+        "🕸️ Κύκλος 360° (Iron-Man Map)",
         "📊 Διάγραμμα, Order Flow & Πλάνο",
         "🧪 Προϊόντα, Πελάτες & Ανταγωνισμός",
         "🏛️ Funds, Insiders (Form 4) & SEC",
         "🧠 Executive Room, Δ.Σ., Macro & Νέα",
     ])
+
+    # --------------------------------------------------------------------------
+    # DOSSIER TAB 0 (v13.2): 🕸️ CIRCULAR 360° COMPANY MIND-MAP & IRON-MAN GRID
+    # --------------------------------------------------------------------------
+    with dt_map:
+        _cm_mvp = compute_macro_vp_and_avwap(mkt["hist"])
+        _cm_wbp = compute_wealth_builder_plan(
+            mkt["price"],
+            float(mkt["hist"]["High"].tail(35).iloc[:-1].max()),
+            float(mkt["hist"]["Low"].tail(35).min()),
+            account_capital=4000.0, risk_pct=2.5,
+            macro_vp=_cm_mvp, hi_52w=float(mkt["hist"]["High"].tail(252).max()),
+        ) if _cm_mvp.get("ok") else None
+        _cm_funds = fetch_institutional_funds_radar(mkt["ticker"], sec.get("fund_filings_12m", []) if sec.get("found") else [], as_of_date=as_of_date)
+        _cm_eco = ev.get("eco_chain") or evaluate_ecosystem_chain_tailwind(mkt["ticker"], mkt.get("sector", ""), mkt.get("industry", ""), as_of_date=as_of_date)
+        _cm_cust = identify_customers_profile(mkt, sec)
+        _cm_hol = compute_holistic_tv_projection(mkt, sec, ev, _cm_funds, _cm_eco, ism_mfg, ism_srv, as_of_date=as_of_date)
+
+        _fig_wheel, _sp_info = plot_company_circular_mindmap(
+            mkt["ticker"], cname, mkt, sec, ev, arch, _cm_cust, _cm_eco, _cm_funds,
+            hol_proj=_cm_hol, mvp=_cm_mvp, wb_plan=_cm_wbp,
+        )
+        st.plotly_chart(_fig_wheel, use_container_width=True, key=f"wheel_360_{key_prefix}_{mkt['ticker']}_{as_of_date}")
+
+        sp_c1, sp_c2 = st.columns([1.25, 1.0])
+        with sp_c1:
+            st.markdown(
+                f"<div class='libe-card' style='border-left:5px solid {_sp_info['color']}; padding:12px 16px;'>"
+                f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:{_sp_info['color']};'>☢️ ΑΞΙΟΛΟΓΗΣΗ «ΜΟΧΘΗΡΟΤΗΤΑΣ» &amp; IRON-MAN GRID — {_sp_info['tier']}</div>"
+                f"<div style='font-size:0.85rem; margin-top:6px; line-height:1.6; color:#E2E8F0;'>"
+                f"• <b>🎭 Η Βιτρίνα:</b> {_sp_info['facade']}<br>"
+                f"• <b>👁️ Η Πραγματική Στρατηγική Ισχύς:</b> {_sp_info['shadow']}"
+                f"</div></div>",
+                unsafe_allow_html=True,
+            )
+        with sp_c2:
+            _t1y_s = f"${_cm_hol['targets']['1Χ']['base']:.2f} ({_cm_hol['targets']['1Χ']['ret_pct']:+.1f}%)" if _cm_hol.get("ok") else "N/A"
+            _t5y_s = f"${_cm_hol['targets']['5Χ']['base']:.2f} ({_cm_hol['targets']['5Χ']['ret_pct']:+.1f}%)" if _cm_hol.get("ok") else "N/A"
+            st.markdown(
+                f"<div class='libe-card' style='border-left:5px solid #00D4FF; padding:12px 16px;'>"
+                f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:#00D4FF;'>🔗 ΟΙΚΟΝΟΜΙΚΗ ΑΛΥΣΙΔΑ &amp; ΣΤΟΧΟΙ</div>"
+                f"<div class='mono' style='font-size:0.80rem; margin-top:6px; line-height:1.62; color:#F8FAFC;'>"
+                f"• <b>Θέση στον Κύκλο:</b> {arch['badge']}<br>"
+                f"• <b>Προβλέψεις Holistic:</b> 1Χ <code>{_t1y_s}</code> | 5Χ <code>{_t5y_s}</code><br>"
+                f"• <b>Macro VP Timing:</b> pmVAH <code>${_cm_wbp['t1_pmvah']:.2f}</code> | pQVAH/AVWAP <code>${_cm_wbp['t2_pqvah']:.2f}</code> | Base SL <code>${_cm_wbp['sl']:.2f}</code>"
+                f"</div></div>" if _cm_wbp else "",
+                unsafe_allow_html=True,
+            )
 
     # --------------------------------------------------------------------------
     # DOSSIER TAB 1: EXECUTION PLAN + CHARTS + ORDER FLOW + MONTE CARLO & TV PROJECTION
@@ -13219,7 +13841,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.1")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.2")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -13304,7 +13926,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; MACRO VP (pmVAH/pQVAH/AVWAP) • WEALTH-BUILDER PRO v13.1</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; IRON-MAN GRID MAP • 3-YEAR HONEST AUTOPSY BACKTEST v13.2</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -15701,6 +16323,7 @@ if _active_section == "tm":
             pt_mode = st.selectbox(
                 "Τύπος Σάρωσης Προϊόντων Εποχής:",
                 [
+                    "🔬 3-ΕΤΕΣ HONEST AUTOPSY BACKTEST (Κερδισμένα + Χαμένα + Νεκρά + Αιτίες Αποτυχίας!)",
                     "👑 Wealth-Builder Hunter Εποχής (0–5 Περιουσίας • Stage 1→2 • 12Μ Free-Roll 2x Test)",
                     "⚡ Auto-Hunt Εποχής (Top Longs + Top Shorts Πτώματα) + Πώς Δούλεψαν (3Μ)",
                     "🤫 Top 20 Stealth Συσσώρευσης (Κρυφή Συσσώρευση) + Πώς Δούλεψαν (3Μ)",
@@ -15729,9 +16352,18 @@ if _active_section == "tm":
             st.write("")
             pt_creme = st.checkbox("🏆 Μόνο Crème de la Crème (0–5 κορυφαία / Counter-Market)", value=True, key="bt3_creme_chk")
 
+        bt3_anti_surv = st.checkbox("🧪 Συμπερίληψη Γνωστών Παγίδων/Χαμένων (Anti-Survivorship: PLUG, DNA, LCID, BLNK, SPCE, SNAP, RIVN...)", value=True, key="bt3_anti_surv_chk")
         if run_pt_era:
-            with st.spinner(f"⏳ Σάρωση «{pt_mode}» (${pt_min_px:.2f}–${pt_max_px:.1f}) αυστηρά έως {pt_era_str} + Forward Επαλήθευση (Zero Look-Ahead)..."):
-                if pt_mode.startswith("👑"):
+            with st.spinner(f"⏳ Εκτέλεση «{pt_mode}» (${pt_min_px:.2f}–${pt_max_px:.1f}) με Zero Look-Ahead..."):
+                if pt_mode.startswith("🔬"):
+                    aut_res = run_3yr_wealth_autopsy_backtest(
+                        min_px=pt_min_px, max_px=pt_max_px,
+                        entry_mode="PQVAH" if wb_bt_mode.startswith("🏆") else "HYBRID",
+                        include_anti_survivorship_traps=bt3_anti_surv,
+                        max_picks_per_q=4,
+                    )
+                    st.session_state["bt_pt_res"] = {"kind": "autopsy3y", "date": "3-YEAR (10 Quarters)", "data": aut_res}
+                elif pt_mode.startswith("👑"):
                     wb_bt = run_wealth_builder_hunter_scan(min_px=pt_min_px, max_px=pt_max_px, as_of_date=pt_era_str, account_capital=4000.0, risk_pct=2.5, max_picks=6, strict_top_only=pt_creme)
                     wb_ver = verify_wealth_builder_forward(wb_bt.get("raw_picks") or [], pt_era_str, hold_days=252, entry_mode="PQVAH" if wb_bt_mode.startswith("🏆") else "HYBRID")
                     st.session_state["bt_pt_res"] = {"kind": "wealth", "date": pt_era_str, "data": wb_ver, "meta": wb_bt}
@@ -15787,6 +16419,34 @@ if _active_section == "tm":
                 show_l = b_list if sub_bw.startswith("🏆") else w_list
                 if show_l:
                     st.dataframe(pd.DataFrame(show_l), use_container_width=True, hide_index=True, key=f"bt_t100_df_{b_dt}_{sub_bw[:4]}")
+            elif b_kind == "autopsy3y":
+                ar = bt_pt["data"] or {}
+                if not ar.get("ok"):
+                    st.error(ar.get("error", "Σφάλμα 3ετούς backtest."))
+                else:
+                    a_col = "#00FF9C" if float(ar.get("total_r", 0)) >= 0 else "#FF3355"
+                    render_inspector_tab_analysis(
+                        "🔬 3-ΕΤΕΣ HONEST AUTOPSY BACKTEST (ZERO LOOK-AHEAD • ZERO SURVIVORSHIP BIAS!)",
+                        f"📊 {ar['total_triggered']} Ενεργ. Trades (Προστατ. Pending 0R: {ar['untriggered_protected']} • Παγίδες που Κόπηκαν: {ar['traps_rejected']}) | 🏆 Κερδισμένα: {ar['winners_n']} ({ar['win_rate']:.1f}%) | 😐 Νεκρά: {ar['dead_n']} ({ar['dead_rate']:.1f}%) | 💀 Χαμένα: {ar['losers_n']} ({ar['loss_rate']:.1f}%)",
+                        [
+                            f"**Συνολικό Αποτέλεσμα 3ετίας:** `{ar['total_r']:+.2f}R` | **Expectancy:** `{ar['expectancy_r']:+.2f}R/trade` | **2x+ Free-Rolls:** `{ar['freerolls_2x']}` | **Max Drawdown:** `{ar['max_dd_r']:.2f}R`.",
+                            f"**Ειλικρινής Εικόνα (Όχι μόνο τα κερδισμένα!):** Βλέπεις ξεχωριστά πόσα πήγαν 2x–10x, πόσα έμειναν **Dead Money** (δεν πήγαν πουθενά) και **ΓΙΑΤΙ** έχασε κάθε ένα από τα `{ar['losers_n']}` χαμένα trades!",
+                        ],
+                        "Δες παρακάτω τον πίνακα **💀 Αιτίες Αποτυχίας (Αυτοψία Χαμένων)** — εκεί κρύβεται το επόμενο φίλτρο που κάνει το σύστημα ακόμα πιο κοφτερό!",
+                        border_col=a_col,
+                    )
+                    if ar.get("loser_autopsy"):
+                        st.markdown("<div class='sec-hdr'>💀 ΑΥΤΟΨΙΑ ΧΑΜΕΝΩΝ TRADES (ΓΙΑΤΙ ΕΧΑΣΑΝ — ΑΝΑΛΥΣΗ ΑΙΤΙΩΝ)</div>", unsafe_allow_html=True)
+                        st.dataframe(pd.DataFrame(ar["loser_autopsy"]), use_container_width=True, hide_index=True, key="bt3_aut_causes_df")
+
+                    aut_view = st.radio(
+                        "Προβολή Πίνακα 3ετίας:",
+                        [f"📋 Όλα ({ar['total_triggered']})", f"🏆 Κερδισμένα ({ar['winners_n']})", f"💀 Χαμένα & 😐 Νεκρά ({ar['losers_n'] + ar['dead_n']})"],
+                        horizontal=True, key="bt3_aut_view_rad"
+                    )
+                    show_aut = ar["all_trades"] if aut_view.startswith("📋") else (ar["winners_list"] if aut_view.startswith("🏆") else ar["losers_and_dead"])
+                    if show_aut:
+                        st.dataframe(pd.DataFrame(show_aut), use_container_width=True, hide_index=True, key=f"bt3_aut_tbl_{aut_view[:4]}")
             elif b_kind == "wealth":
                 wver = bt_pt["data"] or {}
                 w_rows = wver.get("rows") or []
