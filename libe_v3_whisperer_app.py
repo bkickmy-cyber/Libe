@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v12.3 MARKET-AWARE CRÈME DE LA CRÈME • $1-$9 HIDDEN GEMS",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v12.5 WHITE-LINE IRONCLAD • AUTO-HUNT BACKTEST • TOP 20 STEALTH",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/12.3 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/12.5 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -2746,9 +2746,16 @@ def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 5
             of_d = compute_orderflow_and_liquidity(sub.tail(55))
             of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
 
+            bo_em = round(float(sub["High"].tail(20).max()) * 1.002, 2)
+            sup_em = round(float(sub["Low"].tail(15).min()), 2)
+            ext50_em = round((px / max(0.01, ema50) - 1.0) * 100.0, 1)
+            sl_em = round(min(max(sup_em, bo_em * 0.915), bo_em * 0.965), 2)
+            rk_em = max(0.05, bo_em - sl_em)
             prelim.append({
                 "ticker": tk, "price": round(px, 2), "r_1m": round(r_1m, 1), "r_3m": round(r_3m, 1),
-                "above_20": above_20, "above_50": above_50, "rvol_5d": round(rvol_5d, 2), "of_bias": of_bias
+                "above_20": above_20, "above_50": above_50, "rvol_5d": round(rvol_5d, 2), "of_bias": of_bias,
+                "ext50": ext50_em, "entry": bo_em, "sl": sl_em,
+                "tp1": round(bo_em + 2.0 * rk_em, 2), "tp2": round(bo_em + 3.5 * rk_em, 2), "lt": round(bo_em + 5.5 * rk_em, 2),
             })
         except Exception:
             continue
@@ -2840,9 +2847,12 @@ def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 5
         if rev_g is not None and not np.isnan(rev_g) and float(rev_g) < -0.05:
             return None
 
-        # Stealth Fund/Volume Suspicion & Crème de la Crème Signal!
+        # Stealth Fund/Volume Suspicion & Anti-Climax Guard (NO buying extended tops!)
+        is_ext_em = (item.get("ext50", 0) > 16.0) or (item["r_1m"] > 26.0)
         stealth_susp = (item["rvol_5d"] >= 1.75 and item["of_bias"] == "BULLISH_OF") or (rs_em >= 12.0 and item["above_20"])
-        if _mt_em.get("regime_code") == "BEAR_CRASH" and not is_dec_em:
+        if is_ext_em:
+            sig_em = "⚠️ ΠΑΡΑΤΑΜΕΝΗ (ΠΕΡΙΜΕΝΕ PULLBACK)"
+        elif _mt_em.get("regime_code") == "BEAR_CRASH" and not is_dec_em:
             sig_em = "🕶️ HOLD (ΠΕΦΤΕΙ Η ΑΓΟΡΑ)"
         elif sc >= 76 and item["above_20"] and item["above_50"] and (item["of_bias"] == "BULLISH_OF" or rs_em >= 8.0):
             sig_em = "🚀 COUNTER-MARKET BUY" if is_dec_em else "🔥 CRÈME BUY"
@@ -2857,13 +2867,21 @@ def run_top20_emerging_products_scan(max_price: float = 25.0, ism_mfg: float = 5
         m_info = meta_map[tk]
         return {
             "Ticker": tk,
-            "Σήμα v12.3": sig_em,
+            "Σήμα v12.5": sig_em,
             "Ανερχόμενο Προϊόν": m_info["product"],
             "Score": sc,
             "🐒 Μαϊμού (/10)": f"{ms_em['avg']:.1f}/10",
             "📦 Backlog (/10)": f"{ms_em['backlog']:.1f}/10",
             "Τιμή ($)": item["price"],
             "RS vs SPY": f"{rs_em:+.1f}%",
+            "Pending Εντολή": f"BUY STOP @ ${item['entry']:.2f}",
+            "Entry ($)": item["entry"],
+            "Breakout ($)": item["entry"],
+            "100% SL ($)": item["sl"],
+            "TP1 ($)": item["tp1"],
+            "TP2 ($)": item["tp2"],
+            "Μακροχρόνιος ($)": item["lt"],
+            "Side": "LONG",
             "MCap": fmt_big_usd(mcap) if mcap else "Small",
             "Πωλήσεις & Ζήτηση": sales_tag,
             "1M %": item["r_1m"],
@@ -3020,6 +3038,17 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
                 else ("🔥 ΙΣΧΥΡΗ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (CRÈME)" if st_sc >= 78
                 else ("🟢 ΕΝΕΡΓΗ ΣΥΣΣΩΡΕΥΣΗ" if st_sc >= 68 else "🟡 ΠΡΩΙΜΑ ΙΧΝΗ ΜΑΖΕΜΑΤΟΣ"))
             )
+            # Enforce tight disciplined Entry / 100% SL / TP1 / TP2 / Long-Term on EVERY Stealth row!
+            ema50_st = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+            ext50_st = (px / max(0.01, ema50_st) - 1.0) * 100.0
+            if ext50_st > 16.0 or r_1m > 25.0:
+                continue  # Anti-Climax Guard: Stealth MUST NOT be overextended at top!
+            st_ent = round(bo_lvl * 1.002, 2)
+            st_sl = round(min(max(sl_pool, st_ent * 0.915), st_ent * 0.965), 2)
+            st_rk = max(0.05, st_ent - st_sl)
+            st_tp1 = round(st_ent + 2.0 * st_rk, 2)
+            st_tp2 = round(st_ent + 3.5 * st_rk, 2)
+            st_lt = round(st_ent + 5.5 * st_rk, 2)
             hits.append({
                 "Ticker": tk,
                 "Προϊόν": get_flagship_product_name(tk),
@@ -3027,8 +3056,15 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
                 "Σήμα Inspector": verdict_st,
                 "Τιμή ($)": round(px, 2),
                 "RS vs SPY": f"{rs_st:+.1f}%",
-                "Breakout ($)": bo_lvl,
-                "Long Stops ($)": sl_pool,
+                "Pending Εντολή": f"BUY STOP @ ${st_ent:.2f}",
+                "Entry ($)": st_ent,
+                "Breakout ($)": st_ent,
+                "100% SL ($)": st_sl,
+                "Long Stops ($)": st_sl,
+                "TP1 ($)": st_tp1,
+                "TP2 ($)": st_tp2,
+                "Μακροχρόνιος ($)": st_lt,
+                "Side": "LONG",
                 "1M %": round(r_1m, 1),
                 "Ήσυχα Vol Spikes": quiet_vol_days,
                 "Order Flow": "🟢 ABS/BUY" if of_bias == "BULLISH_OF" else "🟡 CVD+",
@@ -3038,8 +3074,414 @@ def run_stealth_accumulation_scan(min_px: float = 0.50, max_px: float = 60.0, as
             continue
 
     hits.sort(key=lambda x: (x["Stealth Score"], x["Ήσυχα Vol Spikes"]), reverse=True)
-    return [{"#": i_r, **h} for i_r, h in enumerate(hits[:25], 1)]
+    return [{"#": i_r, **h} for i_r, h in enumerate(hits[:20], 1)]
 
+
+def compute_disciplined_trade_plan(mkt: dict, ev: dict = None) -> dict:
+    """
+    Universal Iron-Clad Pending Trade Plan Calculator (v12.5 — used EVERYWHERE: Dossier, Auto-Hunt, Crème, Stealth, Emerging, Time Machine!):
+      - NEVER recommends chasing Market orders — ALWAYS outputs Pending `BUY STOP` or `SELL SHORT STOP`.
+      - Enforces disciplined tight structural `100% SL` capped cleanly between 3.5% and 8.5% risk (so TP1 = +2.0R is achievable!).
+      - Computes exact `TP1 (75% -> SL to BE)`, `TP2 (25% Runner)` and `Long-Term Target (1Y Bull/Bear)`.
+    """
+    ev = ev or {}
+    px = float(mkt.get("price") or 10.0)
+    atr = float(mkt.get("atr14") or (px * 0.035))
+    ema20 = float(mkt.get("ema20") or px)
+    bo = float(mkt.get("breakout_lvl") or round(px * 1.02, 2))
+    sup = float(mkt.get("support_lvl") or round(px * 0.93, 2))
+    px_g = ev.get("px_ghost") or {}
+    anc = ev.get("anchored_mc") or {}
+    wl_p50 = round(float(anc["p50_now"]), 2) if anc.get("ok") else None
+    wl_dist = round(float(anc["dist_to_wl_pct"]), 1) if anc.get("ok") else None
+
+    is_short = (ev.get("buy_tier") == "SHORT") or (str(ev.get("action_grade", "")).startswith("🔴") and px >= 7.0)
+    if is_short and px >= 7.0:
+        sp = build_short_plan(mkt, ev)
+        ent = round(float(sp["entry"]), 2)
+        sl = round(min(float(sp["sl"]), ent * 1.085), 2)
+        sl = round(max(sl, ent * 1.035), 2)
+        risk = max(0.05, sl - ent)
+        tp1 = round(max(0.20, ent - 2.0 * risk), 2)
+        tp2 = round(max(0.15, ent - 3.5 * risk), 2)
+        lt = round(max(0.10, min(tp2 * 0.90, float(px_g.get("y1_bear") or (ent - 4.5 * risk)))), 2)
+        return {
+            "side": "SHORT",
+            "order_str": f"SELL SHORT STOP @ ${ent:.2f}",
+            "entry": ent, "sl": sl, "tp1": tp1, "tp2": tp2, "long_tp": lt,
+            "sl_pct": round((sl / ent - 1.0) * 100.0, 1),
+            "wl_p50": wl_p50, "wl_dist_pct": wl_dist,
+        }
+    else:
+        # LONG Pending Entry: BUY STOP slightly above Breakout (or above current price if already at breakout)
+        ent = round(bo * 1.002, 2) if px < bo else round(px * 1.003, 2)
+        # Tight structural stop-loss: respects support, EMA20, 1.6x ATR, and hard cap 3.5%..8.5% risk!
+        sl_cand = max(sup, ema20 * 0.975, ent - 1.6 * atr, ent * 0.915)
+        sl = round(min(sl_cand, ent * 0.965), 2)
+        if sl <= 0.05 or sl >= ent * 0.985:
+            sl = round(max(0.05, ent * 0.935), 2)
+        risk = max(0.05, ent - sl)
+        tp1 = round(ent + 2.0 * risk, 2)
+        tp2 = round(ent + 3.5 * risk, 2)
+        lt = round(max(tp2 * 1.12, float(px_g.get("y1_bull") or (ent + 5.5 * risk))), 2)
+        return {
+            "side": "LONG",
+            "order_str": f"BUY STOP @ ${ent:.2f}",
+            "entry": ent, "sl": sl, "tp1": tp1, "tp2": tp2, "long_tp": lt,
+            "sl_pct": round((1.0 - sl / ent) * 100.0, 1),
+            "wl_p50": wl_p50, "wl_dist_pct": wl_dist,
+        }
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def verify_historical_picks_forward(picks_list: list, as_of_date: str, hold_days: int = 65) -> dict:
+    """
+    Backtest Forward Outcome Verifier for Auto-Hunt, Top 20 Stealth, Emerging Gems & Crème de la Crème (ZERO Look-Ahead!):
+    Supports BOTH LONG (`BUY STOP`) AND SHORT (`SELL SHORT STOP`) picks cleanly!
+      - Enters strictly via Pending Order (if price never triggers -> 0.00R PROTECTED!)
+      - 100% Stop-Loss (tight disciplined stop!)
+      - 75% TP1 (+2.0R) -> SL immediately to Breakeven -> 25% Runner to TP2 (+3.5R)
+      - Computes exact `+1Μ %`, `+3Μ %`, `Max %`, `Έκβαση (R)`, `MAE (R)`, `MFE (R)` & Meir/Inspector Coach!
+    """
+    if not picks_list or not as_of_date:
+        return {"rows": [], "triggered_n": 0, "untriggered_n": 0, "wins_n": 0, "win_rate": 0.0, "total_r": 0.0, "expectancy_r": 0.0, "avg_max_pct": 0.0}
+
+    dt_s = datetime.strptime(as_of_date, "%Y-%m-%d")
+    dt_e = min(datetime.utcnow() + timedelta(days=2), dt_s + timedelta(days=int(hold_days * 1.6) + 10))
+    ref_ts = pd.Timestamp(as_of_date)
+    tks = list(dict.fromkeys([str(p["Ticker"]).upper().strip() for p in picks_list if p.get("Ticker")]))
+
+    try:
+        data = yf.download(tks, start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+    except Exception:
+        data = pd.DataFrame()
+
+    is_multi = isinstance(data.columns, pd.MultiIndex) if (data is not None and not data.empty) else False
+    out_rows = []
+    r_list = []
+    max_gains = []
+    untrig_n = 0
+
+    for item in picks_list:
+        tk = str(item.get("Ticker", "")).upper().strip()
+        side = str(item.get("Side") or ("SHORT" if "SHORT" in str(item.get("Pending Εντολή", "")).upper() or "SHORT" in str(item.get("Ετυμηγορία", "")).upper() else "LONG")).upper()
+        px0 = float(item.get("Τιμή ($)") or item.get("Price ($)") or item.get("Τιμή ΤΟΤΕ ($)") or 0.0)
+
+        if side == "SHORT":
+            ent0 = float(item.get("Entry ($)") or item.get("Short Entry ($)") or round(px0 * 0.99, 2))
+            sl0 = float(item.get("100% SL ($)") or item.get("🛑 Stop-Loss ($)") or round(ent0 * 1.065, 2))
+            if sl0 <= ent0 * 1.01:
+                sl0 = round(ent0 * 1.065, 2)
+            risk0 = max(0.05, sl0 - ent0)
+            tp1_0 = float(item.get("TP1 ($)") or item.get("🎯 Target 1 ($)") or round(max(0.20, ent0 - 2.0 * risk0), 2))
+            tp2_0 = float(item.get("TP2 ($)") or item.get("🎯 Target 2 ($)") or round(max(0.15, ent0 - 3.5 * risk0), 2))
+        else:
+            ent0 = float(item.get("Entry ($)") or item.get("Breakout ($)") or round(px0 * 1.02, 2))
+            raw_sl = float(item.get("100% SL ($)") or item.get("Long Stops ($)") or item.get("SL ($)") or round(ent0 * 0.93, 2))
+            # Enforce tight disciplined stop cap (3.5%..8.5% risk) for realistic R-multiples!
+            sl0 = round(min(max(raw_sl, ent0 * 0.915), ent0 * 0.965), 2)
+            if sl0 >= ent0 * 0.985 or sl0 <= 0:
+                sl0 = round(ent0 * 0.935, 2)
+            risk0 = max(0.05, ent0 - sl0)
+            tp1_0 = float(item.get("TP1 ($)") or round(ent0 + 2.0 * risk0, 2))
+            tp2_0 = float(item.get("TP2 ($)") or round(ent0 + 3.5 * risk0, 2))
+
+        sub = None
+        if data is not None and not data.empty:
+            sub = data[tk] if (is_multi and tk in data.columns.get_level_values(0)) else (data if not is_multi else None)
+
+        row_enriched = dict(item)
+        row_enriched.setdefault("Entry ($)", round(ent0, 2))
+        row_enriched.setdefault("100% SL ($)", round(sl0, 2))
+        row_enriched.setdefault("TP1 ($)", round(tp1_0, 2))
+        row_enriched.setdefault("TP2 ($)", round(tp2_0, 2))
+        row_enriched.setdefault("Side", side)
+
+        if sub is None or sub.empty or "Close" not in sub.columns:
+            row_enriched.update({"Pending Trigger": "N/A", "+1Μ %": None, "+3Μ %": None, "Max %": None, "Έκβαση (R)": 0.0, "MAE (R)": None, "MFE (R)": None, "Meir/Inspector": "—"})
+            out_rows.append(row_enriched)
+            continue
+
+        sub = sub.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+        idx = pd.to_datetime(sub.index)
+        sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+        fut = sub[sub.index > ref_ts].head(hold_days)
+        if fut.empty or px0 <= 0:
+            row_enriched.update({"Pending Trigger": "Αναμονή", "+1Μ %": None, "+3Μ %": None, "Max %": None, "Έκβαση (R)": 0.0, "MAE (R)": None, "MFE (R)": None, "Meir/Inspector": "—"})
+            out_rows.append(row_enriched)
+            continue
+
+        c1m = float(fut["Close"].iloc[min(20, len(fut) - 1)])
+        c3m = float(fut["Close"].iloc[-1])
+        if side == "SHORT":
+            ret_1m = round((px0 / max(0.01, c1m) - 1.0) * 100.0, 1)
+            ret_3m = round((px0 / max(0.01, c3m) - 1.0) * 100.0, 1)
+            max_g = round((px0 - float(fut["Low"].min())) / px0 * 100.0, 1)
+        else:
+            ret_1m = round((c1m / px0 - 1.0) * 100.0, 1)
+            ret_3m = round((c3m / px0 - 1.0) * 100.0, 1)
+            max_g = round((float(fut["High"].max()) / px0 - 1.0) * 100.0, 1)
+        max_gains.append(max_g)
+
+        sim = evaluate_intraday_r_outcome(fut, side, ent0, sl0, tp1_0, tp2_0, tp1_weight=0.75)
+        if sim["triggered"]:
+            r_list.append(float(sim["r_val"]))
+            trig_lbl = f"✅ {'SHORT STOP' if side == 'SHORT' else 'BUY STOP'} @ ${ent0:.2f}"
+            r_val_o = float(sim["r_val"])
+            mae_o = sim.get("mae_r")
+            mfe_o = sim.get("mfe_r")
+            badge_o = sim.get("mae_mfe_badge", "")
+        else:
+            untrig_n += 1
+            trig_lbl = "🛡️ ΔΕΝ ΕΝΕΡΓΟΠ. (0R)"
+            r_val_o = 0.0
+            mae_o = 0.0
+            mfe_o = 0.0
+            badge_o = f"🛡️ Pending {'SHORT STOP' if side == 'SHORT' else 'BUY STOP'} σε προστάτεψε!"
+
+        row_enriched.update({
+            "Pending Trigger": trig_lbl,
+            "+1Μ %": ret_1m,
+            "+3Μ %": ret_3m,
+            "Max %": max_g,
+            "Έκβαση (R)": r_val_o,
+            "MAE (R)": mae_o,
+            "MFE (R)": mfe_o,
+            "Meir/Inspector": badge_o,
+            "_sim_ent": ent0, "_sim_sl": sl0, "_sim_tp1": tp1_0, "_sim_tp2": tp2_0,
+            "_sim_ex": sim.get("blended_exit_px") or ent0,
+            "_sim_side": side,
+            "_sim_triggered": bool(sim["triggered"]),
+        })
+        out_rows.append(row_enriched)
+
+    n_tr = len(r_list)
+    wins_n = sum(1 for r in r_list if r > 0)
+    tot_r = round(sum(r_list), 2)
+    exp_r = round(tot_r / n_tr, 2) if n_tr > 0 else 0.0
+    wr = round((wins_n / n_tr) * 100.0, 1) if n_tr > 0 else 0.0
+    avg_mg = round(float(np.mean(max_gains)), 1) if max_gains else 0.0
+
+    return {
+        "rows": out_rows,
+        "triggered_n": n_tr,
+        "untriggered_n": untrig_n,
+        "wins_n": wins_n,
+        "win_rate": wr,
+        "total_r": tot_r,
+        "expectancy_r": exp_r,
+        "avg_max_pct": avg_mg,
+    }
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def run_auto_hunt_scan(
+    min_px: float = 1.0,
+    max_px: float = 150.0,
+    min_vol: int = 150_000,
+    ism_mfg: float = 55.5,
+    ism_srv: float = 54.5,
+    as_of_date: str = None,
+    parse_form4_xml: bool = True,
+    creme_only: bool = True,
+) -> dict:
+    """
+    ⚡ UNIFIED AUTO-HUNT ENGINE v12.5 — IDENTICAL IN LIVE & BACKTEST (STRICT ZERO LOOK-AHEAD!):
+    Screens Movers/Emerging/Showcase pool through ALL 7 Iron-Clad Gates (White-Line Sweet Spot, Anti-Climax Cap,
+    Anti-Top HOOD Distribution Shield, Market Tide, SEC Dilution & Form 4 XML).
+    Returns:
+      - `long_rows`: Clean Top Longs (with full Pending Entry, 100% SL, TP1, TP2, Long-Term Target & White-Line %!)
+      - `short_rows`: Top 💀 Πτώματα / Short Candidates > $7 (with full Short Entry, 100% SL, TP1, TP2 & Squeeze Risk!)
+    """
+    mt = get_market_tide_as_of(as_of_date)
+    em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
+    live_m = [] if as_of_date else fetch_live_movers()
+    pool = list(dict.fromkeys(live_m + BACKTEST_SHOWCASE_POOL + em_tks[:25] + MID_LARGE_UNIVERSE[:20]))[:65]
+
+    tech_hits = []
+    short_cands_m = []
+
+    def _fast_tech(tk):
+        try:
+            m = fetch_market_snapshot(tk, as_of_date=as_of_date)
+            if not m.get("ok"):
+                return None
+            px = float(m["price"])
+            if not (float(min_px) <= px <= float(max_px)) or float(m.get("avg_vol_20d") or 0) < int(min_vol):
+                return None
+            # Reject climax overextended tops right at the tech gate (>16% above EMA50!)
+            ext50 = (px / max(0.01, float(m["ema50"])) - 1.0) * 100.0
+            t_sc = (
+                (24 if (m["above_ema20"] and m["above_ema50"]) else -12)
+                + (18 if m["is_squeezed"] else 0)
+                + min(20, float(m["rvol_5d_max"]) * 6.5)
+                + (10 if m["broke_out_today"] else 0)
+                + (-25 if ext50 > 16.0 else 0)
+            )
+            return (t_sc, m)
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for res in ex.map(_fast_tech, pool):
+            if res is None:
+                continue
+            t_sc, m = res
+            tech_hits.append((t_sc, m))
+            if float(m["price"]) >= 7.0 and not (m["above_ema20"] and m["above_ema50"]):
+                short_cands_m.append(m)
+
+    tech_hits.sort(key=lambda x: x[0], reverse=True)
+    shortlist = [m for _, m in tech_hits[:14]]
+
+    long_rows = []
+    for m in shortlist:
+        try:
+            tk = m["ticker"]
+            s = fetch_sec_company_data(tk, parse_form4_xml=parse_form4_xml, scan_latest_filings=False, as_of_date=as_of_date)
+            ev = score_company(m, s, ism_mfg, ism_srv)
+            tier = ev.get("buy_tier", "HOLD")
+            if creme_only and tier not in ("BUY_FULL", "BUY_STAGED", "DUMP_WAIT"):
+                continue
+            if tier in ("AVOID", "SHORT", "TOP_TRAP", "OVEREXTENDED"):
+                continue
+            tp = ev.get("trade_plan") or compute_disciplined_trade_plan(m, ev)
+            ceo_badge = ev["exec_profiles"][0]["animal"].split(" ")[0] if ev.get("exec_profiles") else "🐒"
+            wl_s = f"{tp['wl_dist_pct']:+.1f}%" if tp.get("wl_dist_pct") is not None else "—"
+            long_rows.append({
+                "Ticker": tk,
+                "Ετυμηγορία": ev["action_grade"],
+                "Φίλτρα": f"{ev.get('gates_passed', 0)}/7",
+                "Score": ev["score"],
+                "CEO": ceo_badge,
+                "Τιμή ($)": round(m["price"], 2),
+                "White-Line ($)": tp.get("wl_p50") or "—",
+                "Απόστ. WL": wl_s,
+                "RS vs SPY": f"{ev.get('rs_vs_spy_1m', 0):+.1f}%",
+                "Pending Εντολή": tp["order_str"],
+                "Entry ($)": tp["entry"],
+                "Breakout ($)": tp["entry"],
+                "100% SL ($)": tp["sl"],
+                "TP1 ($)": tp["tp1"],
+                "TP2 ($)": tp["tp2"],
+                "Μακροχρόνιος ($)": tp["long_tp"],
+                "Side": "LONG",
+                "Dilution": ev["dilution_risk"],
+            })
+        except Exception:
+            continue
+
+    long_rows.sort(key=lambda x: (1 if "BUY FULL" in x["Ετυμηγορία"] else (0.5 if "ΣΤΑΔΙΑΚΟ" in x["Ετυμηγορία"] else 0), x["Score"]), reverse=True)
+
+    # Top 💀 Πτώματα / Shorts > $7 (Zero Look-Ahead!)
+    short_rows = []
+    seen_sh = set()
+    for m_c in short_cands_m[:12]:
+        tk_c = m_c["ticker"]
+        if tk_c in seen_sh:
+            continue
+        seen_sh.add(tk_c)
+        try:
+            s_c = fetch_sec_company_data(tk_c, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+            ev_c = score_company(m_c, s_c, ism_mfg, ism_srv)
+            if ev_c["score"] <= 54 or ev_c["buy_tier"] in ("SHORT", "AVOID"):
+                sp_c = build_short_plan(m_c, ev_c)
+                tp_s = compute_disciplined_trade_plan(m_c, {**ev_c, "buy_tier": "SHORT"})
+                short_rows.append({
+                    "Ticker": tk_c,
+                    "Ετυμηγορία": ev_c["action_grade"],
+                    "Short Score": sp_c["short_score"],
+                    "Τιμή ($)": round(m_c["price"], 2),
+                    "RS vs SPY": f"{ev_c.get('rs_vs_spy_1m', 0):+.1f}%",
+                    "Pending Εντολή": tp_s["order_str"],
+                    "Entry ($)": tp_s["entry"],
+                    "100% SL ($)": tp_s["sl"],
+                    "TP1 ($)": tp_s["tp1"],
+                    "TP2 ($)": tp_s["tp2"],
+                    "Μακροχρόνιος ($)": tp_s["long_tp"],
+                    "Side": "SHORT",
+                    "Squeeze Risk": "🚨 HIGH" if "ΥΨΗΛΟΣ" in sp_c["squeeze_warn"] else ("⚠️ MED" if "Μέτριος" in sp_c["squeeze_warn"] else "✅ LOW"),
+                    "Γιατί Καταρρέει": sp_c["why_dying"][:75],
+                })
+        except Exception:
+            continue
+    short_rows.sort(key=lambda x: x["Short Score"], reverse=True)
+
+    return {
+        "long_rows": long_rows[:12],
+        "top3_longs": [r["Ticker"] for r in long_rows[:3]],
+        "short_rows": short_rows[:5],
+        "top3_shorts": [r["Ticker"] for r in short_rows[:3]],
+        "market_tide": mt,
+        "scanned": len(pool),
+    }
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def run_creme_de_la_creme_sniper_scan(min_px: float = 1.0, max_px: float = 150.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None, max_picks: int = 5) -> dict:
+    """
+    🏆 CRÈME DE LA CRÈME SNIPER ENGINE v12.5 (Live & Backtest Zero Look-Ahead!):
+    Ruthlessly screens through ALL 7 Iron-Clad Institutional Gates (White-Line Sweet Spot, Anti-Climax Cap,
+    Anti-Top HOOD Distribution Shield, TLS Fortress & Market Tide).
+    Returns ONLY 0..5 elite setups — EVERY row includes Entry, 100% SL, TP1, TP2, Long-Term Target & White-Line %!
+    """
+    mt = get_market_tide_as_of(as_of_date)
+    em_tks = [x["ticker"] for x in EMERGING_GEMS_CATALOG]
+    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + em_tks[:30] + MID_LARGE_UNIVERSE[:20]))[:65]
+
+    def _audit_one(tk):
+        try:
+            m = fetch_market_snapshot(tk, as_of_date=as_of_date)
+            if not m.get("ok"):
+                return None
+            px = float(m["price"])
+            if not (float(min_px) <= px <= float(max_px)):
+                return None
+            s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
+            ev = score_company(m, s, ism_mfg, ism_srv)
+            tier = ev.get("buy_tier", "HOLD")
+            is_creme = (
+                tier in ("BUY_FULL", "BUY_STAGED", "SHORT")
+                or (tier == "DUMP_WAIT" and ev["score"] >= 68)
+                or (ev.get("is_counter_market_decoupler") and ev["score"] >= 70 and not ev.get("is_overextended_top"))
+            )
+            if not is_creme:
+                return None
+
+            tp = ev.get("trade_plan") or compute_disciplined_trade_plan(m, ev)
+            wl_s = f"{tp['wl_dist_pct']:+.1f}%" if tp.get("wl_dist_pct") is not None else "—"
+            return {
+                "Ticker": tk,
+                "Ετυμηγορία Crème": ev["action_grade"],
+                "Φίλτρα": f"{ev.get('gates_passed', 0)}/7",
+                "Score": ev["score"],
+                "Τιμή ($)": round(px, 2),
+                "White-Line ($)": tp.get("wl_p50") or "—",
+                "Απόστ. WL": wl_s,
+                "RS vs SPY": f"{ev.get('rs_vs_spy_1m', 0):+.1f}%",
+                "Pending Εντολή": tp["order_str"],
+                "Entry ($)": tp["entry"],
+                "Breakout ($)": tp["entry"],
+                "100% SL ($)": tp["sl"],
+                "TP1 ($)": tp["tp1"],
+                "TP2 ($)": tp["tp2"],
+                "Μακροχρόνιος ($)": tp["long_tp"],
+                "Side": tp["side"],
+                "Προϊόν": get_flagship_product_name(tk),
+                "_tier_rank": {"BUY_FULL": 5, "BUY_STAGED": 4, "DUMP_WAIT": 3, "SHORT": 2}.get(tier, 1),
+            }
+        except Exception:
+            return None
+
+    picks = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for res in ex.map(_audit_one, pool):
+            if res:
+                picks.append(res)
+
+    picks.sort(key=lambda x: (x["_tier_rank"], x["Score"]), reverse=True)
+    cleaned = [{k: v for k, v in p.items() if not k.startswith("_")} for p in picks[:max_picks]]
+    return {"picks": cleaned, "market_tide": mt, "scanned": len(pool)}
 
 # ==============================================================================
 # v11.0 LUXURY INTERACTIVE ENGINE: BATCH INSPECTOR SCORES • MONKEY SCORES • MODAL POPUP
@@ -3525,12 +3967,12 @@ def build_short_plan(mkt: dict, ev: dict) -> dict:
     low_9m = mkt.get("low_9m") or (px * 0.70)
 
     # Short Score (0-100): higher = more doomed
-    sh_score = 100 - ev["score"]
-    if not ev["in_uptrend"]:
+    sh_score = 100 - int(ev.get("score", 50))
+    if not ev.get("in_uptrend", False):
         sh_score += 12
-    if ev["dilution_risk"] == "HIGH - OFFERING DANGER":
+    if ev.get("dilution_risk") == "HIGH - OFFERING DANGER":
         sh_score += 12
-    if ev["debt"] > ev["cash"] * 3 and ev["cash"] > 0:
+    if float(ev.get("debt") or 0.0) > float(ev.get("cash") or 0.0) * 3 and float(ev.get("cash") or 0.0) > 0:
         sh_score += 8
     sh_score = int(max(0, min(100, sh_score)))
 
@@ -3555,7 +3997,7 @@ def build_short_plan(mkt: dict, ev: dict) -> dict:
     else:
         squeeze_warn = "✅ Χαμηλός κίνδυνος Short Squeeze — καθαρότερη πτωτική κίνηση."
 
-    why_dying = "; ".join(ev["red_flags"][:3]) if ev["red_flags"] else "Αδύναμα θεμελιώδη & πτωτική τάση."
+    why_dying = "; ".join((ev.get("red_flags") or [])[:3]) if ev.get("red_flags") else "Αδύναμα θεμελιώδη & πτωτική τάση."
     return {
         "short_score": sh_score,
         "entry": round(entry_px, 2),
@@ -8564,14 +9006,29 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     # Hard VETO only for Small/Penny Caps (<$2B) OR massive dumps >= 0.25% of Market Cap on Mid/Large/Mega-Caps!
     severe_insider_dump = (ins_st == "SUSPICIOUS_DUMP") and ((not is_mid_or_large) or (sell_pct_mcap >= 0.25))
 
-    # Check if this is a powerhouse / fortress / monopoly company (CF+ or strong cash/growth/margin & clean SEC)
+    # v12.4 Fix (TLS Case Study!): Also recognize Small-Cap Cash Fortresses ($25M+ Cash, Cash>=2.5x Debt, CF+, Rev>=25% or Activist SC 13D)
+    _rev_g_pre = mkt.get("rev_growth_yf")
+    if _rev_g_pre is None and xbrl.get("rev_yoy_pct") is not None:
+        _rev_g_pre = xbrl["rev_yoy_pct"] / 100.0
+    _has_act_13d_sc = bool(sec.get("fund_filings_12m") and any("13D" in str(f.get("form", "")).upper() for f in sec.get("fund_filings_12m")))
+    is_small_fortress_gem = (
+        str(dilution_risk).startswith("LOW")
+        and len(f_reds) == 0
+        and (runway_months == 999.0 or (cash >= 25_000_000 and cash >= debt * 2.5))
+        and ((_rev_g_pre is not None and _rev_g_pre >= 0.25) or _has_act_13d_sc)
+        and (sell_pct_mcap < 1.50)
+    )
     is_powerhouse_biz = (
-        dilution_risk == "LOW"
+        str(dilution_risk).startswith("LOW")
         and len(f_reds) == 0
         and (runway_months == 999.0 or (cash > debt * 1.5 and cash > 100_000_000))
-        and (is_mid_or_large or (mkt.get("gross_margin_yf") or 0) >= 0.55)
-    )
+        and (is_mid_or_large or (mkt.get("gross_margin_yf") or 0) >= 0.45)
+    ) or is_small_fortress_gem
     dump_wait_mode = False
+
+    if _has_act_13d_sc:
+        score += 6
+        green_flags.append("🚨 ΕΝΕΡΓΟ ACTIVIST FUND (SEC SC 13D >5%): Θεσμικός επενδυτής πιέζει για καταλύτη / re-rating!")
 
     if severe_insider_dump and is_powerhouse_biz:
         # Powerhouse company (e.g. PLTR before AIP wave) with insider cash-out: do NOT crush score! Flag as Wait-Out-Dump!
@@ -8672,10 +9129,11 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
             green_flags.append(f"⚡ ORDER-FLOW CONFLUENCE (+6): {_of_data['signal_lbl']} | Stop Pool: ${_of_data['ssl_lvl']:.2f} → Target Short Stops: ${_of_data['bsl_lvl']:.2f}.")
             _of_entry_note = f" ✅ <b>ΣΥΜΠΙΠΤΕΙ ΜΕ ORDER FLOW:</b> {_of_data['signal_lbl']} (Stop κάτω από Long-Stop Pool <code>${_of_data['ssl_lvl']:.2f}</code> • Μαγνήτης Short Stops <code>${_of_data['bsl_lvl']:.2f}</code>)."
         elif _of_data["bias"] == "BEARISH_OF" and in_uptrend:
-            score -= 5
-            red_flags.append(f"⚡ ΑΝΤΙΘΕΤΟ ORDER FLOW (-5): {_of_data['signal_lbl']} — προσοχή σε κρυφή διανομή!")
-            red_impacts.append("(-5 πόντοι) Αντίθετο Order Flow / Bearish CVD Divergence")
-            _of_entry_note = f" ⚠️ <b>ΑΝΤΙΘΕΤΟ ORDER FLOW:</b> {_of_data['signal_lbl']} — μην κυνηγήσεις market, περίμενε να γυρίσει θετικό το CVD!"
+            score -= 14
+            red_flags.append(f"🚨 ΑΝΤΙΘΕΤΟ ORDER FLOW / ΔΙΑΝΟΜΗ (-14 + ΜΠΛΟΚΑΡΕΙ BUY!): {_of_data['signal_lbl']} — μεγάλοι παίκτες ξεφορτώνουν ενώ η τιμή είναι ψηλά!")
+            red_impacts.append("(-14 πόντοι + ΜΠΛΟΚΑΡΕΙ ΤΟ BUY!) Bearish CVD Divergence / Διανομή Order Flow")
+            wait_reasons.append("Να γυρίσει θετικό το CVD / Order Flow (να σταματήσει η διανομή)")
+            _of_entry_note = f" 🚨 <b>ΜΠΛΟΚ ΔΙΑΝΟΜΗΣ ORDER FLOW:</b> {_of_data['signal_lbl']} — ΔΕΝ μπαίνουμε BUY όσο πέφτει το CVD!"
         else:
             _of_entry_note = f" ℹ️ <b>Order Flow:</b> {_of_data['signal_lbl']} (POC <code>${_of_data['vp']['ppoc']:.2f}</code>)."
 
@@ -8773,106 +9231,9 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         or _stealth_inst_fuel
         or (score >= 82 and _dil_is_clean and bool(_eco_chain.get("has_tailwind")))
     )
-    # GATE 6 (NEW v12.3!): MARKET TIDE CONSCIOUSNESS — NEVER A BLIND DRY BUY WHEN MARKET IS A BRICK!
-    gate6_market_aware = (_mkt_tide.get("regime_code") != "BEAR_CRASH") or is_counter_market_decoupler
-
-    buy_tier = "HOLD"
-    sizing_plan = "0% — Αναμονή σε Watchlist/HOLD"
-    missing_for_full = []
-    if not gate6_market_aware:
-        missing_for_full.append("Πτωτική Αγορά (SPY/QQQ) — απαιτείται αντιστροφή SPY ή Counter-Market RS ≥ +10% με καταλύτη!")
-    if not _dil_is_clean:
-        missing_for_full.append("Καθαρό SEC από μέτριο dilution/shelf")
-    if not gate2_biz_fuel:
-        missing_for_full.append("Ισχυρότερο επιχειρηματικό καύσιμο (πωλήσεις/backlog/CF+/είδηση)")
-    if not in_uptrend:
-        missing_for_full.append(f"Κλείσιμο πάνω από Daily EMA50 (${mkt['ema50']:.2f})")
-    if _of_bias_sc == "BEARISH_OF":
-        missing_for_full.append("Να γυρίσει θετικό το Order Flow (CVD)")
-    if not gate5_trigger:
-        missing_for_full.append(f"Θεσμικός όγκος (RVOL ≥ 1.8x) ή σπάσιμο Breakout (${mkt['breakout_lvl']:.2f})")
-    if score < 76:
-        missing_for_full.append(f"Συνολικό σκορ ≥ 76/100 (τώρα {score}/100)")
-
-    # Count how many of the 6 institutional gates passed (Crème de la Crème tracker!)
-    gates_passed = sum(bool(x) for x in [gate1_survival, gate2_biz_fuel, gate3_clean_ins, gate4_trend_of, gate5_trigger, gate6_market_aware])
-
-    if dilution_risk == "HIGH - OFFERING DANGER" or (severe_insider_dump and not dump_wait_mode) or len(f_reds) >= 3:
-        score = min(score, 40)
-        is_short_bear = (_mkt_tide.get("regime_code") == "BEAR_CRASH") and (not in_uptrend) and (mkt["price"] >= 7.0)
-        action_grade = "🔴 SELL SHORT CANDIDATE (ΠΤΩΤΙΚΗ ΑΓΟΡΑ + ΠΑΓΙΔΑ)" if is_short_bear else "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
-        buy_tier = "SHORT" if is_short_bear else "AVOID"
-        sizing_plan = "📉 Υποψήφιο SELL SHORT (Pending κάτω από στήριξη, 100% SL)" if is_short_bear else "0% — Μην ακουμπάς (Κόκκινο Βέτο)"
-        css_cls = "verdict-avoid"
-        buy_blocked_by = "ΚΟΚΚΙΝΟ ΒΕΤΟ (Dilution / Suspicious Insider Dump / Τοξικό SEC Filing)"
-        exec_mode = "📉 ΥΠΟΨΗΦΙΟ SHORT (συμπλέει με πτωτική αγορά & κόκκινα θεμελιώδη — μόνο με Pending Stop & 100% SL!)." if is_short_bear else "DO NOT TOUCH — Τα Red Flags έριξαν βέτο στην αγορά."
-    elif dump_wait_mode and score >= 58:
-        action_grade = "⏳ ΠΕΡΙΜΕΝΟΥΜΕ ΝΑ ΦΥΓΕΙ ΤΟ DUMP — ΜΕΤΑ ΠΕΤΑΜΕ ΨΗΛΑ!"
-        buy_tier = "DUMP_WAIT"
-        sizing_plan = "0% τώρα — Αναμονή να απορροφηθεί το Insider Cash-Out"
-        css_cls = "verdict-spike"
-        buy_blocked_by = "Η εταιρεία είναι ΘΗΡΙΟ (υψηλό σκορ & ισχυρά θεμελιώδη), απλά τώρα υπάρχει προσωρινό Insider Cash-Out/Dump — τη μελετάμε και βαράμε BUY μόλις απορροφηθεί!"
-        exec_mode = f"ΜΗΝ ΤΗΝ ΠΕΤΑΞΕΙΣ! Ισχυρή εταιρεία ({score}/100) σε προσωρινό insider dump. Παρακολούθηση για Breakout πάνω από **${mkt['breakout_lvl']:.2f}**."
-    elif score < 48:
-        is_short_bear = (_mkt_tide.get("regime_code") == "BEAR_CRASH") and (not in_uptrend) and (_rs_vs_spy <= -2.0) and (mkt["price"] >= 7.0)
-        action_grade = "🔴 SELL SHORT (ΣΥΜΒΑΔΙΖΕΙ ΜΕ ΠΤΩΤΙΚΗ ΑΓΟΡΑ)" if is_short_bear else "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
-        buy_tier = "SHORT" if is_short_bear else "AVOID"
-        sizing_plan = "📉 Υποψήφιο SELL SHORT (Pending Breakdown + 100% SL)" if is_short_bear else "0% — Αδύναμη εικόνα (<48/100)"
-        css_cls = "verdict-avoid"
-        buy_blocked_by = "Χαμηλή βαθμολογία (<48/100) & αδυναμία έναντι αγοράς"
-        exec_mode = "📉 ΣΥΜΒΑΔΙΖΕΙ ΜΕ ΤΗΝ ΠΤΩΤΙΚΗ ΑΓΟΡΑ — προτιμάμε Short Breakdown αντί για Long." if is_short_bear else "DO NOT TOUCH — Αδύναμη εικόνα θεμελιωδών & γραφήματος."
-    elif not gate6_market_aware:
-        # MARKET IS A BRICK & STOCK IS NOT A PROVEN DECOUPLER -> ZERO BLIND BUYs!
-        score = min(score, 66)
-        action_grade = "🕶️ HOLD / ΦΡΕΝΟ ΑΓΟΡΑΣ (ΠΕΦΤΕΙ Ο SPY — ΟΧΙ ΞΕΡΟ BUY!)"
-        buy_tier = "HOLD"
-        sizing_plan = "0% τώρα — Κράτα τη στο Watchlist μέχρι να σταθεροποιηθεί η αγορά ή να αποσυνδεθεί (RS ≥ +10%)"
-        css_cls = "verdict-hold"
-        buy_blocked_by = f"ΦΡΕΝΟ ΑΓΟΡΑΣ: {_mkt_tide['label']} — Δεν αγοράζουμε τυφλά όταν πέφτει η αγορά (RS {mkt['ticker']} {_rs_vs_spy:+.1f}%)!"
-        exec_mode = (
-            f"🛡️ <b>ΠΡΟΣΤΑΣΙΑ ΑΓΟΡΑΣ (ΟΧΙ ΞΕΡΟ BUY):</b> Η εταιρεία μπορεί να έχει καλά στοιχεία, αλλά η αγορά πέφτει (<code>{_mkt_tide['label']}</code>) "
-            f"και η {mkt['ticker']} ΔΕΝ έχει αποδείξει αποσύνδεση (<code>RS {_rs_vs_spy:+.1f}%</code>). Βάλ' την στο <b>HOLD</b> και μπες μόλις γυρίσει ο SPY ή κάνει +10% RS με καταλύτη!"
-        )
-    elif score >= 76 and _dil_is_clean and gate1_survival and gate2_biz_fuel and gate3_clean_ins and gate4_trend_of and gate5_trigger and gate6_market_aware:
-        dec_tag = " • 🚀 COUNTER-MARKET" if is_counter_market_decoupler else ""
-        action_grade = f"🔥 BUY FULL (100% — CRÈME DE LA CRÈME{dec_tag})"
-        buy_tier = "BUY_FULL"
-        sizing_plan = "💰 100% ΠΛΗΡΗΣ ΘΕΣΗ (Πέρασε ΚΑΙ τα 6 Θεσμικά Φίλτρα — Crème de la Crème!)"
-        css_cls = "verdict-buynow"
-        exec_mode = (
-            f"💰 <b>BUY FULL — CRÈME DE LA CRÈME (6/6 ΦΙΛΤΡΑ{dec_tag}):</b> "
-            f"Διασταυρωμένο από Αγορά/RS (<code>{_rs_vs_spy:+.1f}%</code>), Καθαρό Ταμείο/SEC, Προϊόν/Καταλύτη (<code>{_ms_conv['avg']:.1f}/10</code>), "
-            f"Insiders, Τάση + Order Flow &amp; Θεσμικό Όγκο (RVOL <code>{mkt['rvol_5d_max']:.2f}x</code>). "
-            f"Pending Είσοδος (${mkt['price']:.2f}) με <b>100% Stop-Loss</b> κάτω από <b>${mkt['support_lvl']:.2f}</b>."
-        )
-    elif gate1_survival and gate3_clean_ins and gate6_market_aware and ((score >= 68 and in_uptrend and (_rs_vs_spy >= 0.0 or _mkt_tide.get("regime_code") == "BULL")) or (score >= 74 and mkt["above_ema20"] and _of_bias_sc == "BULLISH_OF")):
-        action_grade = "🟢 BUY ΣΤΑΔΙΑΚΟ (35%–50% ΤΩΡΑ • ΥΠΟΛΟΙΠΟ ΣΤΟ BREAKOUT)"
-        buy_tier = "BUY_STAGED"
-        sizing_plan = "🪜 ΣΤΑΔΙΑΚΟ BUY: 1η δόση 35%–50% (Pending) + υπόλοιπο στο επιβεβαιωμένο Breakout!"
-        css_cls = "verdict-buy"
-        miss_txt = " • ".join(missing_for_full[:3]) if missing_for_full else "Επιβεβαίωση όγκου στο Breakout"
-        exec_mode = (
-            f"🪜 <b>BUY ΣΤΑΔΙΑΚΟ ({gates_passed}/6 Φίλτρα • RS {_rs_vs_spy:+.1f}%):</b> 1η δόση <b>35%–50%</b> (${mkt['price']:.2f}) με <b>100% SL ${mkt['support_lvl']:.2f}</b> "
-            f"και το υπόλοιπο (Buy-Stop) μόλις σπάσει το Breakout <b>${mkt['breakout_lvl']:.2f}</b>.<br>"
-            f"🔎 <b>Τι λείπει για 🔥 BUY FULL (6/6):</b> {miss_txt}."
-        )
-    else:
-        if score >= 70 and not in_uptrend:
-            score = min(score, 66)
-            buy_blocked_by = f"Η τιμή είναι ΚΑΤΩ από τον Daily EMA50 (${mkt['ema50']:.2f}) — περιμένουμε γύρισμα τάσης!"
-        action_grade = "🕶️ HOLD / WATCH (ΠΕΡΙΜΕΝΩ ΚΑΤΑΛΥΤΗ / BREAKOUT)"
-        buy_tier = "HOLD"
-        sizing_plan = "0% τώρα — Παρακολούθηση σε Watchlist"
-        css_cls = "verdict-hold"
-        exec_mode = f"ΜΗΝ ΜΠΕΙΣ ΑΚΟΜΑ! Περίμενε κλείσιμο πάνω από το Breakout **${mkt['breakout_lvl']:.2f}** με επιβεβαίωση αγοράς & όγκου."
-
-    if not wait_reasons:
-        wait_reasons.append(f"Καθαρή διάσπαση πάνω από το Breakout (${mkt['breakout_lvl']:.2f}) με όγκο RVOL > 2x")
-
-    # UNIFIED BRAIN (v6.3): Integrate Financial Efficiency "Monkey" & Monte Carlo Ghost into Score & Verdict!
+    # PRE-COMPUTE MONTE CARLO WHITE LINE (p50) & FINANCIAL MONKEY *BEFORE* FINAL BUY VERDICT (ZERO LOOK-AHEAD!)
     pre_ev = {"cash": cash, "debt": debt, "runway_months": runway_months, "score": score, "dilution_risk": dilution_risk}
     fin_mc = run_financial_mc_and_monkey(mkt, pre_ev, n_sims=600)
-    # Check if there is a short-term spike catalyst (insider cluster buy or strong positive news)
     has_spike_cat = (ins_st == "BULLISH_CLUSTER") or any(
         any(kw in (n.get("title") or "").lower() for kw in POSITIVE_NEWS_KW)
         for n in (mkt.get("news") or [])[:4]
@@ -8880,7 +9241,233 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
     px_ghost = compute_mc_price_ghost(mkt["hist"], score, fin_mc=fin_mc, horizon_days=252, n_sims=600, has_spike_catalyst=has_spike_cat, mkt_meta=mkt, market_tide=_mkt_tide, is_decoupler=is_counter_market_decoupler)
     anchored_mc = compute_backward_anchored_mc(mkt["hist"], score, fin_mc=fin_mc, mkt_meta=mkt)
 
-    # v7.8: Data-First Principle — Monte Carlo is advisory (shown at the bottom so it never biases or vetoes strong data!)
+    # TECHNICAL STRUCTURE & ANTI-CLIMAX / WHITE-LINE METRICS (STRICTLY <= as_of_date!)
+    _h_df = mkt["hist"].dropna(subset=["High", "Low", "Close"])
+    _c_ser = _h_df["Close"].astype(float)
+    _d_ser = _c_ser.diff()
+    _g_ser = _d_ser.clip(lower=0).rolling(14).mean()
+    _l_ser = (-_d_ser.clip(upper=0)).rolling(14).mean().replace(0, np.nan)
+    _rsi_s = 100.0 - (100.0 / (1.0 + (_g_ser / _l_ser)))
+    rsi14 = round(float(_rsi_s.iloc[-1]), 1) if (len(_rsi_s) >= 15 and pd.notna(_rsi_s.iloc[-1])) else 55.0
+
+    _ema50_s = _c_ser.ewm(span=50, adjust=False).mean()
+    _ema50_rising = (len(_ema50_s) < 12) or (float(_ema50_s.iloc[-1]) >= float(_ema50_s.iloc[-11]) * 0.994)
+    _ema_stack_ok = (float(mkt.get("ema20", mkt["price"])) >= float(mkt.get("ema50", mkt["price"])) * 0.995) and _ema50_rising
+    _rng10_pct = round(((float(_h_df["High"].tail(10).max()) - float(_h_df["Low"].tail(10).min())) / max(0.01, float(mkt["price"]))) * 100.0, 1) if len(_h_df) >= 10 else 10.0
+
+    _wl_ok = bool(anchored_mc.get("ok"))
+    _wl_p50_val = float(anchored_mc["p50_now"]) if _wl_ok else float(mkt["ema20"])
+    _dist_wl_pct = round(float(anchored_mc["dist_to_wl_pct"]), 1) if _wl_ok else round(((mkt["price"] / max(0.01, mkt["ema20"])) - 1.0) * 100.0, 1)
+
+    # GATE 6 (MARKET TIDE) + GATE 7 (IRON-CLAD WHITE-LINE SWEET SPOT & ANTI-CLIMAX TOP SHIELD!)
+    gate6_market_aware = (_mkt_tide.get("regime_code") != "BEAR_CRASH") or is_counter_market_decoupler
+    _rolling_off_high = (dist_to_bo_pct >= 6.5)
+    _ema50_ext_pct = ((mkt["price"] / max(0.01, mkt["ema50"])) - 1.0) * 100.0
+    _overextended_no_sq = (_ema50_ext_pct >= 18.0) and (not mkt["is_squeezed"])
+
+    # IRON-CLAD ANTI-CLIMAX / OVEREXTENDED TOP GUARD (NEVER BUY PARABOLIC TOPS!)
+    _ext_reasons = []
+    if _ema50_ext_pct > 16.0:
+        _ext_reasons.append(f"+{_ema50_ext_pct:.1f}% πάνω από EMA50 (>16%)")
+    if _stk_1m_pct > 26.0:
+        _ext_reasons.append(f"+{_stk_1m_pct:.1f}% σε 1 μήνα (>26%)")
+    if rsi14 > 72.0:
+        _ext_reasons.append(f"Υπεραγορασμένο RSI-14 ({rsi14:.0f} > 72)")
+    if _wl_ok and _dist_wl_pct > 14.5:
+        _ext_reasons.append(f"+{_dist_wl_pct:.1f}% μακριά πάνω από Λευκή Γραμμή MC (${_wl_p50_val:.2f})")
+    is_overextended_top = len(_ext_reasons) >= 1
+
+    # WHITE-LINE PROXIMITY GATE (Must be near or cleanly breaking ABOVE White Line: -3.0% .. +14.5%!)
+    _below_whiteline_far = _wl_ok and (_dist_wl_pct < -3.0)
+    gate7_whiteline_zone = (not _below_whiteline_far) and (not is_overextended_top)
+    _base_is_tight = (-1.5 <= dist_to_bo_pct <= 5.5) and (_rng10_pct <= 18.5)
+
+    # Detect HOOD-style Top Distribution Trap
+    top_distribution_trap = (
+        (_of_bias_sc == "BEARISH_OF" and (ins_st == "SUSPICIOUS_DUMP" or _rolling_off_high or _overextended_no_sq or is_overextended_top))
+        or (ins_st == "SUSPICIOUS_DUMP" and _rolling_off_high and (not dump_wait_mode) and (_ema50_ext_pct >= 8.0))
+    )
+
+    if top_distribution_trap:
+        score = int(min(60, max(25, score - 18)))
+        red_flags.append(
+            f"🚨 ΠΑΓΙΔΑ ΚΟΡΥΦΗΣ / ΔΙΑΝΟΜΗ (-18 + ΜΠΛΟΚ BUY): Συνδυασμός {_of_data.get('signal_lbl', 'Distribution') if _of_bias_sc == 'BEARISH_OF' else 'Πώληση Insiders'} "
+            f"+ απόσταση από υψηλό 20ημ {dist_to_bo_pct:+.1f}% (έχει ήδη αρχίσει να γυρίζει από κορυφή!)."
+        )
+        red_impacts.append("(-18 πόντοι + ΦΡΕΝΟ ΚΟΡΥΦΗΣ!) Top Distribution Trap (Bearish CVD / Insider Selling / Απομάκρυνση από Υψηλό)")
+        wait_reasons.append(f"Να καθαρίσει η διανομή (θετικό CVD) & ΜΟΝΟ Pending BUY STOP πάνω από ${mkt['breakout_lvl']:.2f}")
+    elif is_overextended_top:
+        score = int(min(68, max(35, score - 14)))
+        red_flags.append(f"🚨 ΠΑΡΑΤΑΜΕΝΗ ΣΤΗΝ ΚΟΡΥΦΗ (-14 + ΜΠΛΟΚ BUY): {' • '.join(_ext_reasons)} — ΔΕΝ κυνηγάμε κορυφές, περιμένουμε pullback κοντά στη Λευκή Γραμμή (${_wl_p50_val:.2f})!")
+        red_impacts.append(f"(-14 πόντοι + ANTI-CLIMAX ΦΡΕΝΟ!) Παραταμένη τιμή στην κορυφή ({_ext_reasons[0]})")
+        wait_reasons.append(f"Pullback / σφιχτή βάση κοντά στη Λευκή Γραμμή MC (${_wl_p50_val:.2f}) ή EMA20 (${mkt['ema20']:.2f})")
+    elif _below_whiteline_far:
+        score = int(min(68, max(30, score - 8)))
+        red_flags.append(f"📉 ΜΑΚΡΙΑ ΚΑΤΩ ΑΠΟ ΛΕΥΚΗ ΓΡΑΜΜΗ MC (-8): Τιμή ${mkt['price']:.2f} vs Λευκή Γραμμή ${_wl_p50_val:.2f} ({_dist_wl_pct:+.1f}%) — περιμένουμε να πλησιάσει ή να τη σπάσει ανοδικά!")
+        red_impacts.append(f"(-8 πόντοι + WHITE-LINE ΦΡΕΝΟ!) Τιμή {_dist_wl_pct:+.1f}% κάτω από Λευκή Γραμμή MC")
+        wait_reasons.append(f"Να σπάσει ανοδικά τη Λευκή Γραμμή MC (${_wl_p50_val:.2f})")
+    elif _rolling_off_high and in_uptrend:
+        score = int(max(30, score - 7))
+        red_flags.append(f"⚠️ Υποχώρηση από Πρόσφατη Κορυφή ({dist_to_bo_pct:+.1f}% κάτω από 20d High ${mkt['breakout_lvl']:.2f}) — ΟΧΙ market αγορά στη μέση πτώσης, ΜΟΝΟ Pending BUY STOP!")
+        red_impacts.append(f"(-7 πόντοι) Απέχει {dist_to_bo_pct:.1f}% από το Breakout — απαγορεύεται Market BUY")
+    elif _wl_ok and (-2.5 <= _dist_wl_pct <= 10.0) and in_uptrend:
+        green_flags.append(f"🎯 ΙΔΑΝΙΚΗ ΖΩΝΗ ΛΕΥΚΗΣ ΓΡΑΜΜΗΣ MC: Τιμή ${mkt['price']:.2f} vs Λευκή ${_wl_p50_val:.2f} ({_dist_wl_pct:+.1f}% — κοντά/πάνω χωρίς υπερβολή!) • RSI-14: {rsi14:.0f}.")
+
+    buy_tier = "HOLD"
+    sizing_plan = "0% — Αναμονή σε Watchlist/HOLD"
+    missing_for_full = []
+    if top_distribution_trap:
+        missing_for_full.append("🚨 Ενεργή Παγίδα Κορυφής/Διανομής (Bearish CVD + Insiders/Υποχώρηση από High)")
+    if is_overextended_top:
+        missing_for_full.append(f"🚨 Παραταμένη στην κορυφή ({_ext_reasons[0]}) — περίμενε pullback στη Λευκή Γραμμή (${_wl_p50_val:.2f})")
+    if _below_whiteline_far:
+        missing_for_full.append(f"Κάτω από Λευκή Γραμμή MC (${_wl_p50_val:.2f}, {_dist_wl_pct:+.1f}%)")
+    if not gate6_market_aware:
+        missing_for_full.append("Πτωτική Αγορά (SPY/QQQ) — απαιτείται αντιστροφή SPY ή Counter-Market RS ≥ +10% με καταλύτη!")
+    if not _dil_is_clean:
+        missing_for_full.append("Καθαρό SEC από μέτριο dilution/shelf")
+    if not gate2_biz_fuel:
+        missing_for_full.append("Ισχυρότερο επιχειρηματικό καύσιμο (πωλήσεις/backlog/CF+/είδηση)")
+    if not in_uptrend or not _ema_stack_ok:
+        missing_for_full.append(f"Ανοδικός EMA50 (${mkt['ema50']:.2f}) & EMA20 > EMA50")
+    if _of_bias_sc == "BEARISH_OF":
+        missing_for_full.append("Να γυρίσει θετικό το Order Flow (CVD)")
+    if not _base_is_tight:
+        missing_for_full.append(f"Σφιχτή βάση κοντά στο Breakout (${mkt['breakout_lvl']:.2f}, εύρος 10ημ {_rng10_pct:.0f}% ≤ 18%)")
+    if not gate5_trigger:
+        missing_for_full.append(f"Θεσμικός όγκος (RVOL ≥ 1.8x) ή σπάσιμο Breakout (${mkt['breakout_lvl']:.2f})")
+    if score < 78:
+        missing_for_full.append(f"Συνολικό σκορ ≥ 78/100 (τώρα {score}/100)")
+
+    # Count how many of the 7 Iron-Clad institutional gates passed!
+    gates_passed = sum(bool(x) for x in [
+        gate1_survival,
+        gate2_biz_fuel,
+        gate3_clean_ins,
+        gate4_trend_of and _ema_stack_ok and (not top_distribution_trap),
+        gate5_trigger and _base_is_tight,
+        gate6_market_aware,
+        gate7_whiteline_zone,
+    ])
+
+    # Pre-compute disciplined Pending Entry / 100% SL / TP1 / TP2 / Long-Term so exec_mode ALWAYS shows exact numbers!
+    _prelim_tp_long = compute_disciplined_trade_plan(mkt, {"buy_tier": "LONG", "px_ghost": px_ghost, "anchored_mc": anchored_mc})
+    _prelim_tp_short = compute_disciplined_trade_plan(mkt, {"buy_tier": "SHORT", "score": score, "in_uptrend": in_uptrend, "dilution_risk": dilution_risk, "debt": debt, "cash": cash, "red_flags": red_flags, "px_ghost": px_ghost, "anchored_mc": anchored_mc}) if mkt["price"] >= 7.0 else _prelim_tp_long
+
+    if top_distribution_trap and not (dilution_risk == "HIGH - OFFERING DANGER"):
+        action_grade = "⚠️ ΠΑΓΙΔΑ ΚΟΡΥΦΗΣ / ΔΙΑΝΟΜΗ (ΟΧΙ BUY — ΜΟΝΟ PENDING STOP!)"
+        buy_tier = "TOP_TRAP"
+        sizing_plan = "0% Market! Προστασία από κατάρρευση κορυφής — ΜΟΝΟ Pending BUY STOP πάνω από το High!"
+        css_cls = "verdict-hold"
+        buy_blocked_by = "ΠΑΓΙΔΑ ΚΟΡΥΦΗΣ (Bearish CVD Divergence + Insider Selling / Υποχώρηση από 20d High) — προστασία τύπου HOOD!"
+        exec_mode = (
+            f"🛡️ <b>ΑΝΤΙ-ΚΟΡΥΦΗ SHIELD (ΟΧΙ BUY ΣΤΑ ΨΗΛΑ!):</b> Εντοπίστηκε <b>Διανομή</b> (πέφτει το CVD / πωλήσεις Insiders). "
+            f"ΜΟΝΟ αν σπάσει νέο υψηλό: <b>{_prelim_tp_long['order_str']}</b> | 🛑 100% SL <code>${_prelim_tp_long['sl']:.2f}</code> | 🎯 TP1 <code>${_prelim_tp_long['tp1']:.2f}</code>."
+        )
+    elif dilution_risk == "HIGH - OFFERING DANGER" or (severe_insider_dump and not dump_wait_mode) or len(f_reds) >= 3:
+        score = min(score, 40)
+        is_short_bear = (_mkt_tide.get("regime_code") == "BEAR_CRASH") and (not in_uptrend) and (mkt["price"] >= 7.0)
+        action_grade = "🔴 SELL SHORT CANDIDATE (ΠΤΩΤΙΚΗ ΑΓΟΡΑ + ΠΑΓΙΔΑ)" if is_short_bear else "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
+        buy_tier = "SHORT" if is_short_bear else "AVOID"
+        sizing_plan = "📉 Υποψήφιο SELL SHORT (Pending κάτω από στήριξη, 100% SL)" if is_short_bear else "0% — Μην ακουμπάς (Κόκκινο Βέτο)"
+        css_cls = "verdict-avoid"
+        buy_blocked_by = "ΚΟΚΚΙΝΟ ΒΕΤΟ (Dilution / Suspicious Insider Dump / Τοξικό SEC Filing)"
+        exec_mode = (
+            f"📉 <b>ΥΠΟΨΗΦΙΟ SHORT:</b> <code>{_prelim_tp_short['order_str']}</code> | 🛑 100% SL <code>${_prelim_tp_short['sl']:.2f}</code> | 🎯 TP1 <code>${_prelim_tp_short['tp1']:.2f}</code> | 🏆 TP2 <code>${_prelim_tp_short['tp2']:.2f}</code>."
+            if is_short_bear else "DO NOT TOUCH — Τα Red Flags έριξαν βέτο στην αγορά."
+        )
+    elif dump_wait_mode and score >= 58:
+        action_grade = "⏳ ΠΕΡΙΜΕΝΟΥΜΕ ΝΑ ΦΥΓΕΙ ΤΟ DUMP — ΜΕΤΑ ΠΕΤΑΜΕ ΨΗΛΑ!"
+        buy_tier = "DUMP_WAIT"
+        sizing_plan = "0% τώρα — Αναμονή να απορροφηθεί το Insider Cash-Out (Μόνο Pending BUY STOP)"
+        css_cls = "verdict-spike"
+        buy_blocked_by = "Η εταιρεία είναι ΘΗΡΙΟ (υψηλό σκορ & ισχυρά θεμελιώδη), απλά τώρα υπάρχει προσωρινό Insider Cash-Out — ΜΟΝΟ Pending BUY STOP!"
+        exec_mode = (
+            f"💎 <b>ΜΗΝ ΤΗΝ ΠΕΤΑΞΕΙΣ (ΤΥΠΟΥ TLS!):</b> Ισχυρή εταιρεία ({score}/100{' • 🚨 Activist 13D' if _has_act_13d_sc else ''}) σε προσωρινό insider cash-out. "
+            f"Πλάνο: <b>{_prelim_tp_long['order_str']}</b> | 🛑 100% SL <code>${_prelim_tp_long['sl']:.2f}</code> | 🎯 TP1 <code>${_prelim_tp_long['tp1']:.2f}</code> | 🏆 TP2 <code>${_prelim_tp_long['tp2']:.2f}</code> | 🚀 1Χ <code>${_prelim_tp_long['long_tp']:.2f}</code>."
+        )
+    elif score < 48:
+        is_short_bear = (_mkt_tide.get("regime_code") == "BEAR_CRASH") and (not in_uptrend) and (_rs_vs_spy <= -2.0) and (mkt["price"] >= 7.0)
+        action_grade = "🔴 SELL SHORT (ΣΥΜΒΑΔΙΖΕΙ ΜΕ ΠΤΩΤΙΚΗ ΑΓΟΡΑ)" if is_short_bear else "🔴 ΜΑΚΡΥΑ (TRAP / AVOID)"
+        buy_tier = "SHORT" if is_short_bear else "AVOID"
+        sizing_plan = "📉 Υποψήφιο SELL SHORT (Pending Breakdown + 100% SL)" if is_short_bear else "0% — Αδύναμη εικόνα (<48/100)"
+        css_cls = "verdict-avoid"
+        buy_blocked_by = "Χαμηλή βαθμολογία (<48/100) & αδυναμία έναντι αγοράς"
+        exec_mode = (
+            f"📉 <b>SHORT ΠΛΑΝΟ:</b> <code>{_prelim_tp_short['order_str']}</code> | 🛑 100% SL <code>${_prelim_tp_short['sl']:.2f}</code> | 🎯 TP1 <code>${_prelim_tp_short['tp1']:.2f}</code> | 🏆 TP2 <code>${_prelim_tp_short['tp2']:.2f}</code>."
+            if is_short_bear else "DO NOT TOUCH — Αδύναμη εικόνα θεμελιωδών & γραφήματος."
+        )
+    elif is_overextended_top:
+        action_grade = "⚠️ ΠΑΡΑΤΑΜΕΝΗ ΣΤΗΝ ΚΟΡΥΦΗ (ΟΧΙ ΑΓΟΡΑ ΨΗΛΑ — PULLBACK ΣΤΗ ΛΕΥΚΗ!)"
+        buy_tier = "OVEREXTENDED"
+        sizing_plan = f"0% τώρα! Μην κυνηγάς κορυφές — περίμενε pullback στη Λευκή Γραμμή (${_wl_p50_val:.2f})!"
+        css_cls = "verdict-hold"
+        buy_blocked_by = f"ANTI-CLIMAX SHIELD: {' • '.join(_ext_reasons)} — κακή τιμή εισόδου, υψηλός κίνδυνος απότομης διόρθωσης!"
+        exec_mode = (
+            f"🛡️ <b>ΜΗΝ ΑΓΟΡΑΖΕΙΣ ΣΤΗΝ ΚΟΡΥΦΗ!</b> Η μετοχή είναι παραταμένη ({' • '.join(_ext_reasons)}). "
+            f"Περίμενε υποχώρηση κοντά στη <b>Λευκή Γραμμή MC (<code>${_wl_p50_val:.2f}</code>)</b> ή στον EMA20 (<code>${mkt['ema20']:.2f}</code>) για ασφαλές Entry!"
+        )
+    elif not gate6_market_aware:
+        score = min(score, 66)
+        action_grade = "🕶️ HOLD / ΦΡΕΝΟ ΑΓΟΡΑΣ (ΠΕΦΤΕΙ Ο SPY — ΟΧΙ ΞΕΡΟ BUY!)"
+        buy_tier = "HOLD"
+        sizing_plan = "0% τώρα — Watchlist μέχρι να σταθεροποιηθεί ο SPY ή RS ≥ +10%"
+        css_cls = "verdict-hold"
+        buy_blocked_by = f"ΦΡΕΝΟ ΑΓΟΡΑΣ: {_mkt_tide['label']} — Δεν αγοράζουμε τυφλά όταν πέφτει η αγορά (RS {mkt['ticker']} {_rs_vs_spy:+.1f}%)!"
+        exec_mode = (
+            f"🛡️ <b>ΠΡΟΣΤΑΣΙΑ ΑΓΟΡΑΣ:</b> Ο SPY πέφτει (<code>{_mkt_tide['label']}</code>) και η {mkt['ticker']} δεν αποσυνδέθηκε (RS <code>{_rs_vs_spy:+.1f}%</code>). "
+            f"Κράτα τη σε HOLD • Όταν γυρίσει η αγορά: <b>{_prelim_tp_long['order_str']}</b> | SL <code>${_prelim_tp_long['sl']:.2f}</code>."
+        )
+    elif _below_whiteline_far:
+        action_grade = f"⏳ ΚΑΤΩ ΑΠΟ ΛΕΥΚΗ ΓΡΑΜΜΗ MC ({_dist_wl_pct:+.1f}% — ΠΕΡΙΜΕΝΟΥΜΕ ΣΠΑΣΙΜΟ)"
+        buy_tier = "HOLD"
+        sizing_plan = f"0% τώρα — Περίμενε να περάσει πάνω από τη Λευκή Γραμμή (${_wl_p50_val:.2f})"
+        css_cls = "verdict-hold"
+        buy_blocked_by = f"Τιμή (${mkt['price']:.2f}) μακριά κάτω από τη Λευκή Γραμμή MC (${_wl_p50_val:.2f}, {_dist_wl_pct:+.1f}%)!"
+        exec_mode = (
+            f"⏳ <b>WHITE-LINE ΦΙΛΤΡΟ:</b> Απέχει <code>{_dist_wl_pct:+.1f}%</code> κάτω από τη Λευκή Γραμμή (<code>${_wl_p50_val:.2f}</code>). "
+            f"Μπες ΜΟΝΟ με Pending <b>{_prelim_tp_long['order_str']}</b> | 🛑 100% SL <code>${_prelim_tp_long['sl']:.2f}</code> | 🎯 TP1 <code>${_prelim_tp_long['tp1']:.2f}</code>."
+        )
+    elif score >= 78 and _dil_is_clean and gate1_survival and gate2_biz_fuel and gate3_clean_ins and gate4_trend_of and _ema_stack_ok and gate5_trigger and _base_is_tight and gate6_market_aware and gate7_whiteline_zone and (not top_distribution_trap):
+        dec_tag = " • 🚀 COUNTER-MARKET" if is_counter_market_decoupler else ""
+        action_grade = f"🔥 BUY FULL (100% — 7/7 CRÈME DE LA CRÈME{dec_tag})"
+        buy_tier = "BUY_FULL"
+        sizing_plan = "💰 100% ΠΛΗΡΗΣ ΘΕΣΗ (Πέρασε ΚΑΙ τα 7 Θεσμικά Φίλτρα — Κοντά/Πάνω στη Λευκή Γραμμή!)"
+        css_cls = "verdict-buynow"
+        exec_mode = (
+            f"💰 <b>BUY FULL — 7/7 CRÈME DE LA CRÈME{dec_tag}:</b> Κοντά/Πάνω από Λευκή Γραμμή (<code>{_dist_wl_pct:+.1f}%</code>, RSI <code>{rsi14:.0f}</code>), "
+            f"Σφιχτή Βάση (<code>{_rng10_pct:.0f}%</code>), RS <code>{_rs_vs_spy:+.1f}%</code> &amp; Order Flow OK!<br>"
+            f"• <b>Pending Εντολή:</b> <code>{_prelim_tp_long['order_str']}</code> &nbsp;|&nbsp; <b>🛑 100% SL:</b> <code>${_prelim_tp_long['sl']:.2f}</code> (-{_prelim_tp_long['sl_pct']:.1f}%)<br>"
+            f"• <b>🎯 TP1 (75%→BE):</b> <code>${_prelim_tp_long['tp1']:.2f}</code> &nbsp;|&nbsp; <b>🏆 TP2 (25%):</b> <code>${_prelim_tp_long['tp2']:.2f}</code> &nbsp;|&nbsp; <b>🚀 Μακροχρόνιος:</b> <code>${_prelim_tp_long['long_tp']:.2f}</code>"
+        )
+    elif gate1_survival and gate3_clean_ins and gate4_trend_of and _ema_stack_ok and gate6_market_aware and gate7_whiteline_zone and (not _rolling_off_high) and (not top_distribution_trap) and ((score >= 72 and in_uptrend and (_rs_vs_spy >= 0.0 or _mkt_tide.get("regime_code") == "BULL")) or (score >= 75 and mkt["above_ema20"] and _of_bias_sc == "BULLISH_OF")):
+        action_grade = "🟢 BUY ΣΤΑΔΙΑΚΟ (35%–50% PENDING • ΥΠΟΛΟΙΠΟ ΣΤΟ BREAKOUT)"
+        buy_tier = "BUY_STAGED"
+        sizing_plan = "🪜 ΣΤΑΔΙΑΚΟ BUY (Pending ΜΟΝΟ — ΟΧΙ Market!) με αυστηρό 100% SL"
+        css_cls = "verdict-buy"
+        miss_txt = " • ".join(missing_for_full[:3]) if missing_for_full else "Επιβεβαίωση όγκου στο Breakout"
+        exec_mode = (
+            f"🪜 <b>BUY ΣΤΑΔΙΑΚΟ ({gates_passed}/7 Φίλτρα • White-Line {_dist_wl_pct:+.1f}% • RS {_rs_vs_spy:+.1f}%):</b><br>"
+            f"• <b>Pending Εντολή:</b> <code>{_prelim_tp_long['order_str']}</code> &nbsp;|&nbsp; <b>🛑 100% SL:</b> <code>${_prelim_tp_long['sl']:.2f}</code> (-{_prelim_tp_long['sl_pct']:.1f}%)<br>"
+            f"• <b>🎯 TP1 (75%→BE):</b> <code>${_prelim_tp_long['tp1']:.2f}</code> &nbsp;|&nbsp; <b>🏆 TP2 (25%):</b> <code>${_prelim_tp_long['tp2']:.2f}</code> &nbsp;|&nbsp; <b>🚀 Μακροχρόνιος:</b> <code>${_prelim_tp_long['long_tp']:.2f}</code><br>"
+            f"🔎 <b>Τι λείπει για 🔥 BUY FULL (7/7):</b> {miss_txt}."
+        )
+    else:
+        if score >= 70 and not in_uptrend:
+            score = min(score, 66)
+            buy_blocked_by = f"Η τιμή είναι ΚΑΤΩ από τον Daily EMA50 (${mkt['ema50']:.2f}) — περιμένουμε γύρισμα τάσης!"
+        action_grade = "🕶️ HOLD / WATCH (ΠΕΡΙΜΕΝΩ ΚΑΤΑΛΥΤΗ / ΣΦΙΧΤΟ BREAKOUT)"
+        buy_tier = "HOLD"
+        sizing_plan = "0% τώρα — Watchlist (Μόνο Pending BUY STOP αν σπάσει)"
+        css_cls = "verdict-hold"
+        exec_mode = (
+            f"ΜΗΝ ΜΠΕΙΣ ΑΚΟΜΑ! Περίμενε σφιχτό σπάσιμο: <b>{_prelim_tp_long['order_str']}</b> | 🛑 100% SL <code>${_prelim_tp_long['sl']:.2f}</code> | "
+            f"🎯 TP1 <code>${_prelim_tp_long['tp1']:.2f}</code> | 🏆 TP2 <code>${_prelim_tp_long['tp2']:.2f}</code>."
+        )
+
+    if not wait_reasons:
+        wait_reasons.append(f"Καθαρή διάσπαση πάνω από το Breakout (${mkt['breakout_lvl']:.2f}) με όγκο RVOL > 2x")
+
     if fin_mc.get("prob_cash_crunch", 0) >= 75.0 and dilution_risk == "HIGH - OFFERING DANGER":
         score = int(max(0, score - 6))
         red_flags.append(f"Υψηλός κίνδυνος ρευστότητας (Monte Carlo): {fin_mc['monkey']} (Cash Crunch {fin_mc['prob_cash_crunch']:.0f}%).")
@@ -8888,6 +9475,8 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
 
     if _of_entry_note:
         exec_mode = exec_mode + "<br>" + _of_entry_note
+
+    _final_trade_plan = _prelim_tp_short if buy_tier == "SHORT" else _prelim_tp_long
 
     out = {
         "score": score,
@@ -8922,6 +9511,11 @@ def score_company(mkt: dict, sec: dict, ism_mfg: float, ism_srv: float) -> dict:
         "is_counter_market_decoupler": is_counter_market_decoupler,
         "stealth_inst_fuel": _stealth_inst_fuel,
         "gates_passed": gates_passed,
+        "rsi14": rsi14,
+        "dist_wl_pct": _dist_wl_pct,
+        "wl_p50_val": round(_wl_p50_val, 2),
+        "is_overextended_top": is_overextended_top,
+        "trade_plan": _final_trade_plan,
     }
     out["exec_profiles"] = profile_executives(mkt, sec, out)
     return out
@@ -9533,6 +10127,77 @@ def render_full_inspection(ticker: str, ism_mfg: float, ism_srv: float, gemini_k
             f"<div class='execution-box'><b>🎯 ΟΔΗΓΟΣ ΕΚΤΕΛΕΣΗΣ (ΠΩΣ &amp; ΠΟΥ ΜΠΑΙΝΩ):</b> {ev['exec_mode']}</div>",
             unsafe_allow_html=True,
         )
+
+        # v12.4 UNIVERSAL DOSSIER PENDING-ORDER & EXPONENTIAL SIZING TICKET (LIKE GAPPERS!)
+        _dos_ref_dt = as_of_date or date.today().strftime("%Y-%m-%d")
+        _dos_is_short = (ev.get("buy_tier") == "SHORT") or ev["action_grade"].startswith("🔴")
+        _dos_def_acc = st.session_state.get("bt_active_acc_sel", "tm") if as_of_date else "swing"
+        _dos_acc_opts = ["swing", "ttp", "tm"]
+        _da1, _da2 = st.columns([1.8, 1.4])
+        with _da1:
+            _dos_acc_key = st.selectbox(
+                "💼 Λογαριασμός Εκτέλεσης Dossier (Εκθετική Ανάπτυξη & Risk Shield):",
+                options=_dos_acc_opts,
+                format_func=lambda k: ACCOUNT_LABELS[k],
+                index=_dos_acc_opts.index(_dos_def_acc) if _dos_def_acc in _dos_acc_opts else 0,
+                key=f"dos_tkt_acc_{key_prefix}_{mkt['ticker']}_{_dos_ref_dt}",
+            )
+        with _da2:
+            _dos_max_r = 0.50 if _dos_acc_key == "ttp" else 2.50
+            _dos_def_r = 0.25 if _dos_acc_key == "ttp" else 1.00
+            _dos_rk_pct = st.slider(
+                "🛡️ Βασικό Ρίσκο (% Equity):",
+                min_value=0.10, max_value=_dos_max_r, value=_dos_def_r, step=0.05, format="%.2f%%",
+                key=f"dos_tkt_rk_{key_prefix}_{_dos_acc_key}_{mkt['ticker']}",
+            )
+
+        _px_g_lt = ev.get("px_ghost") or {}
+        _dtp = ev.get("trade_plan") or compute_disciplined_trade_plan(mkt, ev)
+        _d_side = _dtp["side"]
+        _d_ent, _d_sl, _d_tp1, _d_tp2, _d_lt = _dtp["entry"], _dtp["sl"], _dtp["tp1"], _dtp["tp2"], _dtp["long_tp"]
+
+        _dos_ai_m = 1.0 if ev.get("buy_tier") in ("BUY_FULL", "SHORT") else (0.5 if ev.get("buy_tier") in ("BUY_STAGED", "DUMP_WAIT") else 0.5)
+        _dos_tkt = compute_universal_account_order_ticket(
+            _dos_acc_key,
+            {"side_code": _d_side, "price": mkt["price"], "entry": _d_ent, "sl": _d_sl, "tp1": _d_tp1, "tp2": _d_tp2},
+            risk_pct_override=_dos_rk_pct, ref_date_str=_dos_ref_dt, ai_risk_mult=_dos_ai_m,
+            lock_risk_to_start_of_day=False,
+        )
+        _dos_drp = _dos_tkt["risk_profile"]
+        _dtkt_col = "#00FF9C" if ev.get("buy_tier") in ("BUY_FULL", "BUY_STAGED") else ("#FF3355" if _dos_is_short else "#FACC15")
+        _d_lt_usd = round(_dos_tkt["shares"] * max(0.0, (_d_lt - _d_ent) if _d_side == "LONG" else (_d_ent - _d_lt)), 2)
+
+        st.markdown(
+            f"<div class='libe-card' style='border-left:5px solid {_dtkt_col}; background:rgba(8,14,28,0.96); padding:12px 15px;'>"
+            f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:#F3D27A;'>💼 ΠΛΑΝΟ PENDING ΕΝΤΟΛΗΣ &amp; ΕΚΘΕΤΙΚΟΥ ΡΙΣΚΟΥ — {_dos_tkt['account_label']} ({mkt['ticker']} • {_d_side})</div>"
+            f"<div class='mono' style='font-size:0.81rem; margin-top:6px; line-height:1.68; color:#F8FAFC;'>"
+            f"• <b>Pending Εντολή (ΟΧΙ Market!):</b> <code style='color:#C084FC;'>{_dos_tkt['order_type']}</code> &nbsp;|&nbsp; <b>🛑 100% SL:</b> <code style='color:#FF5577;'>{_dos_tkt['sl_order']}</code><br>"
+            f"• <b>🎯 Πρόφιτ 1 (75%→BE):</b> <code style='color:#00D4FF;'>${_d_tp1:.2f}</code> (<code>+${_dos_tkt['pot_tp1_usd']:,.0f}</code>) &nbsp;|&nbsp; "
+            f"<b>🏆 Πρόφιτ 2 (25%):</b> <code style='color:#00FF9C;'>${_d_tp2:.2f}</code> (<code>+${_dos_tkt['pot_tp2_usd']:,.0f}</code>) &nbsp;|&nbsp; "
+            f"<b>🚀 Μακροχρόνιος (1Χ Bull):</b> <code style='color:#FACC15;'>${_d_lt:.2f}</code> (<code>+${_d_lt_usd:,.0f}</code>)<br>"
+            f"• <b>📦 Shares:</b> <b style='color:#FACC15;'><code>{_dos_tkt['shares']:,} sh</code></b> (Αξία <code>${_dos_tkt['notional_usd']:,.0f}</code>) &nbsp;|&nbsp; "
+            f"<b>🛡️ Ρίσκο (100% SL):</b> <b style='color:#FF5577;'><code>-${_dos_tkt['actual_risk_usd']:,.0f}</code></b> (<code>{_dos_tkt['actual_risk_pct']:.2f}%</code> Equity)<br>"
+            f"• <b>📈 Καθεστώς Εκθετικής / Ασπίδας:</b> <span style='color:{_dos_drp['mode_col']}; font-weight:700;'>{_dos_drp['mode_tag']} ({_dos_drp['multiplier']:.2f}x)</span> — {_dos_drp['reason']}"
+            f"</div></div>",
+            unsafe_allow_html=True,
+        )
+        if st.button(
+            f"📝 ΚΑΤΑΧΩΡΗΣΗ PENDING {_d_side} ({_dos_tkt['shares']:,} sh {mkt['ticker']} @ ${_d_ent:.2f}) ΣΤΟ {_dos_tkt['account_label'].split(' ')[1]}",
+            type="primary" if ev.get("buy_tier") in ("BUY_FULL", "BUY_STAGED", "SHORT") else "secondary",
+            disabled=(not _dos_tkt["can_trade"] or _dos_tkt["shares"] <= 0),
+            use_container_width=True,
+            key=f"dos_log_btn_{key_prefix}_{_dos_acc_key}_{mkt['ticker']}_{_dos_ref_dt}",
+        ):
+            ok_d, msg_d = log_trade_to_selected_account(
+                _dos_acc_key, mkt["ticker"], _d_side, _dos_tkt["shares"],
+                _d_ent, _d_sl, _d_tp1, _d_tp2, _dos_tkt["actual_risk_usd"], _dos_ref_dt,
+                order_type=_dos_tkt["order_type"],
+                notes=f"Dossier {ev['action_grade']} | LongTP ${_d_lt:.2f}",
+            )
+            if ok_d:
+                st.toast(msg_d); st.rerun()
+            else:
+                st.error(msg_d)
 
         # Top-Level Backward-Anchored White-Line Breakout Signal
         _anc_top = ev.get("anchored_mc") or {}
@@ -11884,7 +12549,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v12.3")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v12.5")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -11969,7 +12634,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; MARKET-AWARE CRÈME DE LA CRÈME • $1-$9 GEMS v12.3</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; WHITE-LINE IRONCLAD • AUTO-HUNT BACKTEST • TOP 20 STEALTH v12.5</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -12046,10 +12711,12 @@ elif nav_pillar == "🔬 SPY DOSSIER":
 elif nav_pillar == "🎯 ALPHA HUNTERS":
     _sub_ah = st.radio(
         "Alpha Hunters View",
-        ["🤫 Κρυφή Συσσώρευση (Stealth)", "🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "⚡ Auto-Hunt", "🎯 Gappers & Breakdowns"],
+        ["🏆 Crème de la Crème Sniper", "🤫 Κρυφή Συσσώρευση (Stealth)", "🌱 Top 20 Ανερχόμενα (Όλοι οι Κλάδοι)", "⚡ Auto-Hunt", "🎯 Gappers & Breakdowns"],
         horizontal=True, label_visibility="collapsed", key="sub_ah_view"
     )
-    if _sub_ah.startswith("🤫"):
+    if _sub_ah.startswith("🏆"):
+        _active_section = "creme"
+    elif _sub_ah.startswith("🤫"):
         _active_section = "stealth"
     elif _sub_ah.startswith("🌱"):
         _active_section = "em20"
@@ -12365,6 +13032,48 @@ if _active_section == "em20":
 # ==============================================================================
 # TAB 1A4: 🤫 ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STEALTH INSTITUTIONAL ACCUMULATION RADAR)
 # ==============================================================================
+# ==============================================================================
+# TAB: 🏆 CRÈME DE LA CRÈME SNIPER (LIVE — 0 TO 5 ELITE CROSS-CHECKED PICKS ONLY!)
+# ==============================================================================
+if _active_section == "creme":
+    st.markdown("<div class='sec-hdr'>🏆 CRÈME DE LA CRÈME SNIPER — ΜΟΝΟ 0–5 ΚΟΡΥΦΑΙΑ ΔΙΑΣΤΑΥΡΩΜΕΝΑ SETUPS (6/6 ΦΙΛΤΡΑ + ΑΝΤΙ-ΚΟΡΥΦΗ SHIELD)</div>", unsafe_allow_html=True)
+    _mt_cr_l = get_market_tide_as_of(None)
+    st.markdown(f"<div class='libe-card' style='border-left:5px solid {_mt_cr_l['color']}; padding:9px 14px;'><div class='mono' style='font-size:0.82rem; color:{_mt_cr_l['color']}; font-weight:700;'>🌊 ΚΛΙΜΑ ΑΓΟΡΑΣ ΤΩΡΑ: {_mt_cr_l['label']}</div></div>", unsafe_allow_html=True)
+
+    cc1, cc2, cc3, cc4 = st.columns([1.4, 0.85, 0.85, 1.5])
+    with cc1:
+        cr_tier = st.selectbox("💵 Εύρος Τιμής:", ["💎 Hidden Gems ($1–$9.50)", "⚡ Mid ($10–$45)", "🏛️ Large ($45+)", "🌐 Όλες ($1–$500)"], index=0, key="live_cr_tier")
+        _cmn, _cmx = (1.0, 9.5) if cr_tier.startswith("💎") else ((10.0, 45.0) if cr_tier.startswith("⚡") else ((45.0, 5000.0) if cr_tier.startswith("🏛️") else (1.0, 5000.0)))
+    with cc2:
+        cr_min = st.number_input("Min ($):", min_value=0.20, max_value=500.0, value=_cmn, step=0.5, key=f"lcr_mn_{cr_tier[:3]}")
+    with cc3:
+        cr_max = st.number_input("Max ($):", min_value=1.0, max_value=5000.0, value=_cmx, step=1.0, key=f"lcr_mx_{cr_tier[:3]}")
+    with cc4:
+        st.write("")
+        if st.button("🏆 ΒΡΕΣ ΤΗΝ CRÈME DE LA CRÈME ΤΩΡΑ", type="primary", use_container_width=True, key="run_live_creme_btn"):
+            with st.spinner("🏆 Ο Inspector ελέγχει 6/6 φίλτρα, Anti-Top HOOD Shield, Order Flow & Κλίμα Αγοράς..."):
+                st.session_state["live_creme_res"] = run_creme_de_la_creme_sniper_scan(min_px=cr_min, max_px=cr_max, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=None, max_picks=5)
+
+    cr_pack = st.session_state.get("live_creme_res")
+    if cr_pack is not None:
+        cr_picks = cr_pack.get("picks") or []
+        if cr_picks:
+            st.success(f"🏆 Βρέθηκαν **{len(cr_picks)} Crème de la Crème** επιλογές (από {cr_pack.get('scanned', 0)} που ελέγχθηκαν) — όλες με Pending Εντολή, 100% SL, TP1, TP2 & Μακροχρόνιο!")
+            st.dataframe(pd.DataFrame(cr_picks), use_container_width=True, hide_index=True, key="live_creme_df")
+            co1, co2 = st.columns([2.2, 1.2])
+            with co1:
+                pick_cr = st.selectbox("🎯 Άνοιγμα Πλήρους Dossier / Popup:", [f"{x['Ticker']} — {x['Ετυμηγορία Crème']} ({x['Pending Εντολή']})" for x in cr_picks], key="live_cr_pick_sel")
+            cr_tk = pick_cr.split(" — ")[0].strip()
+            with co2:
+                st.write("")
+                if st.button(f"🔬 Πλήρες Dossier ({cr_tk})", type="primary", use_container_width=True, key="live_cr_open_dos"):
+                    navigate_to_ticker_context(cr_tk, as_of_date=None)
+        else:
+            st.info("🛡️ **0 Crème de la Crème σήματα αυτή τη στιγμή** στο επιλεγμένο εύρος τιμής! Όταν δεν υπάρχει τέλειο διασταυρωμένο setup, το cash είναι η καλύτερη θέση.")
+    else:
+        st.info("👆 Πάτα **«🏆 ΒΡΕΣ ΤΗΝ CRÈME DE LA CRÈME ΤΩΡΑ»** για να φιλτράρει ο Inspector μόνο τις 0–5 απόλυτες κορυφαίες μετοχές (με Anti-Top HOOD Shield & Pending Εντολές)!")
+
+
 if _active_section == "stealth":
     st.markdown("<div class='sec-hdr'>🤫 INSPECTOR RADAR — ΜΕΤΟΧΕΣ ΜΕ ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (ΠΡΙΝ ΤΟ ΜΕΓΑΛΟ BREAKOUT)</div>", unsafe_allow_html=True)
     st_as_of = st.session_state.get("prod_enc_as_of")
@@ -12669,100 +13378,24 @@ if _active_section == "scan":
     with c_b2:
         btn_scan = st.button("📡 1-ΚΛΙΚ ΣΑΡΩΣΗ ΠΙΝΑΚΑ (Top 12)", use_container_width=True)
 
+    ah_creme_live = st.checkbox("🏆 Μόνο Crème de la Crème (7/7 Φίλτρα • Κοντά/Πάνω στη Λευκή Γραμμή • Όχι Κορυφές)", value=True, key="live_ah_creme_chk")
     if btn_autohunt or btn_scan:
-        with st.spinner("Τράβηγμα Live Movers από την αγορά..."):
-            live_m = fetch_live_movers()
-        pool = list(dict.fromkeys(live_m + s_pool))[:55]
-
-        prog = st.progress(0.0, text=f"Γρήγορο Daily σκανάρισμα {len(pool)} μετοχών...")
-        tech_hits = []
-        for idx, tk in enumerate(pool):
-            prog.progress((idx + 1) / max(1, len(pool)), text=f"Daily φίλτρο {tk} ({idx+1}/{len(pool)})...")
-            try:
-                m = fetch_market_snapshot(tk)
-                if not m.get("ok"):
-                    continue
-                if not (min_price <= m["price"] <= max_price) or m["avg_vol_20d"] < min_vol:
-                    continue
-                t_score = (
-                    (24 if (m["above_ema20"] and m["above_ema50"]) else -10)
-                    + (18 if m["is_squeezed"] else 0)
-                    + min(22, m["rvol_5d_max"] * 7)
-                    + (12 if m["broke_out_today"] else 0)
-                )
-                tech_hits.append((t_score, m))
-            except Exception:
-                continue
-
-        tech_hits.sort(key=lambda x: x[0], reverse=True)
-        shortlist = [m for _, m in tech_hits[:10]]
-
-        rows = []
-        for idx, m in enumerate(shortlist):
-            tk = m["ticker"]
-            prog.progress((idx + 1) / max(1, len(shortlist)), text=f"SEC EDGAR + Form 4 XML Audit για {tk} ({idx+1}/{len(shortlist)})...")
-            try:
-                s = fetch_sec_company_data(tk, parse_form4_xml=True, scan_latest_filings=False)
-                ev = score_company(m, s, ism_mfg, ism_srv)
-                ceo_badge = ev["exec_profiles"][0]["animal"].split(" ")[0] if ev["exec_profiles"] else "🐒"
-                rows.append({
-                    "Ticker": tk,
-                    "Ετυμηγορία": ev["action_grade"],
-                    "Score": ev["score"],
-                    "CEO": ceo_badge,
-                    "Price ($)": round(m["price"], 2),
-                    "Day %": round(m["day_chg_pct"], 2),
-                    "5d RVOL": round(m["rvol_5d_max"], 2),
-                    "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
-                    "Dilution": ev["dilution_risk"],
-                    "White-Line": (ev.get("anchored_mc") or {}).get("short_tag", "—"),
-                    "Breakout ($)": round(m["breakout_lvl"], 2),
-                })
-            except Exception:
-                continue
-        prog.empty()
-
-        if rows:
-            res_df = pd.DataFrame(rows).sort_values("Score", ascending=False).reset_index(drop=True)
-            st.session_state["scan_df"] = res_df
+        with st.spinner("⚡ Auto-Hunt v12.5: Σάρωση Live Movers, 7/7 Φίλτρων, Λευκής Γραμμής MC, Anti-Climax & Form 4 XML..."):
+            ah_live = run_auto_hunt_scan(
+                min_px=min_price, max_px=max_price, min_vol=min_vol,
+                ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=None,
+                parse_form4_xml=True, creme_only=(ah_creme_live if btn_autohunt else False),
+            )
+        if ah_live.get("long_rows"):
+            st.session_state["scan_df"] = pd.DataFrame(ah_live["long_rows"])
             if btn_autohunt:
-                clean_top = res_df[~res_df["Ετυμηγορία"].str.startswith("🔴")]["Ticker"].head(3).tolist()
-                if not clean_top:
-                    clean_top = res_df["Ticker"].head(3).tolist()
-                st.session_state["autohunt_top3"] = clean_top
-
-                # Also hunt 💀 TOP 3 ΠΤΩΜΑΤΑ (SHORT TARGETS > $7) from the worst downtrending stocks!
-                corpse_candidates = []
-                for m_all in [x[1] for x in tech_hits] + [fetch_market_snapshot(tk_c) for tk_c in ["RIVN", "SNAP", "INTC", "PLUG", "RGTI", "MARA", "SMCI", "UPST", "PATH", "BBAI"] if tk_c not in [z[1]["ticker"] for z in tech_hits]]:
-                    try:
-                        if not m_all or not m_all.get("ok") or m_all["price"] < 7.0:
-                            continue
-                        if m_all["above_ema50"] and m_all["above_ema20"]:
-                            continue  # Skip strong uptrends for shorting!
-                        s_c = fetch_sec_company_data(m_all["ticker"], parse_form4_xml=False, scan_latest_filings=False)
-                        ev_c = score_company(m_all, s_c, ism_mfg, ism_srv)
-                        if ev_c["score"] <= 58 or ev_c["action_grade"].startswith("🔴"):
-                            sp_c = build_short_plan(m_all, ev_c)
-                            corpse_candidates.append({
-                                "Ticker": m_all["ticker"],
-                                "Τιμή ($)": round(m_all["price"], 2),
-                                "Short Score": sp_c["short_score"],
-                                "Ετυμηγορία": ev_c["action_grade"],
-                                "Short Entry ($)": sp_c["entry"],
-                                "🛑 Stop-Loss ($)": sp_c["sl"],
-                                "🎯 Target 1 ($)": sp_c["tp1"],
-                                "🎯 Target 2 ($)": sp_c["tp2"],
-                                "Squeeze Risk": "🚨 HIGH" if "ΥΨΗΛΟΣ" in sp_c["squeeze_warn"] else ("⚠️ MED" if "Μέτριος" in sp_c["squeeze_warn"] else "✅ LOW"),
-                                "Γιατί Καταρρέει": sp_c["why_dying"][:70],
-                            })
-                    except Exception:
-                        continue
-                if corpse_candidates:
-                    c_df = pd.DataFrame(corpse_candidates).drop_duplicates("Ticker").sort_values("Short Score", ascending=False).head(5).reset_index(drop=True)
-                    st.session_state["corpse_df"] = c_df
-                    st.session_state["corpse_top3"] = c_df["Ticker"].head(3).tolist()
+                st.session_state["autohunt_top3"] = ah_live["top3_longs"]
         else:
-            st.warning("Καμία μετοχή δεν πέρασε τα φίλτρα τιμής/όγκου.")
+            st.session_state.pop("scan_df", None)
+            st.info("🛡️ **0 καθαρά Long σήματα** πέρασαν τα 7/7 Iron-Clad φίλτρα (Αγορά / Λευκή Γραμμή / Anti-Climax) — το cash προστατεύει το κεφάλαιο!")
+        if btn_autohunt and ah_live.get("short_rows"):
+            st.session_state["corpse_df"] = pd.DataFrame(ah_live["short_rows"])
+            st.session_state["corpse_top3"] = ah_live["top3_shorts"]
 
     if "scan_df" in st.session_state:
         df_show = st.session_state["scan_df"]
@@ -14078,18 +14711,23 @@ if _active_section == "tm":
                         )
                         if not keep_c:
                             continue
+                    tp_t1 = ev.get("trade_plan") or compute_disciplined_trade_plan(m, ev)
                     tm_rows.append({
                         "Ticker": tk,
                         "Ημερομηνία": m["last_bar_date"],
                         "Ετυμηγορία ΤΟΤΕ": ev["action_grade"],
-                        "Φίλτρα": f"{ev.get('gates_passed', 0)}/6",
+                        "Φίλτρα": f"{ev.get('gates_passed', 0)}/7",
                         "Score ΤΟΤΕ": ev["score"],
                         "Τιμή ΤΟΤΕ ($)": round(m["price"], 2),
+                        "Απόστ. WL": f"{tp_t1['wl_dist_pct']:+.1f}%" if tp_t1.get("wl_dist_pct") is not None else "—",
                         "RS vs SPY": f"{ev.get('rs_vs_spy_1m', 0):+.1f}%",
-                        "5d RVOL": round(m["rvol_5d_max"], 2),
+                        "Pending Εντολή": tp_t1["order_str"],
+                        "Entry ($)": tp_t1["entry"],
+                        "100% SL ($)": tp_t1["sl"],
+                        "TP1 ($)": tp_t1["tp1"],
+                        "TP2 ($)": tp_t1["tp2"],
+                        "Μακροχρόνιος ($)": tp_t1["long_tp"],
                         "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
-                        "Dilution ΤΟΤΕ": ev["dilution_risk"],
-                        "Breakout ($)": round(m["breakout_lvl"], 2),
                     })
                 except Exception:
                     continue
@@ -14321,9 +14959,11 @@ if _active_section == "tm":
             pt_mode = st.selectbox(
                 "Τύπος Σάρωσης Προϊόντων Εποχής:",
                 [
-                    "🏆 Top 100 Καλύτερα vs 💀 Top 100 Χειρότερα Προϊόντα",
-                    "🌱 Top 20 Ανερχόμενα Προϊόντα (Μαϊμού ≥ 5 • Όλοι οι Κλάδοι)",
-                    "🤫 Κρυφή Συσσώρευση (Stealth Accumulation) Εποχής",
+                    "⚡ Auto-Hunt Εποχής (Top Longs + Top Shorts Πτώματα) + Πώς Δούλεψαν (3Μ)",
+                    "🤫 Top 20 Stealth Συσσώρευσης (Κρυφή Συσσώρευση) + Πώς Δούλεψαν (3Μ)",
+                    "🏆 Crème de la Crème Sniper (0–5 Κορυφαία • 7/7 Φίλτρα) + Πώς Δούλεψαν",
+                    "🌱 Top 20 Ανερχόμενα ($1–$9+ • Μαϊμού ≥ 5) + Πώς Δούλεψαν",
+                    "📊 Top 100 Καλύτερα vs 💀 Top 100 Χειρότερα Προϊόντα",
                 ],
                 key="bt_prod_era_mode",
             )
@@ -14348,8 +14988,13 @@ if _active_section == "tm":
             pt_creme = st.checkbox("🏆 Μόνο Crème de la Crème (0–5 κορυφαία / Counter-Market)", value=True, key="bt3_creme_chk")
 
         if run_pt_era:
-            with st.spinner(f"⏳ Σάρωση «{pt_mode}» (${pt_min_px:.1f}–${pt_max_px:.1f}) αυστηρά έως {pt_era_str} (Zero Look-Ahead)..."):
-                if pt_mode.startswith("🏆"):
+            with st.spinner(f"⏳ Σάρωση «{pt_mode}» (${pt_min_px:.1f}–${pt_max_px:.1f}) αυστηρά έως {pt_era_str} + Επαλήθευση 3Μ (Zero Look-Ahead)..."):
+                if pt_mode.startswith("⚡"):
+                    ah_bt = run_auto_hunt_scan(min_px=pt_min_px, max_px=pt_max_px, min_vol=150_000, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, parse_form4_xml=False, creme_only=pt_creme)
+                    ah_comb = (ah_bt.get("long_rows") or []) + (ah_bt.get("short_rows") or [])
+                    ah_ver = verify_historical_picks_forward(ah_comb, pt_era_str, hold_days=65)
+                    st.session_state["bt_pt_res"] = {"kind": "autohunt", "date": pt_era_str, "data": ah_ver, "meta": ah_bt}
+                elif pt_mode.startswith("📊"):
                     d100_raw = run_top100_best_and_worst_products_scan(as_of_date=pt_era_str, min_price=pt_min_px, max_price=pt_max_px)
                     if pt_creme:
                         d100_raw = {
@@ -14358,10 +15003,18 @@ if _active_section == "tm":
                             "worst_100": [x for x in d100_raw.get("worst_100", []) if x["Trend Score"] <= 34][:10],
                         }
                     st.session_state["bt_pt_res"] = {"kind": "top100", "date": pt_era_str, "data": d100_raw}
+                elif pt_mode.startswith("🏆"):
+                    cr_raw = run_creme_de_la_creme_sniper_scan(min_px=pt_min_px, max_px=pt_max_px, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, max_picks=5)
+                    cr_ver = verify_historical_picks_forward(cr_raw.get("picks") or [], pt_era_str, hold_days=65)
+                    st.session_state["bt_pt_res"] = {"kind": "creme", "date": pt_era_str, "data": cr_ver, "meta": cr_raw}
                 elif pt_mode.startswith("🌱"):
-                    st.session_state["bt_pt_res"] = {"kind": "em20", "date": pt_era_str, "data": run_top20_emerging_products_scan(max_price=pt_max_px, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, min_price=pt_min_px, creme_only=pt_creme)}
+                    em_raw = run_top20_emerging_products_scan(max_price=pt_max_px, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, min_price=pt_min_px, creme_only=pt_creme)
+                    em_ver = verify_historical_picks_forward(em_raw or [], pt_era_str, hold_days=65)
+                    st.session_state["bt_pt_res"] = {"kind": "em20", "date": pt_era_str, "data": em_ver}
                 else:
-                    st.session_state["bt_pt_res"] = {"kind": "stealth", "date": pt_era_str, "data": run_stealth_accumulation_scan(min_px=pt_min_px, max_px=pt_max_px, as_of_date=pt_era_str, creme_only=pt_creme)}
+                    st_raw = run_stealth_accumulation_scan(min_px=pt_min_px, max_px=pt_max_px, as_of_date=pt_era_str, creme_only=pt_creme)
+                    st_ver = verify_historical_picks_forward(st_raw or [], pt_era_str, hold_days=65)
+                    st.session_state["bt_pt_res"] = {"kind": "stealth", "date": pt_era_str, "data": st_ver}
 
         bt_pt = st.session_state.get("bt_pt_res")
         if bt_pt:
@@ -14388,36 +15041,61 @@ if _active_section == "tm":
                 show_l = b_list if sub_bw.startswith("🏆") else w_list
                 if show_l:
                     st.dataframe(pd.DataFrame(show_l), use_container_width=True, hide_index=True, key=f"bt_t100_df_{b_dt}_{sub_bw[:4]}")
-            elif b_kind == "em20":
-                em_l = bt_pt["data"] or []
-                top_em = ", ".join([f"{x['Ticker']} (${x['Τιμή ($)']}, {x['Ανερχόμενο Προϊόν'][:22]})" for x in em_l[:3]])
-                render_inspector_tab_analysis(
-                    f"TOP 20 ΑΝΕΡΧΟΜΕΝΑ ΠΡΟΪΟΝΤΑ ({b_dt})",
-                    f"🌱 Εντοπίστηκαν {len(em_l)} ανερχόμενα προϊόντα με Μαϊμού ≥ 5.0/10 στις {b_dt}",
-                    [
-                        f"**Κορυφαία Διαμάντια Εποχής:** {top_em or 'N/A'}",
-                        "Όλα έχουν ελεγχθεί σε όλους τους κλάδους (Tech, Space, Food, Energy, Shipping, Industrials, Biotech) με ιστορικά XBRL & Order Flow!",
-                    ],
-                    "Έλεγξε ποια από αυτά ήταν σε **🔥 BUY FULL** ή **🟢 BUY ΣΤΑΔΙΑΚΟ** εκείνη τη μέρα (όπως η RKLB στα $5!).",
-                    border_col="#34D399",
-                )
-                if em_l:
-                    st.dataframe(pd.DataFrame(em_l), use_container_width=True, hide_index=True, key=f"bt_em20_df_{b_dt}")
             else:
-                st_l = bt_pt["data"] or []
-                top_st = ", ".join([f"{x['Ticker']} (Stealth {x['Stealth Score']}/100)" for x in st_l[:3]])
+                ver_d = bt_pt["data"] if isinstance(bt_pt["data"], dict) else {"rows": bt_pt["data"] or [], "triggered_n": 0, "untriggered_n": 0, "win_rate": 0.0, "total_r": 0.0, "expectancy_r": 0.0, "avg_max_pct": 0.0}
+                v_rows = ver_d.get("rows") or []
+                hdr_nm = {"autohunt": "⚡ AUTO-HUNT ΕΠΟΧΗΣ (LONGS + SHORTS)", "creme": "🏆 CRÈME DE LA CRÈME SNIPER (7/7)", "em20": "🌱 TOP 20 ΑΝΕΡΧΟΜΕΝΑ ($1–$9+)", "stealth": "🤫 TOP 20 STEALTH ΣΥΣΣΩΡΕΥΣΗΣ"}.get(b_kind, "🔎 BACKTEST")
+                r_col_v = "#00FF9C" if ver_d["total_r"] >= 0 else "#FF3355"
                 render_inspector_tab_analysis(
-                    f"ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ ΕΠΟΧΗΣ ({b_dt})",
-                    f"🤫 Εντοπίστηκαν {len(st_l)} μετοχές σε ήσυχο θεσμικό μάζεμα πριν το Breakout στις {b_dt}",
+                    f"{hdr_nm} — ΠΩΣ ΔΟΥΛΕΨΑΝ ΜΕΤΑ ΤΙΣ {b_dt} (3Μ VERIFICATION)",
+                    f"📊 {len(v_rows)} Επιλογές • Ενεργοπ. Pending BUY STOP: {ver_d['triggered_n']} (Προστατ. 0R: {ver_d['untriggered_n']}) • Win Rate: {ver_d['win_rate']:.1f}% • Σύνολο: {ver_d['total_r']:+.2f}R (Μέσο Max Gain: +{ver_d['avg_max_pct']:.1f}%)",
                     [
-                        f"**Ισχυρότερα Ίχνη Μαζέματος Τότε:** {top_st or 'N/A'}",
-                        "Συνδυάζει Bollinger Squeeze + Ήσυχα Volume Spikes + Ανοδικό CVD Absorption αυστηρά έως την ημερομηνία backtest.",
+                        f"**Expectancy / Ενεργοποιημένο Trade:** `{ver_d['expectancy_r']:+.2f}R` (με Pending BUY STOP + 100% SL + 75% TP1 → BE → 25% TP2!).",
+                        f"**Προστασία Pending Orders:** `{ver_d['untriggered_n']}` μετοχές που δεν έσπασαν ανοδικά ΔΕΝ ενεργοποίησαν εντολή (0.00R — μηδέν ζημιά!).",
+                        "Η επιλογή έγινε αυστηρά με δεδομένα ≤ " + b_dt + " (ZERO Look-Ahead) και οι στήλες `+1Μ %`, `+3Μ %`, `Max %`, `Έκβαση (R)`, `MAE/MFE` δείχνουν τι έγινε ΜΕΤΑ!",
                     ],
-                    "Αυτές είναι οι ιδανικές μετοχές για **🟢 BUY ΣΤΑΔΙΑΚΟ** πριν σκάσει το μεγάλο Breakout!",
-                    border_col="#C084FC",
+                    f"Κάτω από τον πίνακα μπορείς με 1 κλικ να ανοίξεις το Dossier στις {b_dt} ή να καταχωρήσεις οποιοδήποτε trade στον λογαριασμό (`{_bt_snap['label']}`)!",
+                    border_col=r_col_v,
                 )
-                if st_l:
-                    st.dataframe(pd.DataFrame(st_l), use_container_width=True, hide_index=True, key=f"bt_stealth_df_{b_dt}")
+                if v_rows:
+                    disp_rows = [{k: v for k, v in r.items() if not str(k).startswith("_")} for r in v_rows]
+                    st.dataframe(pd.DataFrame(disp_rows), use_container_width=True, hide_index=True, key=f"bt_ver_df_{b_kind}_{b_dt}")
+
+                    vp1, vp2, vp3 = st.columns([1.8, 1.1, 1.2])
+                    v_opts = [f"{i+1}. {r['Ticker']} (${r.get('Τιμή ($)', 0)} | {r.get('Pending Trigger', '')} | {r.get('Έκβαση (R)', 0):+.2f}R)" for i, r in enumerate(v_rows)]
+                    with vp1:
+                        v_pick = st.selectbox("🎯 Διάλεξε μετοχή από το αποτέλεσμα:", v_opts, key=f"bt_v_pick_{b_kind}_{b_dt}")
+                    v_idx = v_opts.index(v_pick)
+                    v_item = v_rows[v_idx]
+                    with vp2:
+                        st.write("")
+                        if st.button(f"⏳ Dossier {v_item['Ticker']} ({b_dt})", use_container_width=True, key=f"bt_v_dos_{b_kind}_{b_dt}"):
+                            navigate_to_ticker_context(v_item["Ticker"], as_of_date=b_dt)
+                    with vp3:
+                        st.write("")
+                        if st.button(f"📝 Log στο {_bt_snap['label'].split(' ')[1]}", type="primary", use_container_width=True, key=f"bt_v_log_{b_kind}_{b_dt}"):
+                            sd_e = str(v_item.get("_sim_side") or v_item.get("Side") or "LONG").upper()
+                            bo_e = float(v_item.get("_sim_ent") or v_item.get("Entry ($)") or v_item.get("Breakout ($)") or v_item.get("Τιμή ($)", 10.0))
+                            sl_e = float(v_item.get("_sim_sl") or v_item.get("100% SL ($)") or v_item.get("Long Stops ($)") or round(bo_e * (1.065 if sd_e == "SHORT" else 0.935), 2))
+                            tp1_e = float(v_item.get("_sim_tp1") or v_item.get("TP1 ($)") or round(bo_e + (2.0 * abs(bo_e - sl_e) * (-1 if sd_e == "SHORT" else 1)), 2))
+                            tp2_e = float(v_item.get("_sim_tp2") or v_item.get("TP2 ($)") or round(bo_e + (3.5 * abs(bo_e - sl_e) * (-1 if sd_e == "SHORT" else 1)), 2))
+                            vtkt = compute_universal_account_order_ticket(
+                                bt_acc_key, {"side_code": sd_e, "price": bo_e, "entry": bo_e, "sl": sl_e, "tp1": tp1_e, "tp2": tp2_e},
+                                risk_pct_override=bt_risk_pct, ref_date_str=b_dt, lock_risk_to_start_of_day=False,
+                            )
+                            ok_v, msg_v = log_trade_to_selected_account(
+                                bt_acc_key, v_item["Ticker"], sd_e, max(1, vtkt["shares"]),
+                                bo_e, sl_e, tp1_e, tp2_e, vtkt["actual_risk_usd"], b_dt,
+                                close_exit_px=float(v_item.get("_sim_ex") or bo_e),
+                                close_reason=f"{hdr_nm} ({v_item.get('Pending Trigger', '')})",
+                                mae_r=v_item.get("MAE (R)"), mfe_r=v_item.get("MFE (R)"),
+                            )
+                            if ok_v:
+                                st.toast(msg_v); st.rerun()
+                            else:
+                                st.error(msg_v)
+                else:
+                    st.info(f"🛡️ **0 σήματα** βρέθηκαν στο εύρος `${pt_min_px:.1f}–${pt_max_px:.1f}` στις `{b_dt}` — το φίλτρο Crème de la Crème σε κράτησε εκτός θορύβου!")
 
         # Individual Ticker/Product 3-Month Historical Trend Check as of pt_era_str!
         st.divider()
