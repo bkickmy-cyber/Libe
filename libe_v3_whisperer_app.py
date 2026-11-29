@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v12.0 LOCKED GAP PRO & 75/25 MANAGEMENT EDITION",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v12.1 LOCKED GAP PRO (100% SL / 75-25 TP)",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/12.0 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/12.1 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -4434,11 +4434,11 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
       5) Returns exact blended `r_val` AND `blended_exit_px` so 1-click Journal logging records exact $ P&L!
     """
     if df_3h is None or df_3h.empty:
-        return {"triggered": False, "r_val": 0.0, "status": "Δεν υπάρχουν intraday κεριά.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False}
+        return {"triggered": False, "r_val": 0.0, "status": "Δεν υπάρχουν intraday κεριά.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False}
 
     risk = abs(entry_px - sl_px)
     if risk <= 0:
-        return {"triggered": False, "r_val": 0.0, "status": "Μη έγκυρο Stop-Loss.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False}
+        return {"triggered": False, "r_val": 0.0, "status": "Μη έγκυρο Stop-Loss.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False}
 
     w1 = float(np.clip(tp1_weight, 0.50, 0.90))
     w2 = round(1.0 - w1, 2)
@@ -4446,7 +4446,7 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
     triggered = False
     trig_time, trig_ts = None, None
     hit_tp1, tp1_time, tp1_ts = False, None, None
-    hit_tp2, be_stopped = False, False
+    hit_tp2, be_stopped, hit_sl_100 = False, False, False
     exit_time, exit_ts, exit_px = None, None, None
     blended_exit_px = None
     outcome_lbl = "⚪ ΔΕΝ ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ Η PENDING ΕΝΤΟΛΗ (0.00R)"
@@ -4471,8 +4471,9 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
             # Phase 1: Full position open — check initial SL first (conservative!), then TP1 (and TP2 if same huge candle)
             if side_code == "LONG":
                 if lo <= sl_px:
+                    hit_sl_100 = True
                     exit_ts, exit_px, blended_exit_px, exit_time, r_val = ts, sl_px, sl_px, t_str, -1.0
-                    outcome_lbl = f"🛑 ΧΤΥΠΗΣΕ STOP-LOSS στις {t_str} ET (-1.00R)"
+                    outcome_lbl = f"🛑 100% STOP-LOSS στις {t_str} ET (-1.00R)"
                     break
                 if hi >= tp1_px:
                     hit_tp1, tp1_time, tp1_ts = True, t_str, ts
@@ -4485,8 +4486,9 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
                         break
             else:  # SHORT
                 if hi >= sl_px:
+                    hit_sl_100 = True
                     exit_ts, exit_px, blended_exit_px, exit_time, r_val = ts, sl_px, sl_px, t_str, -1.0
-                    outcome_lbl = f"🛑 ΧΤΥΠΗΣΕ SHORT STOP-LOSS στις {t_str} ET (-1.00R)"
+                    outcome_lbl = f"🛑 100% SHORT STOP-LOSS στις {t_str} ET (-1.00R)"
                     break
                 if lo <= tp1_px:
                     hit_tp1, tp1_time, tp1_ts = True, t_str, ts
@@ -4543,7 +4545,7 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
         else:
             r_val = round(r_close, 2)
             blended_exit_px = round(last_c, 2)
-            outcome_lbl = f"⏱️ ΚΛΕΙΣΙΜΟ 3ΩΡΟΥ ({exit_time} ET @ ${last_c:.2f}): {r_val:+.2f}R"
+            outcome_lbl = f"⏱️ 100% ΚΛΕΙΣΙΜΟ 3ΩΡΟΥ ({exit_time} ET @ ${last_c:.2f}): {r_val:+.2f}R"
 
     return {
         "triggered": triggered,
@@ -4553,6 +4555,7 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
         "tp1_time": tp1_time,
         "hit_tp2": hit_tp2,
         "be_stopped": be_stopped,
+        "hit_sl_100": hit_sl_100,
         "exit_time": exit_time,
         "exit_ts": exit_ts,
         "exit_px": blended_exit_px if blended_exit_px is not None else exit_px,
@@ -8720,7 +8723,7 @@ def run_gemini_spy_dossier(api_key: str, lang_mode: str, ticker: str, cname: str
     else:
         lang_instr = "Γράψε ΟΛΟΚΛΗΡΗ την ανάλυση σε ζωντανά, κοφτερά, πλούσια ΕΛΛΗΝΙΚΑ (καμία αμετάφραστη αγγλική παράγραφος!)."
 
-    prompt = f"""You are **LIBE FUND v12.0 LOCKED GAP PRO & 75/25 MANAGEMENT** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
+    prompt = f"""You are **LIBE FUND v12.1 LOCKED GAP PRO (100% SL / 75-25 TP)** — elite Hedge Fund Forensic Analyst, M&A Deal-Maker Lawyer/Economist mentor, and Wall Street spy.
 {lang_instr}{time_rule}
 
 OFFICIAL DATA FOR {ticker} ({cname}):
@@ -10390,11 +10393,11 @@ def compute_universal_account_order_ticket(account_key: str, setup_item: dict, r
 
     if side == "LONG":
         ord_type = f"BUY STOP @ ${ent:.2f} (DAY 16:30+ • ΟΧΙ Market)" if ent >= cur_px else f"BUY LIMIT @ ${ent:.2f} (DAY • ΟΧΙ Market)"
-        sl_ord = f"SELL STOP @ ${sl:.2f}"
+        sl_ord = f"100% SELL STOP @ ${sl:.2f} (Κλείνει 100% της θέσης)"
         tp_ord = f"75% SELL LIMIT @ ${tp1:.2f} (αμέσως SL→BE ${ent:.2f}) • 25% Runner @ ${tp2:.2f}"
     else:
         ord_type = f"SELL SHORT STOP @ ${ent:.2f} (DAY 16:30+ • ΟΧΙ Market)" if ent <= cur_px else f"SELL SHORT LIMIT @ ${ent:.2f} (DAY • ΟΧΙ Market)"
-        sl_ord = f"BUY STOP (Cover) @ ${sl:.2f}"
+        sl_ord = f"100% BUY STOP (Cover) @ ${sl:.2f} (Κλείνει 100% της θέσης)"
         tp_ord = f"75% BUY LIMIT @ ${tp1:.2f} (αμέσως SL→BE ${ent:.2f}) • 25% Runner @ ${tp2:.2f}"
 
     warnings_list = []
@@ -10715,7 +10718,7 @@ def _local_meir_barak_gap_brain(g: dict) -> dict:
 
     ord_nm = "BUY STOP" if side == "LONG" else "SELL SHORT STOP"
     mgmt = (
-        f"ΜΟΝΟ Pending Εντολή (ΟΧΙ Market!): `{ord_nm} @ ${ent:.2f}` με **DAY (16:30+ GR)** & Bracket SL `${sl:.2f}`. "
+        f"ΜΟΝΟ Pending Εντολή (ΟΧΙ Market!): `{ord_nm} @ ${ent:.2f}` με **DAY (16:30+ GR)** & Bracket SL **100% της θέσης** @ `${sl:.2f}`. "
         f"Διαχείριση: Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → τραβάμε αμέσως το Stop στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**!"
     )
     return {
@@ -10786,7 +10789,7 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
 1. **Βαρύτητα Εταιρικών Tier-1 Ειδήσεων:** Αν υπάρχει ισχυρό εταιρικό νέο (Earnings Beat/Miss, Guidance Raise/Cut, FDA, Μεγάλο Συμβόλαιο, Offering/Dilution, Buyout) που ταιριάζει με το Gap & την κατεύθυνση {g['side_code']}, έχει **ΜΕΓΙΣΤΗ ΒΑΡΥΤΗΤΑ** και συχνά τρέχει ανεξάρτητα από τον SPY → δώσε `"AGREE"` (100% ρίσκο) ή `"CAUTION"` (50% ρίσκο) αν ο SPY είναι πολύ αντίθετος.
 2. **ΜΗΝ βάζεις `"VETO"` εύκολα!** Βάλε `"VETO"` ΜΟΝΟ αν υπάρχει ξεκάθαρη παγίδα/αντίφαση (π.χ. LONG πάνω σε Offering/Guidance Cut, ή SHORT πάνω σε Buyout/Beat+Raise, ή εντελώς κούφια κίνηση χωρίς κανένα νέο κόντρα σε βίαιο SPY). Αν έχεις αμφιβολία/μερική τριβή, προτίμησε `"CAUTION"` (50% ρίσκο)!
 3. **Καθαρή Εξήγηση Ειδήσεων (ΟΧΙ κλισέ για pVAL!):** Στο `"analysis"` εξήγησε συγκεκριμένα **τι σημαίνει η είδηση/αγορά για τη {g['ticker']} σήμερα** σε απλά, έξυπνα Ελληνικά (όχι επαναλαμβανόμενες φράσεις για pVAL/pVAH).
-4. **Εκτέλεση & Διαχείριση:** Πάντα ΜΟΝΟ Pending εντολές (`BUY STOP` / `SELL SHORT STOP` στις 16:30+ GR — ΟΧΙ Market Orders!), κλείσιμο **75% στο TP1 → αμέσως Stop στο Breakeven → 25% Runner στο TP2**.
+4. **Εκτέλεση & Διαχείριση:** Πάντα ΜΟΝΟ Pending εντολές (`BUY STOP` / `SELL SHORT STOP` στις 16:30+ GR — ΟΧΙ Market Orders!), **100% κλείσιμο στο Stop-Loss** αν στραβώσει, και στο κέρδος **75% στο TP1 → αμέσως Stop στο Breakeven → 25% Runner στο TP2**.
 
 Επίστρεψε ΜΟΝΟ έγκυρο JSON με αυτά τα πεδία στα ΕΛΛΗΝΙΚΑ:
 - "verdict_code": "AGREE" (A+ setup, 100% ρίσκο), "CAUTION" (B setup, 50% ρίσκο), ή "VETO" (μόνο για πραγματική παγίδα/αντίφαση)
@@ -10850,7 +10853,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v12.0")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v12.1")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -10931,7 +10934,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; LOCKED GAP PRO & 75/25 MANAGEMENT EDITION v12.0</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; LOCKED GAP PRO (100% SL / 75-25 TP) v12.1</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -12318,7 +12321,7 @@ if _active_section == "acc":
                     })
                     ttp["hwm_equity"] = compute_ttp_metrics(ttp, ref_date_str=dt_cl)["hwm"]
                     save_ttp_demo(ttp)
-                    st.toast(f"🔒 Έκλεισε {tr_obj['ticker']} @ ${exit_p:.2f} → {pnl_n:+,.0f}$ ({r_n:+.2f}R)")
+                    st.toast(f"🔒 Έκλεισε {sh_n:,} sh ({rsn_s}) {tr_obj['ticker']} @ ${exit_p:.2f} → {pnl_n:+,.0f}$ ({r_n:+.2f}R)")
                     st.rerun()
 
                 def _take_75_tp1_move_be(tr_obj):
@@ -12361,9 +12364,9 @@ if _active_section == "acc":
                     cust_exit_p = st.number_input("Τιμή Κλεισ. ($):", min_value=0.01, value=float(op_t["entry"]), step=0.05, key=f"ttp_ce_{op_t['id']}")
                 with cl2:
                     st.write("")
-                    sl_lbl = f"🛡️ BE (${op_t['sl']:.2f})" if is_be_prot else f"🛑 SL (${op_t['sl']:.2f})"
+                    sl_lbl = f"🛡️ 25% BE (${op_t['sl']:.2f})" if is_be_prot else f"🛑 100% SL (${op_t['sl']:.2f})"
                     if st.button(sl_lbl, use_container_width=True, key=f"ttp_csl_{op_t['id']}"):
-                        _close_ttp_tr(op_t, float(op_t["sl"]), "🛡️ Breakeven Exit (25%)" if is_be_prot else "🛑 Stop-Loss")
+                        _close_ttp_tr(op_t, float(op_t["sl"]), "🛡️ Breakeven Exit (25%)" if is_be_prot else "🛑 100% Stop-Loss")
                 with cl3:
                     st.write("")
                     if not is_be_prot:
@@ -12580,7 +12583,7 @@ if _active_section == "acc":
                 sp_pnl = (px_l - float(sp["entry_price"])) * float(sp["shares"])
                 sp_pct = (px_l / max(0.01, float(sp["entry_price"])) - 1.0) * 100.0
                 sc_c = "#00FF9C" if sp_pnl >= 0 else "#FF3355"
-                c_s1, c_s2 = st.columns([3.8, 1.2])
+                c_s1, c_s2, c_s3 = st.columns([3.2, 1.0, 1.0])
                 with c_s1:
                     st.markdown(
                         f"<div class='intel-box mono' style='font-size:0.84rem;'>"
@@ -12589,7 +12592,22 @@ if _active_section == "acc":
                         unsafe_allow_html=True,
                     )
                 with c_s2:
-                    if st.button(f"🔒 Πώληση {sp['ticker']}", key=f"sw_sell_{sp['id']}", use_container_width=True):
+                    _sw_sl_p = float(sp.get("stop_loss") or px_l)
+                    if st.button(f"🛑 100% SL (${_sw_sl_p:.2f})", key=f"sw_sl100_{sp['id']}", use_container_width=True):
+                        _sl_pnl = (_sw_sl_p - float(sp["entry_price"])) * float(sp["shares"]) if sp.get("side", "LONG") == "LONG" else (float(sp["entry_price"]) - _sw_sl_p) * float(sp["shares"])
+                        _sl_pct = (_sl_pnl / max(1.0, float(sp["shares"]) * float(sp["entry_price"]))) * 100.0
+                        sw["open_positions"] = [x for x in sw["open_positions"] if x["id"] != sp["id"]]
+                        sw["cash_balance"] = round(sw["cash_balance"] + float(sp["shares"]) * _sw_sl_p, 2)
+                        sw["realized_pnl"] = round(sw["realized_pnl"] + _sl_pnl, 2)
+                        sw["closed_trades"].append({
+                            "Ticker": sp["ticker"], "Shares": sp["shares"], "Entry ($)": sp["entry_price"],
+                            "Exit ($)": round(_sw_sl_p, 2), "pnl_usd": round(_sl_pnl, 2), "P&L ($)": round(_sl_pnl, 2),
+                            "Απόδοση %": round(_sl_pct, 1), "Κλείσιμο": date.today().strftime("%Y-%m-%d"), "Λόγος": "🛑 100% Stop-Loss",
+                        })
+                        save_swing_account(sw)
+                        st.rerun()
+                with c_s3:
+                    if st.button(f"🔒 100% Live {sp['ticker']}", key=f"sw_sell_{sp['id']}", use_container_width=True):
                         sw["open_positions"] = [x for x in sw["open_positions"] if x["id"] != sp["id"]]
                         sw["cash_balance"] = round(sw["cash_balance"] + float(sp["shares"]) * px_l, 2)
                         sw["realized_pnl"] = round(sw["realized_pnl"] + sp_pnl, 2)
@@ -12752,16 +12770,22 @@ if _active_section == "acc":
                 px_p = m_p["price"] if m_p.get("ok") else p["entry_price"]
                 pnl_p, pct_p = compute_pos_unrealized_pnl(p, px_p)
                 pnl_col = "#00FF9C" if pnl_p >= 0 else "#FF3355"
-                pc1, pc2 = st.columns([3.8, 1.2])
+                pc1, pc2, pc3 = st.columns([3.2, 1.0, 1.0])
                 with pc1:
                     st.markdown(
                         f"<div class='intel-box mono' style='font-size:0.84rem;'><b>{p['side']} {p['shares']:g} {p['ticker']}</b> "
-                        f"(@ <b>${p['entry_price']:.2f}</b> → <b>${px_p:.2f}</b>) | P&amp;L: <span style='color:{pnl_col}; font-weight:700;'>{pnl_p:+,.2f}$ ({pct_p:+.1f}%)</span></div>",
+                        f"(@ <b>${p['entry_price']:.2f}</b> → <b>${px_p:.2f}</b> | 🛑 SL ${float(p.get('stop_loss', 0)):.2f}) | P&amp;L: <span style='color:{pnl_col}; font-weight:700;'>{pnl_p:+,.2f}$ ({pct_p:+.1f}%)</span></div>",
                         unsafe_allow_html=True,
                     )
                 with pc2:
-                    if st.button(f"🔒 ΚΛΕΙΣΙΜΟ {p['ticker']}", key=f"acc_close_pos_{p['id']}", use_container_width=True):
-                        tm_acc = close_tm_position(tm_acc, p["id"], px_p, eval_dt_acc or date.today().strftime("%Y-%m-%d"), "Χειροκίνητο κλείσιμο")
+                    _tm_sl_p = float(p.get("stop_loss") or px_p)
+                    if st.button(f"🛑 100% SL (${_tm_sl_p:.2f})", key=f"acc_sl100_pos_{p['id']}", use_container_width=True):
+                        tm_acc = close_tm_position(tm_acc, p["id"], _tm_sl_p, eval_dt_acc or date.today().strftime("%Y-%m-%d"), "🛑 100% Stop-Loss")
+                        save_tm_account(tm_acc)
+                        st.rerun()
+                with pc3:
+                    if st.button(f"🔒 100% ΚΛΕΙΣΙΜΟ", key=f"acc_close_pos_{p['id']}", use_container_width=True):
+                        tm_acc = close_tm_position(tm_acc, p["id"], px_p, eval_dt_acc or date.today().strftime("%Y-%m-%d"), "🔒 100% Χειροκίνητο κλείσιμο")
                         save_tm_account(tm_acc)
                         st.rerun()
 
@@ -13323,17 +13347,21 @@ if _active_section == "tm":
                 f"<div class='libe-card' style='border-left:5px solid {_bt_col}; background:rgba(8,14,28,0.96);'>"
                 f"<div class='mono' style='font-size:0.85rem; font-weight:700; color:#F3D27A;'>💼 ΕΚΤΕΛΕΣΗ BACKTEST — {_bt_tkt['account_label']} ({gbi['ticker']} @ {gbi['date']})</div>"
                 f"<div class='mono' style='font-size:0.81rem; margin-top:5px; line-height:1.6; color:#F8FAFC;'>"
-                f"• <b>Εντολή:</b> <code style='color:#C084FC;'>{_bt_tkt['order_type']}</code> | <b>📦 Shares:</b> <b style='color:#FACC15;'><code>{_bt_tkt['shares']:,}</code></b> "
-                f"| <b>🛡️ Ρίσκο:</b> <b style='color:#FF5577;'><code>-${_bt_tkt['actual_risk_usd']:,.0f}</code></b> (<code>{_bt_tkt['actual_risk_pct']:.2f}%</code>) "
+                f"• <b>Εντολή:</b> <code style='color:#C084FC;'>{_bt_tkt['order_type']}</code> &nbsp;|&nbsp; <b>🛑 SL:</b> <code style='color:#FF5577;'>{_bt_tkt['sl_order']}</code><br>"
+                f"• <b>📦 Shares:</b> <b style='color:#FACC15;'><code>{_bt_tkt['shares']:,}</code></b> "
+                f"| <b>🛡️ Ρίσκο (100% SL):</b> <b style='color:#FF5577;'><code>-${_bt_tkt['actual_risk_usd']:,.0f}</code></b> (<code>{_bt_tkt['actual_risk_pct']:.2f}%</code>) "
                 f"| <b>💰 75/25 TP:</b> <b style='color:#00FF9C;'><code>+${_bt_tkt['pot_blended_usd']:,.0f}</code></b>"
                 f"</div><div style='font-size:0.77rem; color:#CBD5E1; margin-top:4px;'>{_bw_html}</div></div>",
                 unsafe_allow_html=True,
             )
 
-            bc1, bc2, bc3 = st.columns([1.2, 1.35, 1.05])
+            has_3h_ex = bool(r_res and r_res.get("triggered") and r_res.get("exit_px"))
+            is_sl_100 = bool(has_3h_ex and (r_res.get("hit_sl_100") or (not r_res.get("hit_tp1") and float(r_res.get("r_val", 0.0)) <= -0.99)))
+
+            bc1, bc2, bc3, bc4 = st.columns([1.05, 1.35, 1.0, 0.9])
             with bc1:
                 if st.button(
-                    f"📝 Open Trade ({gbi['date']})",
+                    f"📝 Open ({gbi['date']})",
                     disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
                     use_container_width=True, key=f"bt_log_open_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
@@ -13348,18 +13376,28 @@ if _active_section == "tm":
                     else:
                         st.error(msg_o)
             with bc2:
-                has_3h_ex = bool(r_res and r_res.get("triggered") and r_res.get("exit_px"))
-                lbl_cl_3h = (
-                    f"✅ Κλείσιμο 75%/BE/25% ({r_res['r_val']:+.2f}R @ {gbi['date']})"
-                    if has_3h_ex else f"✅ Κλείσιμο 75%TP1+25%TP2 ({gbi['date']})"
-                )
+                if is_sl_100:
+                    lbl_cl_3h = f"🛑 Κλείσιμο 100% SL (-1.00R @ {gbi['date']})"
+                    ex_use = float(_bt_tkt["sl"])
+                    rsn_use = f"🛑 100% Stop-Loss ({r_res.get('exit_time', '')} ET)"
+                elif has_3h_ex and r_res.get("hit_tp1"):
+                    lbl_cl_3h = f"✅ Κλείσιμο 75%/BE/25% ({r_res['r_val']:+.2f}R @ {gbi['date']})"
+                    ex_use = float(r_res["blended_exit_px"])
+                    rsn_use = f"75%/BE/25%: {r_res['status']}"
+                elif has_3h_ex:
+                    lbl_cl_3h = f"⏱️ Κλείσιμο 100% 3ωρο ({r_res['r_val']:+.2f}R @ {gbi['date']})"
+                    ex_use = float(r_res["blended_exit_px"])
+                    rsn_use = f"100% 3h Close: {r_res['status']}"
+                else:
+                    lbl_cl_3h = f"✅ Κλείσιμο 75%TP1+25%TP2 ({gbi['date']})"
+                    ex_use = round(0.75 * float(_bt_tkt["tp1"]) + 0.25 * float(_bt_tkt["tp2"]), 2)
+                    rsn_use = "75% TP1 → SL BE → 25% TP2"
+
                 if st.button(
                     lbl_cl_3h, type="primary",
                     disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
                     use_container_width=True, key=f"bt_log_cl_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
-                    ex_use = float(r_res["blended_exit_px"]) if has_3h_ex else round(0.75 * float(_bt_tkt["tp1"]) + 0.25 * float(_bt_tkt["tp2"]), 2)
-                    rsn_use = f"75%/BE/25%: {r_res['status']}" if has_3h_ex else "75% TP1 + 25% TP2"
                     ok_c, msg_c = log_trade_to_selected_account(
                         bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_tkt["shares"],
                         _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
@@ -13371,6 +13409,22 @@ if _active_section == "tm":
                     else:
                         st.error(msg_c)
             with bc3:
+                if st.button(
+                    f"🛑 100% SL (${_bt_tkt['sl']:.2f})",
+                    disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
+                    use_container_width=True, key=f"bt_log_sl100_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
+                ):
+                    ok_s100, msg_s100 = log_trade_to_selected_account(
+                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_tkt["shares"],
+                        _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
+                        _bt_tkt["actual_risk_usd"], gbi["date"], order_type=_bt_tkt["order_type"],
+                        close_exit_px=float(_bt_tkt["sl"]), close_reason="🛑 100% Stop-Loss"
+                    )
+                    if ok_s100:
+                        st.toast(msg_s100); st.rerun()
+                    else:
+                        st.error(msg_s100)
+            with bc4:
                 if st.button(f"⏳ Dossier ({gbi['date']})", use_container_width=True, key=f"load_gb_tm_{tag_b}_{gbi['ticker']}_{idx_gb}"):
                     tm_acc_pick = load_tm_account()
                     tm_acc_pick["active_ticker"] = gbi["ticker"]
