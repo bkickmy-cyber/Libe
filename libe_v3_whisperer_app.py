@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v14.5",
+    page_title="LIBE FUND · Private Terminal v14.6",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -8204,7 +8204,147 @@ def compute_holistic_tv_projection(
     }
 
 
-def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "1Χ", actual_fut: pd.Series = None, macro_vp: dict = None, wb_plan: dict = None):
+def compute_backtest_predictive_analytics(
+    mkt: dict,
+    ev: dict,
+    hol: dict,
+    mvp: dict,
+    long_setup: dict,
+    short_setup: dict,
+    n_sims: int = 600,
+) -> dict:
+    """
+    🔮 BACKTEST PREDICTIVE ANALYTICS ENGINE (100% ZERO LOOK-AHEAD — STRICTLY <= as_of_date!):
+    Runs a drift-calibrated Geometric Brownian Motion (Monte Carlo) fused with:
+      - Holistic Fusion Score (6 Pillars) + Inspector Score + Market Tide + Order-Flow CVD Bias
+      - Realized Volatility (20d / 60d) & Volatility Regime Classification
+      - First-Passage Barrier Probabilities for BOTH `LONG @ mVAH` and `SHORT @ mVAL` (P(Hit TP1 before SL) & EV in R!)
+    """
+    hist = mkt.get("hist")
+    if hist is None or len(hist) < 25:
+        return {"ok": False}
+
+    closes = hist["Close"].dropna().astype(float)
+    px0 = float(closes.iloc[-1])
+    rets = np.log(closes / closes.shift(1)).dropna()
+    if len(rets) < 15 or px0 <= 0:
+        return {"ok": False}
+
+    vol_20 = float(rets.tail(20).std() * np.sqrt(252))
+    vol_60 = float(rets.tail(60).std() * np.sqrt(252))
+    ann_vol = float(np.clip(0.60 * vol_20 + 0.40 * vol_60, 0.18, 1.35))
+    vol_ratio = vol_20 / max(0.05, vol_60)
+    vol_regime = (
+        "🔥 HIGH EXPANSION (Έκρηξη Μεταβλητότητας)" if vol_ratio >= 1.25
+        else ("🧊 SQUEEZE / COMPRESSION (Έτοιμο για Κίνηση)" if vol_ratio <= 0.80 else "⚖️ NORMAL VOLATILITY")
+    )
+
+    # Calibrated annual drift from Holistic Fusion + Inspector + Market Tide + Order Flow (zero look-ahead!)
+    fusion_sc = float((hol or {}).get("fusion_score") or ev.get("score") or 50.0)
+    mt_drag = float(((ev.get("market_tide") or {}).get("mc_drag")) or 0.0)
+    of_bias = ((ev.get("of_data") or {}).get("bias")) or "NEUTRAL_OF"
+    of_adj = 0.06 if of_bias == "BULLISH_OF" else (-0.06 if of_bias == "BEARISH_OF" else 0.0)
+    ann_drift = float(np.clip(((fusion_sc - 50.0) / 50.0) * 0.42 + mt_drag + of_adj, -0.45, 0.55))
+
+    dt = 1.0 / 252.0
+    days_max = 90
+    seed_val = abs(hash(f"{mkt.get('ticker','')}|{round(px0, 2)}|{len(closes)}")) % (2**31 - 1)
+    rng = np.random.default_rng(seed_val)
+    shocks = rng.normal((ann_drift - 0.5 * ann_vol**2) * dt, ann_vol * np.sqrt(dt), size=(n_sims, days_max))
+    paths = px0 * np.exp(np.cumsum(shocks, axis=1))
+
+    p30 = paths[:, 29]
+    p90 = paths[:, 89]
+    p_up_30 = round(float(np.mean(p30 > px0) * 100.0), 1)
+    p_up_90 = round(float(np.mean(p90 > px0) * 100.0), 1)
+    e_ret_30 = round(float((np.median(p30) / px0 - 1.0) * 100.0), 1)
+    e_ret_90 = round(float((np.median(p90) / px0 - 1.0) * 100.0), 1)
+
+    p10_30, p50_30, p90_30 = round(float(np.percentile(p30, 10)), 2), round(float(np.percentile(p30, 50)), 2), round(float(np.percentile(p30, 90)), 2)
+
+    # First-passage probability for LONG @ mVAH vs SHORT @ mVAL!
+    def _barrier_prob(side: str, ent: float, sl: float, tp1: float):
+        trig_n, win_n, loss_n = 0, 0, 0
+        rr = abs(tp1 - ent) / max(0.02, abs(ent - sl))
+        for i_p in range(n_sims):
+            arr = paths[i_p]
+            # Find first trigger bar (if already at/beyond entry, triggers on bar 0)
+            if side == "LONG":
+                if px0 >= ent:
+                    t_idx = 0
+                else:
+                    hits = np.where(arr >= ent)[0]
+                    if len(hits) == 0:
+                        continue
+                    t_idx = int(hits[0])
+                trig_n += 1
+                sub_p = arr[t_idx:]
+                w_h = np.where(sub_p >= tp1)[0]
+                l_h = np.where(sub_p <= sl)[0]
+            else:
+                if px0 <= ent:
+                    t_idx = 0
+                else:
+                    hits = np.where(arr <= ent)[0]
+                    if len(hits) == 0:
+                        continue
+                    t_idx = int(hits[0])
+                trig_n += 1
+                sub_p = arr[t_idx:]
+                w_h = np.where(sub_p <= tp1)[0]
+                l_h = np.where(sub_p >= sl)[0]
+
+            w_i = int(w_h[0]) if len(w_h) else 9999
+            l_i = int(l_h[0]) if len(l_h) else 9999
+            if w_i < l_i:
+                win_n += 1
+            elif l_i < w_i:
+                loss_n += 1
+            else:
+                # Neither hit in 90d -> evaluate final direction vs entry
+                if (side == "LONG" and sub_p[-1] > ent) or (side == "SHORT" and sub_p[-1] < ent):
+                    win_n += 1
+                else:
+                    loss_n += 1
+
+        trig_pct = round((trig_n / max(1, n_sims)) * 100.0, 1)
+        win_pct = round((win_n / max(1, trig_n)) * 100.0, 1) if trig_n > 0 else 0.0
+        ev_r = round((win_pct / 100.0) * rr - (1.0 - win_pct / 100.0) * 1.0, 2) if trig_n > 0 else 0.0
+        return {"trig_pct": trig_pct, "win_pct": win_pct, "rr": round(rr, 2), "ev_r": ev_r}
+
+    long_pa = _barrier_prob("LONG", float(long_setup["entry"]), float(long_setup["sl"]), float(long_setup["tp1"]))
+    short_pa = _barrier_prob("SHORT", float(short_setup["entry"]), float(short_setup["sl"]), float(short_setup["tp1"]))
+
+    if long_pa["ev_r"] >= 0.25 and long_pa["ev_r"] > short_pa["ev_r"] + 0.15:
+        edge_verdict = f"🟢 STATISTICAL EDGE: LONG @ mVAH (${long_setup['entry']:.2f}) • EV {long_pa['ev_r']:+.2f}R"
+        edge_col = "#00FF9C"
+    elif short_pa["ev_r"] >= 0.25 and short_pa["ev_r"] > long_pa["ev_r"] + 0.15:
+        edge_verdict = f"🔴 STATISTICAL EDGE: SHORT @ mVAL (${short_setup['entry']:.2f}) • EV {short_pa['ev_r']:+.2f}R"
+        edge_col = "#FF3355"
+    else:
+        edge_verdict = f"🟡 ΙΣΟΡΡΟΠΗΜΕΝΟ / ΑΝΑΜΟΝΗ ΕΠΙΒΕΒΑΙΩΣΗΣ (Long EV {long_pa['ev_r']:+.2f}R vs Short EV {short_pa['ev_r']:+.2f}R)"
+        edge_col = "#FACC15"
+
+    return {
+        "ok": True,
+        "ann_vol_pct": round(ann_vol * 100.0, 1),
+        "vol_regime": vol_regime,
+        "p_up_30": p_up_30,
+        "p_dn_30": round(100.0 - p_up_30, 1),
+        "p_up_90": p_up_90,
+        "e_ret_30": e_ret_30,
+        "e_ret_90": e_ret_90,
+        "p10_30": p10_30,
+        "p50_30": p50_30,
+        "p90_30": p90_30,
+        "long_pa": long_pa,
+        "short_pa": short_pa,
+        "edge_verdict": edge_verdict,
+        "edge_col": edge_col,
+    }
+
+
+def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "1Χ", actual_fut: pd.Series = None, macro_vp: dict = None, wb_plan: dict = None, bt_trade_overlay: dict = None):
     """
     True TradingView-Style Dark Candlestick Projection Chart:
       - Left: Historical Real Candlesticks (cleanly scaled to match horizon granularity)
@@ -8308,6 +8448,54 @@ def plot_holistic_tv_projection_chart(mkt: dict, hol: dict, horizon_key: str = "
         font=dict(color=hol["v_col"], size=11, family="JetBrains Mono, monospace"),
         row=1, col=1
     )
+
+    # Optional Backtest Trade Plan Overlay (LONG @ mVAH / SHORT @ mVAL + SL + TP1 + TP2 — Backtest ONLY!)
+    if isinstance(bt_trade_overlay, dict) and bt_trade_overlay.get("entry"):
+        _bo_side = str(bt_trade_overlay.get("side", "LONG")).upper()
+        _bo_ent = float(bt_trade_overlay["entry"])
+        _bo_sl = float(bt_trade_overlay.get("sl") or 0)
+        _bo_tp1 = float(bt_trade_overlay.get("tp1") or 0)
+        _bo_tp2 = float(bt_trade_overlay.get("tp2") or 0)
+        _bo_mvah = float(bt_trade_overlay.get("mvah") or 0)
+        _bo_mval = float(bt_trade_overlay.get("mval") or 0)
+        _bo_lbl = str(bt_trade_overlay.get("label") or f"{_bo_side} ENTRY")
+        _ent_col = "#00FF9C" if _bo_side == "LONG" else "#FF3355"
+
+        if _bo_mvah > 0:
+            fig.add_hline(
+                y=_bo_mvah, line_dash="dashdot", line_color="#22C55E", line_width=1.2,
+                annotation_text=f"mVAH ${_bo_mvah:.2f}", annotation_position="top left",
+                annotation_font=dict(size=9.5, color="#86EFAC"), row=1, col=1,
+            )
+        if _bo_mval > 0:
+            fig.add_hline(
+                y=_bo_mval, line_dash="dashdot", line_color="#EF4444", line_width=1.2,
+                annotation_text=f"mVAL ${_bo_mval:.2f}", annotation_position="bottom left",
+                annotation_font=dict(size=9.5, color="#FCA5A5"), row=1, col=1,
+            )
+        fig.add_hline(
+            y=_bo_ent, line_dash="solid", line_color=_ent_col, line_width=2.0,
+            annotation_text=f"{_bo_lbl} ${_bo_ent:.2f}", annotation_position="top right",
+            annotation_font=dict(size=10, color=_ent_col), row=1, col=1,
+        )
+        if _bo_sl > 0:
+            fig.add_hline(
+                y=_bo_sl, line_dash="dash", line_color="#FF3355", line_width=1.6,
+                annotation_text=f"🛑 SL ${_bo_sl:.2f}", annotation_position="bottom right",
+                annotation_font=dict(size=9.5, color="#FF6B81"), row=1, col=1,
+            )
+        if _bo_tp1 > 0:
+            fig.add_hline(
+                y=_bo_tp1, line_dash="dot", line_color="#38BDF8", line_width=1.5,
+                annotation_text=f"🎯 TP1 ${_bo_tp1:.2f}", annotation_position="top right",
+                annotation_font=dict(size=9.5, color="#38BDF8"), row=1, col=1,
+            )
+        if _bo_tp2 > 0:
+            fig.add_hline(
+                y=_bo_tp2, line_dash="dot", line_color="#FACC15", line_width=1.5,
+                annotation_text=f"🏆 TP2 ${_bo_tp2:.2f}", annotation_position="top right",
+                annotation_font=dict(size=9.5, color="#FACC15"), row=1, col=1,
+            )
 
     # Optional Backtest Actual Future Yellow Verification Line (ONLY when user ticks verify!)
     if actual_fut is not None and len(actual_fut) >= 2:
@@ -14723,7 +14911,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.5</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.6</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -14889,7 +15077,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.5 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.6 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -17241,44 +17429,106 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 save_tm_account(tm_acc)
                 st.rerun()
 
-        # ROW 2: QUICK OPEN TRADE RIGHT HERE AT THE TOP (ZERO SCROLLING!)
+        # Compute Monthly Value Area (`mVAH`, `mPOC`, `mVAL`) + Full Holistic / Inspector Snapshot (Cached & Zero Look-Ahead!)
+        _bt_mvp = compute_macro_vp_and_avwap(_quick_mkt["hist"]) if _quick_mkt.get("ok") else {"ok": False}
+        _bt_mvah = round(float(_bt_mvp["pmVAH"]), 2) if _bt_mvp.get("ok") and _bt_mvp.get("pmVAH", 0) > 0 else round(_q_px * 1.03, 2)
+        _bt_mpoc = round(float(_bt_mvp["pmPOC"]), 2) if _bt_mvp.get("ok") and _bt_mvp.get("pmPOC", 0) > 0 else round(_q_px, 2)
+        _bt_mval = round(float(_bt_mvp["pmVAL"]), 2) if _bt_mvp.get("ok") and _bt_mvp.get("pmVAL", 0) > 0 else round(max(0.05, _q_px * 0.94), 2)
+        _bt_pqvah = round(float(_bt_mvp["pQVAH"]), 2) if _bt_mvp.get("ok") and _bt_mvp.get("pQVAH", 0) > 0 else round(_bt_mvah * 1.05, 2)
+        _bt_pqlow = round(float(_bt_mvp["pQLow"]), 2) if _bt_mvp.get("ok") and _bt_mvp.get("pQLow", 0) > 0 else round(max(0.05, _bt_mval * 0.85), 2)
+
+        # Pre-compute disciplined LONG @ mVAH and SHORT @ mVAL setups (Backtest ONLY!)
+        _l_ent_mvah = _bt_mvah
+        _l_sl_mvah = round(max(0.05, min(_bt_mval * 0.985, _l_ent_mvah * 0.94)), 2)
+        if _l_sl_mvah >= _l_ent_mvah * 0.97:
+            _l_sl_mvah = round(max(0.05, _l_ent_mvah * 0.92), 2)
+        _l_rk = max(0.05, _l_ent_mvah - _l_sl_mvah)
+        _l_tp1_mvah = round(max(_l_ent_mvah + 2.0 * _l_rk, _bt_pqvah), 2)
+        _l_tp2_mvah = round(max(_l_ent_mvah + 3.5 * _l_rk, _l_tp1_mvah * 1.15), 2)
+
+        _s_ent_mval = _bt_mval
+        _s_sl_mval = round(max(_bt_mvah * 1.015, _s_ent_mval * 1.06), 2)
+        if _s_sl_mval <= _s_ent_mval * 1.03:
+            _s_sl_mval = round(_s_ent_mval * 1.08, 2)
+        _s_rk = max(0.05, _s_sl_mval - _s_ent_mval)
+        _s_tp1_mval = round(max(0.05, _s_ent_mval - 2.0 * _s_rk), 2)
+        _s_tp2_mval = round(max(0.05, min(_s_ent_mval - 3.5 * _s_rk, _bt_pqlow)), 2)
+
+        # ROW 2: BACKTEST TRADE BAR — LONG @ mVAH • SHORT @ mVAL • MARKET LONG/SHORT (ZERO SCROLLING!)
+        _bt_overlay_cur = None
         if _q_px > 0:
-            _rk_q = max(0.05, _q_px - _q_sl_l)
-            _q_setup = {
-                "side_code": "LONG", "price": _q_px, "entry": _q_px,
-                "sl": _q_sl_l, "tp1": round(_q_px + 2.0 * _rk_q, 2), "tp2": round(_q_px + 3.5 * _rk_q, 2),
-            }
+            st.markdown(
+                f"<div class='mono' style='font-size:0.80rem; color:#CBD5E1; margin:6px 0 4px 0;'>"
+                f"📐 <b>Monthly Value Area ({t_cur}):</b> "
+                f"<span style='color:#22C55E;'><b>mVAH ${_bt_mvah:.2f}</b></span> &nbsp;|&nbsp; "
+                f"<span style='color:#FACC15;'><b>mPOC ${_bt_mpoc:.2f}</b></span> &nbsp;|&nbsp; "
+                f"<span style='color:#EF4444;'><b>mVAL ${_bt_mval:.2f}</b></span> &nbsp;|&nbsp; "
+                f"<span style='color:#38BDF8;'>pQVAH ${_bt_pqvah:.2f}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+            _mode_opts = [
+                f"🟢 LONG @ mVAH (${_l_ent_mvah:.2f})",
+                f"🔴 SHORT @ mVAL (${_s_ent_mval:.2f})",
+                f"⚡ Market LONG (${_q_px:.2f})",
+                f"⚡ Market SHORT (${_q_px:.2f})",
+            ]
+            _bt_mode = st.segmented_control(
+                "Τύπος Backtest Trade", _mode_opts, default=_mode_opts[0],
+                label_visibility="collapsed", selection_mode="single",
+                key=f"bt_tr_mode_{bt_acc_key}_{t_tk}_{t_cur}",
+            ) or _mode_opts[0]
+
+            if _bt_mode.startswith("🟢"):
+                _qo_side, _def_ent_q, _def_sl_q, _def_tp1_q, _def_tp2_q = "LONG", _l_ent_mvah, _l_sl_mvah, _l_tp1_mvah, _l_tp2_mvah
+                _ord_tag = f"LONG @ mVAH (${_l_ent_mvah:.2f})"
+            elif _bt_mode.startswith("🔴"):
+                _qo_side, _def_ent_q, _def_sl_q, _def_tp1_q, _def_tp2_q = "SHORT", _s_ent_mval, _s_sl_mval, _s_tp1_mval, _s_tp2_mval
+                _ord_tag = f"SHORT @ mVAL (${_s_ent_mval:.2f})"
+            elif "LONG" in _bt_mode:
+                _rk_ml = max(0.05, _q_px - _q_sl_l)
+                _qo_side, _def_ent_q, _def_sl_q, _def_tp1_q, _def_tp2_q = "LONG", _q_px, _q_sl_l, round(_q_px + 2.0 * _rk_ml, 2), round(_q_px + 3.5 * _rk_ml, 2)
+                _ord_tag = f"MARKET LONG (${_q_px:.2f})"
+            else:
+                _rk_ms = max(0.05, _q_sl_s - _q_px)
+                _qo_side, _def_ent_q, _def_sl_q, _def_tp1_q, _def_tp2_q = "SHORT", _q_px, _q_sl_s, round(max(0.05, _q_px - 2.0 * _rk_ms), 2), round(max(0.05, _q_px - 3.5 * _rk_ms), 2)
+                _ord_tag = f"MARKET SHORT (${_q_px:.2f})"
+
+            _q_setup = {"side_code": _qo_side, "price": _def_ent_q, "entry": _def_ent_q, "sl": _def_sl_q, "tp1": _def_tp1_q, "tp2": _def_tp2_q}
             _q_tkt = compute_universal_account_order_ticket(bt_acc_key, _q_setup, risk_pct_override=bt_risk_pct, ref_date_str=t_cur)
-            qo1, qo2, qo3, qo4, qo5, qo6 = st.columns([0.95, 0.85, 0.90, 0.90, 0.90, 1.50])
+
+            _m_sig = _bt_mode[:10]
+            qo1, qo2, qo3, qo4, qo5, qo6 = st.columns([0.92, 0.82, 0.90, 0.90, 0.90, 1.56])
             with qo1:
-                _qo_side = st.selectbox("Side", ["LONG", "SHORT"], key=f"top_bt_side_{bt_acc_key}_{t_tk}_{t_cur}")
-            _def_sl_q = _q_sl_l if _qo_side == "LONG" else _q_sl_s
-            _rk_use = max(0.05, abs(_q_px - _def_sl_q))
-            _def_tp1_q = round(_q_px + 2.0 * _rk_use, 2) if _qo_side == "LONG" else round(max(0.05, _q_px - 2.0 * _rk_use), 2)
-            _def_tp2_q = round(_q_px + 3.5 * _rk_use, 2) if _qo_side == "LONG" else round(max(0.05, _q_px - 3.5 * _rk_use), 2)
+                _qo_ent = st.number_input("Entry ($)", min_value=0.05, value=float(_def_ent_q), step=0.10, key=f"top_bt_ent_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}")
             with qo2:
-                _qo_sh = st.number_input("Shares", min_value=1, value=max(1, int(_q_tkt["shares"])), step=5, key=f"top_bt_sh_{bt_acc_key}_{t_tk}_{t_cur}")
+                _qo_sh = st.number_input("Shares", min_value=1, value=max(1, int(_q_tkt["shares"])), step=5, key=f"top_bt_sh_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}")
             with qo3:
-                _qo_sl = st.number_input("🛑 SL ($)", min_value=0.05, value=float(_def_sl_q), step=0.10, key=f"top_bt_sl_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+                _qo_sl = st.number_input("🛑 SL ($)", min_value=0.05, value=float(_def_sl_q), step=0.10, key=f"top_bt_sl_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}")
             with qo4:
-                _qo_tp1 = st.number_input("🎯 TP1 ($)", min_value=0.05, value=float(_def_tp1_q), step=0.10, key=f"top_bt_tp1_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+                _qo_tp1 = st.number_input("🎯 TP1 ($)", min_value=0.05, value=float(_def_tp1_q), step=0.10, key=f"top_bt_tp1_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}")
             with qo5:
-                _qo_tp2 = st.number_input("🏆 TP2 ($)", min_value=0.05, value=float(_def_tp2_q), step=0.10, key=f"top_bt_tp2_{bt_acc_key}_{t_tk}_{t_cur}_{_qo_side}")
+                _qo_tp2 = st.number_input("🏆 TP2 ($)", min_value=0.05, value=float(_def_tp2_q), step=0.10, key=f"top_bt_tp2_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}")
             with qo6:
                 st.write("")
-                _q_btn_txt = f"🟢 ΑΝΟΙΞΕ LONG {t_tk} @ ${_q_px:.2f}" if _qo_side == "LONG" else f"🔴 ΑΝΟΙΞΕ SHORT {t_tk} @ ${_q_px:.2f}"
-                if st.button(_q_btn_txt, type="primary", use_container_width=True, key=f"top_bt_open_btn_{bt_acc_key}_{t_tk}_{t_cur}"):
+                _q_btn_txt = f"🟢 ΑΝΟΙΞΕ {_qo_side} @ ${_qo_ent:.2f}" if _qo_side == "LONG" else f"🔴 ΑΝΟΙΞΕ {_qo_side} @ ${_qo_ent:.2f}"
+                if st.button(_q_btn_txt, type="primary", use_container_width=True, key=f"top_bt_open_btn_{bt_acc_key}_{t_tk}_{t_cur}_{_m_sig}"):
                     ok_o, msg_o = log_trade_to_selected_account(
-                        bt_acc_key, t_tk, _qo_side, _qo_sh, _q_px, _qo_sl,
-                        _qo_tp1, _qo_tp2, abs(_q_px - _qo_sl) * _qo_sh,
-                        t_cur, order_type=f"{_qo_side} @ ${_q_px:.2f}",
-                        notes=f"Terminal Backtest {t_cur}",
+                        bt_acc_key, t_tk, _qo_side, _qo_sh, _qo_ent, _qo_sl,
+                        _qo_tp1, _qo_tp2, abs(_qo_ent - _qo_sl) * _qo_sh,
+                        t_cur, order_type=_ord_tag,
+                        notes=f"Backtest {_ord_tag} ({t_cur})",
                     )
                     if ok_o:
                         st.toast(msg_o)
                         st.rerun()
                     else:
                         st.error(msg_o)
+
+            _bt_overlay_cur = {
+                "side": _qo_side, "entry": _qo_ent, "sl": _qo_sl, "tp1": _qo_tp1, "tp2": _qo_tp2,
+                "mvah": _bt_mvah, "mval": _bt_mval, "label": _ord_tag,
+            }
 
         # ROW 3: LIVE OPEN POSITIONS BLOTTER OF THE SELECTED ACCOUNT (MT5 / TERMINAL STYLE!)
         _sel_open_pos = get_selected_account_open_positions(bt_acc_key)
@@ -17324,7 +17574,104 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                         _okc, _msgc = close_selected_account_open_position(bt_acc_key, _op["id"], _px_op, t_cur, f"🔒 Κλείσιμο Terminal ({t_cur})")
                         if _okc: st.toast(_msgc); st.rerun()
         else:
-            st.caption(f"📂 Καμία ανοιχτή θέση στον λογαριασμό **{ACCOUNT_LABELS[bt_acc_key]}** — πάτα πάνω **🟢 ΑΝΟΙΞΕ LONG / 🔴 ΑΝΟΙΞΕ SHORT** για να ανοίξεις θέση στις `{t_cur}` και μετά **⏭️ ΠΡΟΧΩΡΑ +30 ΜΕΡΕΣ**!")
+            st.caption(f"📂 Καμία ανοιχτή θέση στον λογαριασμό **{ACCOUNT_LABELS[bt_acc_key]}** — διάλεξε **🟢 LONG @ mVAH** ή **🔴 SHORT @ mVAL** πάνω, άνοιξε θέση στις `{t_cur}` και πάτα **⏭️ ΠΡΟΧΩΡΑ +30 ΜΕΡΕΣ**!")
+
+        # ======================================================================
+        # ROW 4: RIGHT BELOW THE TRADE — FULL 📺 TRADINGVIEW HOLISTIC PROJECTION
+        #        + 🕵️ ΠΑΡΑΘΥΡΟ INSPECTOR + 🔮 PREDICTIVE ANALYTICS (ZERO LOOK-AHEAD!)
+        # ======================================================================
+        if _quick_mkt.get("ok"):
+            _bt_sec = fetch_sec_company_data(t_tk, parse_form4_xml=True, scan_latest_filings=False, as_of_date=t_cur)
+            _bt_ev = score_company(_quick_mkt, _bt_sec, ism_mfg, ism_srv)
+            _bt_funds = fetch_institutional_funds_radar(t_tk, _bt_sec.get("fund_filings_12m", []) if _bt_sec.get("found") else [], as_of_date=t_cur)
+            _bt_eco = evaluate_ecosystem_chain_tailwind(t_tk, _quick_mkt.get("sector", ""), _quick_mkt.get("industry", ""), as_of_date=t_cur)
+            _bt_hol = compute_holistic_tv_projection(_quick_mkt, _bt_sec, _bt_ev, _bt_funds, _bt_eco, ism_mfg, ism_srv, as_of_date=t_cur)
+            _bt_wbp = compute_wealth_builder_plan(
+                _q_px,
+                float(_quick_mkt["hist"]["High"].tail(35).iloc[:-1].max()),
+                float(_quick_mkt["hist"]["Low"].tail(35).min()),
+                macro_vp=_bt_mvp,
+                hi_52w=float(_quick_mkt["hist"]["High"].tail(252).max()),
+            )
+            _bt_pa = compute_backtest_predictive_analytics(
+                _quick_mkt, _bt_ev, _bt_hol, _bt_mvp,
+                long_setup={"entry": _l_ent_mvah, "sl": _l_sl_mvah, "tp1": _l_tp1_mvah},
+                short_setup={"entry": _s_ent_mval, "sl": _s_sl_mval, "tp1": _s_tp1_mval},
+            )
+
+            # 4A. FULL 📺 TRADINGVIEW HOLISTIC PROJECTION RIGHT HERE UNDER THE TRADE!
+            st.markdown("<div class='sec-hdr'>📺 TRADINGVIEW HOLISTIC PROJECTION + ΕΠΙΠΕΔΑ mVAH / mVAL (BACKTEST)</div>", unsafe_allow_html=True)
+            if _bt_hol.get("ok"):
+                _bt_tgts = _bt_hol["targets"]
+                th1, th2 = st.columns([2.2, 1.8])
+                with th1:
+                    _bt_sel_h = st.segmented_control(
+                        "Ορίζοντας", ["3Μ", "6Μ", "1Χ", "5Χ"], default="1Χ",
+                        label_visibility="collapsed", selection_mode="single",
+                        key=f"bt_top_tv_h_{t_tk}_{t_cur}",
+                    ) or "1Χ"
+                with th2:
+                    _bt_show_ver = st.checkbox(
+                        f"👁️ Επαλήθευση Πραγματικής Τιμής (μετά τις {t_cur})",
+                        value=False, key=f"bt_top_tv_ver_{t_tk}_{t_cur}",
+                    )
+                _bt_fut_ver = None
+                if _bt_show_ver:
+                    _days_f_bt = {"3Μ": 100, "6Μ": 190, "1Χ": 370, "5Χ": 1825}
+                    _bt_fut_ver = fetch_actual_future_for_ghost_check(t_tk, t_cur, days_forward=_days_f_bt[_bt_sel_h])
+
+                st.plotly_chart(
+                    plot_holistic_tv_projection_chart(
+                        _quick_mkt, _bt_hol, horizon_key=_bt_sel_h, actual_fut=_bt_fut_ver,
+                        macro_vp=_bt_mvp, wb_plan=_bt_wbp, bt_trade_overlay=_bt_overlay_cur,
+                    ),
+                    use_container_width=True,
+                    key=f"bt_top_tv_chart_{t_tk}_{t_cur}_{_bt_sel_h}_{_bt_show_ver}_{_bt_overlay_cur['side'] if _bt_overlay_cur else 'N'}",
+                )
+
+            # 4B. TWO-COLUMN INTELLIGENCE WINDOW: 🕵️ ΠΑΡΑΘΥΡΟ INSPECTOR + 🔮 PREDICTIVE ANALYTICS
+            iw1, iw2 = st.columns([1.05, 1.0])
+            with iw1:
+                _ins_col = "#00FF9C" if _bt_ev["score"] >= 68 else ("#FACC15" if _bt_ev["score"] >= 48 else "#FF3355")
+                _of_lbl = ((_bt_ev.get("of_data") or {}).get("signal_lbl")) or "Ν/Α"
+                _gf_html = "".join(f"<li>✅ {g}</li>" for g in (_bt_ev.get("green_flags") or [])[:3]) or "<li>—</li>"
+                _rf_html = "".join(f"<li>⚠️ {r}</li>" for r in (_bt_ev.get("red_flags") or [])[:3]) or "<li>Κανένα κρίσιμο Red Flag.</li>"
+                _ins_bias = (
+                    f"🟢 Προτίμηση <b>LONG @ mVAH (${_l_ent_mvah:.2f})</b> — SL ${_l_sl_mvah:.2f} → TP1 ${_l_tp1_mvah:.2f} / TP2 ${_l_tp2_mvah:.2f}"
+                    if _bt_ev["score"] >= 58 else
+                    f"🔴 Προτίμηση <b>SHORT @ mVAL (${_s_ent_mval:.2f})</b> — SL ${_s_sl_mval:.2f} → TP1 ${_s_tp1_mval:.2f} / TP2 ${_s_tp2_mval:.2f}"
+                )
+                st.markdown(
+                    f"<div class='libe-card' style='border-left:5px solid {_ins_col} !important; padding:12px 15px;'>"
+                    f"<div style='font-size:0.95rem; font-weight:800; color:{_ins_col};'>🕵️ ΠΑΡΑΘΥΡΟ INSPECTOR ({t_tk} @ {t_cur})</div>"
+                    f"<div class='mono' style='font-size:0.82rem; margin-top:5px; color:#E2E8F0;'>"
+                    f"Ετυμηγορία: <b>{_bt_ev['action_grade']}</b> &nbsp;|&nbsp; Score: <b>{_bt_ev['score']}/100</b> &nbsp;|&nbsp; Fusion: <b>{_bt_hol.get('fusion_score', _bt_ev['score']):.0f}/100</b><br>"
+                    f"⚡ Order Flow: <b>{_of_lbl}</b> &nbsp;|&nbsp; Dilution: <b>{_bt_ev.get('dilution_risk', 'N/A')}</b><br>"
+                    f"🎯 <b>Σύσταση Backtest:</b> {_ins_bias}"
+                    f"</div>"
+                    f"<div style='font-size:0.79rem; margin-top:7px; color:#CBD5E1;'>"
+                    f"<b style='color:#34D399;'>Πλεονεκτήματα:</b><ul style='margin:2px 0 6px 18px; padding:0;'>{_gf_html}</ul>"
+                    f"<b style='color:#FCA5A5;'>Κίνδυνοι / Προσοχή:</b><ul style='margin:2px 0 0 18px; padding:0;'>{_rf_html}</ul>"
+                    f"</div></div>",
+                    unsafe_allow_html=True,
+                )
+            with iw2:
+                if _bt_pa.get("ok"):
+                    _lp = _bt_pa["long_pa"]
+                    _sp = _bt_pa["short_pa"]
+                    st.markdown(
+                        f"<div class='libe-card' style='border-left:5px solid {_bt_pa['edge_col']} !important; padding:12px 15px;'>"
+                        f"<div style='font-size:0.95rem; font-weight:800; color:#C084FC;'>🔮 PREDICTIVE ANALYTICS (600-SIM ZERO LOOK-AHEAD)</div>"
+                        f"<div class='mono' style='font-size:0.81rem; margin-top:5px; color:{_bt_pa['edge_col']}; font-weight:700;'>{_bt_pa['edge_verdict']}</div>"
+                        f"<div class='mono' style='font-size:0.79rem; margin-top:7px; line-height:1.65; color:#E2E8F0;'>"
+                        f"• <b>Πιθανότητα Ανόδου:</b> 30Μέρες <b style='color:#00FF9C;'>{_bt_pa['p_up_30']:.1f}%</b> (E[30d] <code>{_bt_pa['e_ret_30']:+.1f}%</code>) &nbsp;|&nbsp; 90Μέρες <b style='color:#38BDF8;'>{_bt_pa['p_up_90']:.1f}%</b> (E[90d] <code>{_bt_pa['e_ret_90']:+.1f}%</code>)<br>"
+                        f"• <b>Εύρος 30 Ημερών (Cone):</b> Bear P10 <code>${_bt_pa['p10_30']:.2f}</code> • Base P50 <code>${_bt_pa['p50_30']:.2f}</code> • Bull P90 <code>${_bt_pa['p90_30']:.2f}</code><br>"
+                        f"• <b>Volatility Regime:</b> {_bt_pa['vol_regime']} (<code>{_bt_pa['ann_vol_pct']:.0f}%/yr</code>)<br>"
+                        f"• 🟢 <b>LONG @ mVAH (${_l_ent_mvah:.2f}):</b> Trigger <code>{_lp['trig_pct']:.0f}%</code> • P(Hit TP1) <b>{_lp['win_pct']:.1f}%</b> • R:R <code>{_lp['rr']:.2f}</code> • EV <b style='color:{'#00FF9C' if _lp['ev_r']>=0 else '#FF3355'};'>{_lp['ev_r']:+.2f}R</b><br>"
+                        f"• 🔴 <b>SHORT @ mVAL (${_s_ent_mval:.2f}):</b> Trigger <code>{_sp['trig_pct']:.0f}%</code> • P(Hit TP1) <b>{_sp['win_pct']:.1f}%</b> • R:R <code>{_sp['rr']:.2f}</code> • EV <b style='color:{'#00FF9C' if _sp['ev_r']>=0 else '#FF3355'};'>{_sp['ev_r']:+.2f}R</b>"
+                        f"</div></div>",
+                        unsafe_allow_html=True,
+                    )
 
         _active_open_ent = next((p["entry"] for p in _sel_open_pos if p["ticker"] == t_tk), tm_acc.get("entry_price"))
         res_tm = render_full_inspection(
