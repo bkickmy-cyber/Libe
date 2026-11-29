@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.3 MACRO-VP CHARTS • SYNCED MONTE CARLO • CLEAN STEALTH & AUTO-HUNT",
+    page_title="LIBE INTEL // LIBE FUND // WHISPERER v13.4 WASHOUT-MONOPOLY DNA (NVDA 18/22 • PL) • 100% LIVE=BACKTEST SYNC",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -612,7 +612,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.3 (contact: research@libefund.local)"}
+SEC_HEADERS = {"User-Agent": "LibeFundWhisperer/13.4 (contact: research@libefund.local)"}
 WATCHLIST_FILE = "whisperer_watchlist.json"
 DILUTION_FORMS = {"S-3", "S-3/A", "424B5", "S-1", "S-1/A", "F-3", "F-3/A", "424B4", "RW"}
 
@@ -3648,12 +3648,17 @@ def run_wealth_builder_hunter_scan(
     strict_top_only: bool = True,
 ) -> dict:
     """
-    👑 WEALTH-BUILDER HUNTER v13.1 (ZERO EMA50 REJECTION • MACRO VP pmVAH/pQVAH/AVWAP • ZERO LOOK-AHEAD!):
-    Automatically discovers BOTH:
-      1) Deep-Washout Future Monopolies / Biotech / Quantum / Space (e.g. PL @ $11.20, RGTI @ $0.85, RKLB @ $4.50,
-         PLTR @ $6.50, VERA @ $6.20, KULR @ $0.30, CGTX @ $0.85, LFTO @ $15.50) — EVEN WHEN BELOW EMA50!
-      2) Elite SPY-Beating Compounders on Healthy Corrections (e.g. LIN, GEV, PWR, ETN, NVDA, CRWD) when pulling back -8%..-25%!
-    Outputs ONLY 0..6 elite ideas with Dual-Tranche `pmVAH` + `pQVAH/AVWAP` Pending Entries, `pmVAL` Base SL & 2x/52W/Moonbag Targets!
+    👑 WEALTH-BUILDER HUNTER v13.4 (WASHOUT-MONOPOLY DNA: NVDA 2018/2022 • PL • RKLB • VERA • ZERO LOOK-AHEAD!):
+    Automatically detects BOTH phases of multi-bagger wealth creation using pure quantitative + SEC + Strategic Moat rules
+    (ZERO ticker hardcoding & ZERO EMA50 rejection!):
+      1) 🔥 STAGE 2 IGNITION: Breaking above Monthly `pmVAH` or Quarterly `pQVAH / AVWAP` out of a Stage 1 base.
+      2) 💎 STAGE 1 WASHOUT-MONOPOLY FLOOR (NVDA Dec'18–Jun'19 • NVDA Oct'22 • PL Nov'26 DNA):
+         Deep washout (-30%..-85% from 52W High) where:
+           - Vertical freefall has STOPPED (parallel floor / double-bottom / higher-low over 10–35d OR holding pmVAL/pmPOC)
+           - Volume Climax/Absorption or Stabilization is visible
+           - SEC XBRL confirms Fortress Balance Sheet (CF+ or Cash >= $100M / Runway >= 16M) & Growing Engine / Strategic Moat!
+    Audits up to 42 candidates in SEC XBRL in parallel (never cutting high-cash washouts before checking SEC!)
+    and returns BOTH `picks` (Stage 2 + Top Stage 1 combined) AND separated `stage2_picks` / `stage1_washout_picks`!
     """
     tks = [x["ticker"] for x in WEALTH_BUILDER_UNIVERSE]
     meta_map = {x["ticker"]: x for x in WEALTH_BUILDER_UNIVERSE}
@@ -3668,7 +3673,7 @@ def run_wealth_builder_hunter_scan(
         data = yf.download(tks, period="14mo", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
 
     if data is None or data.empty:
-        return {"picks": [], "raw_picks": [], "buy_count": 0, "watch_count": 0, "scanned": 0, "market_tide": mt}
+        return {"picks": [], "raw_picks": [], "stage2_picks": [], "stage1_picks": [], "buy_count": 0, "watch_count": 0, "scanned": 0, "market_tide": mt}
 
     is_multi = isinstance(data.columns, pd.MultiIndex)
     prelim = []
@@ -3720,11 +3725,19 @@ def run_wealth_builder_hunter_scan(
             hi_252 = float(h.tail(252).max())
             dd_52w = (px / max(0.01, hi_252) - 1.0) * 100.0
 
-            # Base & Correction Structure (tailored cleanly for Compounders like LIN vs Washout Monopolies like PL/VERA/RGTI!)
+            # 3. BASE & PARALLEL FLOOR / ANTI-FREEFALL STABILIZATION (NVDA 2018/2022 + PL DNA!)
             base_win = sub.tail(35)
             base_hi = float(base_win["High"].iloc[:-1].max())
             base_lo = float(base_win["Low"].min())
             base_rng_pct = ((base_hi - base_lo) / max(0.01, base_lo)) * 100.0
+
+            # Check 10-day vs 35-day parallel floor stabilization (did vertical crashing stop?)
+            lo_10 = float(l.tail(10).min())
+            hi_10 = float(h.tail(10).max())
+            rng_10_pct = ((hi_10 - lo_10) / max(0.01, lo_10)) * 100.0
+            # Higher-low or Double-bottom floor holding within 2% of 35d low without collapsing lower
+            floor_holding = (lo_10 >= base_lo * 0.995) and (px >= lo_10 * 1.01)
+            parallel_shelf = (rng_10_pct <= 22.0 and floor_holding) or (base_rng_pct <= 44.0 and floor_holding)
 
             sma20 = c.rolling(20).mean()
             std20 = c.rolling(20).std()
@@ -3733,97 +3746,121 @@ def run_wealth_builder_hunter_scan(
             bb_med = float(bb_w.tail(90).median()) if bb_w.tail(90).notna().any() else 40.0
             is_squeezed = bb_now < (bb_med * 0.92)
 
-            # 3. STEALTH INSTITUTIONAL ACCUMULATION (Quiet Volume Spikes + CVD Absorption)
+            # 4. STEALTH INSTITUTIONAL ACCUMULATION & CLIMAX-EXHAUSTION ABSORPTION
             vol_ma = v.rolling(25, min_periods=10).mean().replace(0, np.nan)
             rvol_s = (v / vol_ma).fillna(1.0)
             pct_abs = c.pct_change().abs().fillna(0.0)
-            quiet_spikes = int(((rvol_s.tail(25) >= 1.55) & (pct_abs.tail(25) <= 0.12)).sum())
-            up_vol_days = int(((rvol_s.tail(20) >= 1.40) & (c.diff().tail(20) > 0)).sum())
-            dn_vol_days = int(((rvol_s.tail(20) >= 1.40) & (c.diff().tail(20) < 0)).sum())
+            quiet_spikes = int(((rvol_s.tail(25) >= 1.50) & (pct_abs.tail(25) <= 0.12)).sum())
+            up_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) > 0)).sum())
+            dn_vol_days = int(((rvol_s.tail(20) >= 1.35) & (c.diff().tail(20) < 0)).sum())
+            # Climax-Exhaustion Absorption: volume spiked >=1.6x near lows in last 25d AND floor held!
+            climax_absorb = bool((rvol_s.tail(25).max() >= 1.60) and floor_holding and dd_52w <= -30.0)
 
             of_d = compute_orderflow_and_liquidity(sub.tail(60))
             of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
             cvd_rising = bool(of_d.get("cvd_rising", False)) if of_d.get("ok") else False
 
-            # Score Stage 1 Washout / Correction + Macro VP Position (ZERO EMA50 penalty!)
-            wb_sc = 34
+            # Score Stage 1 Washout / Parallel Floor + Macro VP Position (ZERO EMA50 penalty!)
+            wb_sc = 32
             clues = []
 
             if is_comp:
-                if -28.0 <= dd_52w <= -6.0:
-                    wb_sc += 22
+                if dd_52w <= -35.0:
+                    wb_sc += 24
+                    clues.append(f"🔥 ΙΣΤΟΡΙΚΟ WASHOUT COMPOUNDER ({dd_52w:.0f}% από 52W High — DNA NVDA 18/22!)")
+                elif -35.0 < dd_52w <= -8.0:
+                    wb_sc += 20
                     clues.append(f"🏛️ Compounder σε υγιή διόρθωση ({dd_52w:.0f}% από 52W High)")
-                elif dd_52w < -28.0:
-                    wb_sc += 18
-                    clues.append(f"🏛️ Σπάνια βαθιά διόρθωση Compounder ({dd_52w:.0f}%)")
                 else:
                     wb_sc -= 8
             else:
-                if dd_52w <= -40.0:
-                    wb_sc += 22
-                    clues.append(f"🔥 Βαθύ Washout {dd_52w:.0f}% από 52W High (${hi_252:.2f} — τεράστια ασυμμετρία!)")
-                elif dd_52w <= -20.0:
-                    wb_sc += 16
+                if dd_52w <= -50.0:
+                    wb_sc += 24
+                    clues.append(f"🔥 Ακραίο Washout {dd_52w:.0f}% από 52W High (${hi_252:.2f} — τεράστια ασυμμετρία!)")
+                elif dd_52w <= -30.0:
+                    wb_sc += 20
+                    clues.append(f"🔥 Βαθύ Washout {dd_52w:.0f}% από 52W High (${hi_252:.2f})")
+                elif dd_52w <= -18.0:
+                    wb_sc += 14
                     clues.append(f"💎 Διόρθωση {dd_52w:.0f}% από 52W High (${hi_252:.2f})")
                 else:
                     wb_sc -= 6
 
             if base_rng_pct <= 32.0:
-                wb_sc += 16
+                wb_sc += 15
                 clues.append(f"Επίπεδη Stage 1 βάση 35ημ ({base_rng_pct:.0f}% εύρος)")
-            elif base_rng_pct <= 48.0:
-                wb_sc += 9
+            elif parallel_shelf:
+                wb_sc += 13
+                clues.append(f"Παράλληλο πάτωμα/βάση ({rng_10_pct:.0f}% 10ημ • floor κρατάει)")
+            elif base_rng_pct <= 52.0:
+                wb_sc += 8
                 clues.append(f"Σχηματισμός βάσης ({base_rng_pct:.0f}% εύρος)")
 
             if is_squeezed:
-                wb_sc += 9
+                wb_sc += 8
                 clues.append("Bollinger Squeeze (συμπίεση)")
 
             if of_bias == "BULLISH_OF":
-                wb_sc += 15
-                clues.append("🟢 Bullish CVD Absorption (κρυφό θεσμικό μάζεμα)")
+                wb_sc += 14
+                clues.append("🟢 Bullish CVD Absorption (κρυφό μάζεμα)")
             elif cvd_rising:
                 wb_sc += 8
                 clues.append("Ανοδικό CVD")
-            elif rsi14 <= 34.0:
+            elif climax_absorb:
+                wb_sc += 9
+                clues.append("🧲 Climax Absorption στο πάτωμα (πάτησε φρένο!)")
+            elif rsi14 <= 38.0:
                 wb_sc += 7
-                clues.append(f"Υπερπουλημένη ζώνη RSI {rsi14:.0f} (κοντά σε πάτο)")
+                clues.append(f"Υπερπουλημένη ζώνη RSI {rsi14:.0f}")
 
             if quiet_spikes >= 2 or (up_vol_days >= 2 and up_vol_days >= dn_vol_days):
-                wb_sc += 11
-                clues.append(f"{quiet_spikes} ήσυχα vol spikes / {up_vol_days} ανοδικές μέρες όγκου")
+                wb_sc += 9
+                clues.append(f"{quiet_spikes} ήσυχα vol spikes / {up_vol_days} ανοδ. όγκοι")
+
+            # Strategic Iron-Man Grid / Monopoly Moat boost (purely from strategic tier classification!)
+            has_tier_s = tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-S" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]
+            has_tier_a = tk in IRON_MAN_STRATEGIC_POWER_DB and "TIER-A" in IRON_MAN_STRATEGIC_POWER_DB[tk][0]
+            if has_tier_s:
+                wb_sc += 9
+                clues.append("☢️ TIER-S Iron-Man Grid / Μονοπώλιο")
+            elif has_tier_a:
+                wb_sc += 5
 
             # Macro VP Trigger Position check!
             above_pm_vah = px >= mvp["pmVAH"] * 0.99
             above_pq_avwap = px >= max(mvp["pQVAH"], mvp["avwap_65"]) * 0.99
-            near_pm_val = px <= mvp["pmVAL"] * 1.04
+            near_pm_val = px <= mvp["pmVAL"] * 1.06
             if above_pq_avwap:
                 wb_sc += 10
                 clues.append(f"🚀 Σπάει pQVAH/AVWAP (${max(mvp['pQVAH'], mvp['avwap_65']):.2f})")
             elif above_pm_vah:
                 wb_sc += 7
                 clues.append(f"⚡ Πάνω από Monthly pmVAH (${mvp['pmVAH']:.2f})")
-            elif near_pm_val:
-                clues.append(f"📍 Πάνω στο Monthly pmVAL (${mvp['pmVAL']:.2f}) — αναμονή σπάσιμο pmVAH!")
+            elif near_pm_val and floor_holding:
+                wb_sc += 4
+                clues.append(f"📍 Σταθεροποίηση στο pmVAL (${mvp['pmVAL']:.2f}) — αναμονή pmVAH!")
 
             prelim.append({
                 "ticker": tk, "wb_sc": int(wb_sc), "px": round(px, 2), "hi_252": round(hi_252, 2),
                 "dd_52w": round(dd_52w, 1), "base_hi": round(base_hi, 2), "base_lo": round(base_lo, 2),
                 "base_rng": round(base_rng_pct, 1), "mvp": mvp, "is_comp": is_comp, "is_bio": is_bio,
                 "above_pm_vah": above_pm_vah, "above_pq_avwap": above_pq_avwap, "near_pm_val": near_pm_val,
+                "floor_holding": floor_holding, "parallel_shelf": parallel_shelf,
                 "of_bias": of_bias, "rsi14": round(rsi14, 1), "clues": clues,
             })
         except Exception:
             continue
 
     prelim.sort(key=lambda x: x["wb_sc"], reverse=True)
-    top_cands = prelim[:18]
+    # Audit up to 42 candidates in SEC XBRL in parallel (NEVER drop high-cash washouts before checking their balance sheet!)
+    top_cands = prelim[:42]
 
     def _sec_audit_wb(item):
         tk = item["ticker"]
         wb_sc = item["wb_sc"]
         clues = list(item["clues"])
         fund_tag = "Μελλοντικός Κλάδος"
+        fortress_ok = False
         try:
             s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
             if s.get("found"):
@@ -3837,9 +3874,10 @@ def run_wealth_builder_hunter_scan(
                 has_13d = any("13D" in str(f.get("form", "")).upper() for f in (s.get("fund_filings_12m") or []))
 
                 runway_m = (cash / (abs(ocf) / 12.0)) if (ocf is not None and ocf < 0 and cash > 0) else (999.0 if (ocf and ocf > 0) else None)
-                fortress = (runway_m == 999.0) or (runway_m is not None and runway_m >= 16.0) or (cash >= 60_000_000 and cash >= debt)
+                fortress = (runway_m == 999.0) or (runway_m is not None and runway_m >= 16.0) or (cash >= 100_000_000 and cash >= debt * 0.8)
+                fortress_ok = fortress
 
-                # Don't kill high-cash washouts (like PL with $865M cash!) or Phase 2/3 Biotechs with 18M+ runway!
+                # Reject genuine cash-burning dilution traps, NEVER fortress-cash washouts (like PL $865M or NVDA!)
                 if len(active_takedown) >= 3 and not fortress:
                     return None
                 if runway_m is not None and runway_m < 6.0 and not fortress:
@@ -3850,15 +3888,19 @@ def run_wealth_builder_hunter_scan(
                     fund_tag = f"💪 CF+ • Cash {fmt_big_usd(cash)}"
                     clues.append("Θετικές Ταμειακές Ροές (CF+)")
                 elif fortress:
-                    wb_sc += 7
-                    fund_tag = f"🏦 Cash {fmt_big_usd(cash)} (Runway ≥16Μ)"
+                    wb_sc += 9
+                    fund_tag = f"🏦 Cash {fmt_big_usd(cash)} (Φρούριο)"
+                    clues.append(f"Ταμείο Φρούριο ({fmt_big_usd(cash)})")
                 else:
                     fund_tag = f"Cash {fmt_big_usd(cash)}"
 
                 if rev_yoy is not None and rev_yoy >= 20.0:
-                    wb_sc += 8
+                    wb_sc += 9
                     fund_tag += f" • Rev +{rev_yoy:.0f}%"
                     clues.append(f"Έσοδα +{rev_yoy:.0f}% YoY")
+                elif rev_yoy is not None and rev_yoy >= 5.0:
+                    wb_sc += 4
+                    fund_tag += f" • Rev +{rev_yoy:.0f}%"
                 if has_13d:
                     wb_sc += 8
                     clues.append("🚨 Activist SC 13D")
@@ -3881,11 +3923,12 @@ def run_wealth_builder_hunter_scan(
         if item["above_pq_avwap"] and wb_sc >= 76:
             stage_sig = "🔥 STAGE 2 IGNITION (ΠΑΝΩ ΑΠΟ pQVAH/AVWAP — 61% WR!)"
             tier_rank = 3
-        elif item["above_pm_vah"] and wb_sc >= 74:
+        elif item["above_pm_vah"] and wb_sc >= 72:
             stage_sig = "💎 EARLY IGNITION (50% pmVAH • 50% pQVAH STOP)"
             tier_rank = 2
         else:
-            stage_sig = "👁️ STAGE 1 ACCUMULATION (PENDING BUY STOP ΣΤΟ pmVAH/pQVAH)"
+            dna_lbl = "DNA NVDA 18/22 • " if (item["dd_52w"] <= -35.0 and (fortress_ok or item["is_comp"])) else ""
+            stage_sig = f"👁️ STAGE 1 WASHOUT BASE ({dna_lbl}PENDING pmVAH/pQVAH)"
             tier_rank = 1
 
         return {
@@ -3918,24 +3961,26 @@ def run_wealth_builder_hunter_scan(
         }
 
     final_rows = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         for res in ex.map(_sec_audit_wb, top_cands):
             if res is not None:
                 final_rows.append(res)
 
-    final_rows.sort(key=lambda x: (x["_rank"], x["Wealth Score"]), reverse=True)
-    picks_clean = [r for r in final_rows if r["_rank"] >= 2][:max_picks]
-    watch_clean = [r for r in final_rows if r["_rank"] == 1][:max_picks]
-    all_clean = (picks_clean + watch_clean)[:max_picks]
+    # Separate Stage 2 Ignition vs Stage 1 Washout-Monopoly Base so Stage 1 washouts (like PL / NVDA 18/22) are NEVER crowded out!
+    stage2_raw = sorted([r for r in final_rows if r["_rank"] >= 2], key=lambda x: (x["_rank"], x["Wealth Score"]), reverse=True)[:max_picks]
+    stage1_raw = sorted([r for r in final_rows if r["_rank"] == 1], key=lambda x: x["Wealth Score"], reverse=True)[:max_picks]
+    combined_raw = stage2_raw + stage1_raw
+
     return {
-        "picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in all_clean],
-        "raw_picks": all_clean,
-        "buy_count": len(picks_clean),
-        "watch_count": len(watch_clean),
+        "picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in combined_raw],
+        "stage2_picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in stage2_raw],
+        "stage1_picks": [{k: v for k, v in r.items() if not k.startswith("_")} for r in stage1_raw],
+        "raw_picks": combined_raw,
+        "buy_count": len(stage2_raw),
+        "watch_count": len(stage1_raw),
         "scanned": len(tks),
         "market_tide": mt,
     }
-
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def verify_wealth_builder_forward(picks_list: list, as_of_date: str, hold_days: int = 252, entry_mode: str = "PQVAH") -> dict:
@@ -13705,7 +13750,7 @@ with st.sidebar:
         st.rerun()
     if not _is_custom_pw:
         st.caption('⚠️ Βάλε `APP_PASSWORD = "..."` στα Streamlit Secrets για προσωπικό κωδικό.')
-    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.3")
+    st.markdown("## 🕵️ LIBE FUND WHISPERER v13.4")
     st.info(f"📱 **Κινητό (Wi-Fi):** `http://{get_local_ip()}:8501`")
     st.markdown("""
     <div class="pwa-box">
@@ -13790,7 +13835,7 @@ st.markdown(f"""
         <div>{_LOGO_SVG_INLINE}</div>
         <div>
             <div class="libe-brand-name">LIBE FUND // WHISPERER</div>
-            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; MACRO-VP CHARTS • SYNCED MONTE CARLO • CLEAN UI v13.3</div>
+            <div class="libe-brand-sub">PRIVATE INSTITUTIONAL INTELLIGENCE TERMINAL &nbsp;•&nbsp; WASHOUT-MONOPOLY DNA • 100% LIVE=BACKTEST SYNC v13.4</div>
         </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -14210,8 +14255,8 @@ if _active_section == "wealth":
 
     wb1, wb2, wb3, wb4, wb5 = st.columns([1.25, 0.8, 0.8, 0.95, 1.35])
     with wb1:
-        wb_tier = st.selectbox("💵 Εύρος Τιμής:", ["💎 Under-Radar ($0.40–$25)", "🔥 Penny/Small ($0.40–$9.50)", "🌐 Όλα + Compounders ($0.40–$600)"], index=0, key="wb_live_tier")
-        _wmn, _wmx = (0.40, 25.0) if wb_tier.startswith("💎") else ((0.40, 9.50) if wb_tier.startswith("🔥") else (0.40, 600.0))
+        wb_tier = st.selectbox("💵 Εύρος Τιμής:", ["👑 Περιουσίας ($0.40–$25)", "💎 Penny/Small ($0.40–$9.50)", "⚡ Mid ($10–$45)", "🌐 Όλες + Compounders ($0.40–$600)"], index=0, key="wb_live_tier")
+        _wmn, _wmx = (0.40, 25.0) if wb_tier.startswith("👑") else ((0.40, 9.50) if wb_tier.startswith("💎") else ((10.0, 45.0) if wb_tier.startswith("⚡") else (0.40, 600.0)))
     with wb2:
         wb_min = st.number_input("Min ($):", min_value=0.20, max_value=200.0, value=_wmn, step=0.5, key=f"wb_lmn_{wb_tier[:3]}")
     with wb3:
@@ -14226,15 +14271,24 @@ if _active_section == "wealth":
         with st.spinner("👑 Ο Inspector σαρώνει 55 εταιρείες του μέλλοντος για Stage 1→2 Βάσεις, Βαθιές Διορθώσεις, Κρυφό CVD Accumulation & SEC Επιβίωση..."):
             st.session_state["wb_live_res"] = run_wealth_builder_hunter_scan(
                 min_px=wb_min, max_px=wb_max, as_of_date=None,
-                account_capital=wb_cap, risk_pct=2.0, max_picks=5, strict_top_only=wb_strict,
+                account_capital=wb_cap, risk_pct=2.5, max_picks=6, strict_top_only=wb_strict,
             )
 
     wb_pack = st.session_state.get("wb_live_res")
     if wb_pack is not None:
         wb_picks = wb_pack.get("picks") or []
         if wb_picks:
-            st.success(f"👑 Βρέθηκαν **{len(wb_picks)} Wealth-Builder Setups** (από {wb_pack.get('scanned', 0)} μελλοντικές εταιρείες — {wb_pack.get('buy_count', 0)} Stage 2 Ignition/Buy • {wb_pack.get('watch_count', 0)} Stage 1 Base Watch)!")
-            st.dataframe(pd.DataFrame(wb_picks), use_container_width=True, hide_index=True, key="wb_live_df")
+            _s2_l = wb_pack.get("stage2_picks") or []
+            _s1_l = wb_pack.get("stage1_picks") or []
+            st.success(f"👑 Βρέθηκαν **{len(wb_picks)} Wealth-Builder Setups** (από {wb_pack.get('scanned', 0)} μελλοντικές εταιρείες — 🔥 {len(_s2_l)} Stage 2 Ignition • 💎 {len(_s1_l)} Stage 1 Washout-Monopoly Base [DNA NVDA 18/22 • PL])!")
+            _wb_view = st.radio(
+                "Προβολή Πίνακα:",
+                [f"📋 Όλα ({len(wb_picks)})", f"🔥 Stage 2 Ignition ({len(_s2_l)})", f"💎 Stage 1 Washout-Monopoly Base ({len(_s1_l)})"],
+                horizontal=True, key="wb_live_view_rad"
+            )
+            _wb_show = wb_picks if _wb_view.startswith("📋") else (_s2_l if _wb_view.startswith("🔥") else _s1_l)
+            if _wb_show:
+                st.dataframe(pd.DataFrame(_wb_show), use_container_width=True, hide_index=True, key=f"wb_live_df_{_wb_view[:4]}")
 
             w_p1, w_p2, w_p3 = st.columns([2.0, 1.1, 1.1])
             w_opts = [f"{x['Ticker']} — {x['Στάδιο & Σήμα']} ({x['Pending Εντολή']} | Base SL ${x['Base SL ($)']})" for x in wb_picks]
@@ -15862,7 +15916,7 @@ if _active_section == "tm":
     bt_t1, bt_t2, bt_t3, bt_t4, bt_t5, bt_t6 = st.tabs([
         "🔬 Dossier Εποχής",
         "🗺️ Ιστορικό Market Overview",
-        "🧪 Τάσεις Προϊόντων ανά Εποχή",
+        "👑 Hunters & 3Y Autopsy (Sync Live)",
         "⚡ Gappers (Up/Down & M5/M1)",
         "📊 Breakouts / Breakdowns (R)",
         "🚀 White-Line 100-Stock",
@@ -15875,7 +15929,7 @@ if _active_section == "tm":
         tm_c1, tm_c2, tm_c3 = st.columns([1.4, 1.6, 1.5])
         with tm_c1:
             _tm_max_dt = today_obj
-            _tm_min_dt = date(2021, 1, 1)
+            _tm_min_dt = date(2018, 1, 1)
             _tm_def_dt = _safe_parse_date(t_cur, date(2024, 8, 15), _tm_min_dt, _tm_max_dt)
             tm_start_date = st.date_input(
                 "📅 Ημερομηνία Ταξιδιού στον Χρόνο:",
@@ -15898,68 +15952,52 @@ if _active_section == "tm":
         # v12.3 Price Range Filter & Crème de la Crème Filter for Dossier Εποχής Scanner!
         _mt_bt1 = get_market_tide_as_of(tm_start_date.strftime("%Y-%m-%d"))
         st.markdown(f"<div class='libe-card' style='border-left:5px solid {_mt_bt1['color']}; padding:8px 14px; margin-bottom:8px;'><div class='mono' style='font-size:0.81rem; color:{_mt_bt1['color']}; font-weight:700;'>🌊 ΚΛΙΜΑ ΑΓΟΡΑΣ ΣΤΙΣ {tm_start_date}: {_mt_bt1['label']}</div></div>", unsafe_allow_html=True)
+        # Quick Historical Study Presets (NVDA 2018/2019/2022 Washout DNA!)
+        pr_c1, pr_c2, pr_c3, pr_c4 = st.columns(4)
+        with pr_c1:
+            if st.button("🧪 Μελέτη: NVDA Δεκ 2018 ($3.20)", use_container_width=True, key="pre_nvda_18"):
+                tm_acc["active_ticker"], tm_acc["entry_date"], tm_acc["cur_date"], tm_acc["entry_price"], tm_acc["history_log"] = "NVDA", "2018-12-26", "2018-12-26", None, []
+                save_tm_account(tm_acc); st.rerun()
+        with pr_c2:
+            if st.button("🧪 Μελέτη: NVDA Ιούν 2019 ($3.50)", use_container_width=True, key="pre_nvda_19"):
+                tm_acc["active_ticker"], tm_acc["entry_date"], tm_acc["cur_date"], tm_acc["entry_price"], tm_acc["history_log"] = "NVDA", "2019-06-03", "2019-06-03", None, []
+                save_tm_account(tm_acc); st.rerun()
+        with pr_c3:
+            if st.button("🧪 Μελέτη: NVDA Οκτ 2022 ($11.50)", use_container_width=True, key="pre_nvda_22"):
+                tm_acc["active_ticker"], tm_acc["entry_date"], tm_acc["cur_date"], tm_acc["entry_price"], tm_acc["history_log"] = "NVDA", "2022-10-17", "2022-10-17", None, []
+                save_tm_account(tm_acc); st.rerun()
+        with pr_c4:
+            if st.button("🧪 Μελέτη: RKLB/PLTR Αύγ 2024", use_container_width=True, key="pre_rklb_24"):
+                tm_acc["active_ticker"], tm_acc["entry_date"], tm_acc["cur_date"], tm_acc["entry_price"], tm_acc["history_log"] = "RKLB", "2024-08-15", "2024-08-15", None, []
+                save_tm_account(tm_acc); st.rerun()
+
         bf1, bf2, bf3, bf4 = st.columns([1.35, 0.8, 0.8, 1.4])
         with bf1:
-            bt1_tier = st.selectbox("💵 Φίλτρο Τιμής Σάρωσης:", ["🌐 Όλες ($0.50–$500)", "💎 Ανερχόμενες ($1–$9.50)", "⚡ Mid ($10–$45)", "🏛️ Large ($45+)"], index=0, key="bt1_px_tier")
-            _b1_mn, _b1_mx = (1.0, 9.5) if bt1_tier.startswith("💎") else ((10.0, 45.0) if bt1_tier.startswith("⚡") else ((45.0, 5000.0) if bt1_tier.startswith("🏛️") else (0.5, 5000.0)))
+            bt1_tier = st.selectbox("💵 Φίλτρο Τιμής (Ίδιο με Live):", ["👑 Περιουσίας ($0.40–$25)", "💎 Penny/Small ($0.40–$9.50)", "⚡ Mid ($10–$45)", "🌐 Όλες + Compounders ($0.40–$600)"], index=0, key="bt1_px_tier")
+            _b1_mn, _b1_mx = (0.40, 25.0) if bt1_tier.startswith("👑") else ((0.40, 9.5) if bt1_tier.startswith("💎") else ((10.0, 45.0) if bt1_tier.startswith("⚡") else (0.40, 600.0)))
         with bf2:
             bt1_min_px = st.number_input("Min ($):", min_value=0.20, max_value=500.0, value=_b1_mn, step=0.5, key=f"bt1_mn_{bt1_tier[:3]}")
         with bf3:
             bt1_max_px = st.number_input("Max ($):", min_value=1.0, max_value=5000.0, value=_b1_mx, step=1.0, key=f"bt1_mx_{bt1_tier[:3]}")
         with bf4:
             st.write("")
-            bt1_creme = st.checkbox("🏆 Μόνο Crème de la Crème (BUY • HOLD Καταλύτη • SHORT)", value=True, key="bt1_creme_chk")
+            bt1_creme = st.checkbox("👑 Αυστηρό Φίλτρο (Ίδιο με Live Wealth-Builder)", value=True, key="bt1_creme_chk")
 
         if btn_tm_scan:
             as_of_s = tm_start_date.strftime("%Y-%m-%d")
-            prog_tm = st.progress(0.0, text=f"⏳ Σάρωση Crème de la Crème στις {as_of_s} (μηδέν look-ahead)...")
-            tm_rows = []
-            for idx, tk in enumerate(BACKTEST_SHOWCASE_POOL):
-                prog_tm.progress((idx + 1) / len(BACKTEST_SHOWCASE_POOL), text=f"⏳ Έλεγχος {tk} στις {as_of_s}...")
-                try:
-                    m = fetch_market_snapshot(tk, as_of_date=as_of_s)
-                    if not m.get("ok"):
-                        continue
-                    if not (float(bt1_min_px) <= float(m["price"]) <= float(bt1_max_px)):
-                        continue
-                    s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_s)
-                    ev = score_company(m, s, ism_mfg, ism_srv)
-                    # Crème de la Crème filter: keep ONLY BUY_FULL, BUY_STAGED, Counter-Market Decouplers, DUMP_WAIT, High-Score HOLD (waiting for market/BO), or BEAR SHORT!
-                    if bt1_creme:
-                        keep_c = (
-                            ev["buy_tier"] in ("BUY_FULL", "BUY_STAGED", "DUMP_WAIT", "SHORT")
-                            or (ev["buy_tier"] == "HOLD" and (ev["score"] >= 62 or ev.get("stealth_inst_fuel") or ev.get("rs_vs_spy_1m", 0) >= 8.0))
-                        )
-                        if not keep_c:
-                            continue
-                    tp_t1 = ev.get("trade_plan") or compute_disciplined_trade_plan(m, ev)
-                    tm_rows.append({
-                        "Ticker": tk,
-                        "Ημερομηνία": m["last_bar_date"],
-                        "Ετυμηγορία ΤΟΤΕ": ev["action_grade"],
-                        "Φίλτρα": f"{ev.get('gates_passed', 0)}/7",
-                        "Score ΤΟΤΕ": ev["score"],
-                        "Τιμή ΤΟΤΕ ($)": round(m["price"], 2),
-                        "Απόστ. WL": f"{tp_t1['wl_dist_pct']:+.1f}%" if tp_t1.get("wl_dist_pct") is not None else "—",
-                        "RS vs SPY": f"{ev.get('rs_vs_spy_1m', 0):+.1f}%",
-                        "Pending Εντολή": tp_t1["order_str"],
-                        "Entry ($)": tp_t1["entry"],
-                        "100% SL ($)": tp_t1["sl"],
-                        "TP1 ($)": tp_t1["tp1"],
-                        "TP2 ($)": tp_t1["tp2"],
-                        "Μακροχρόνιος ($)": tp_t1["long_tp"],
-                        "Daily Τάση": "✅ UP" if ev["in_uptrend"] else "⚠️ DOWN",
-                    })
-                except Exception:
-                    continue
-            prog_tm.empty()
-            if tm_rows:
-                st.session_state["tm_scan_df"] = pd.DataFrame(tm_rows).sort_values("Score ΤΟΤΕ", ascending=False).reset_index(drop=True)
+            with st.spinner(f"👑 Σάρωση Wealth-Builder Εποχής στις {as_of_s} (100% Ίδια Φίλτρα με Live • Zero Look-Ahead)..."):
+                _wb_t1 = run_wealth_builder_hunter_scan(
+                    min_px=bt1_min_px, max_px=bt1_max_px, as_of_date=as_of_s,
+                    account_capital=4000.0, risk_pct=2.5, max_picks=6, strict_top_only=bt1_creme,
+                )
+            _wb_t1_picks = _wb_t1.get("picks") or []
+            if _wb_t1_picks:
+                st.session_state["tm_scan_df"] = pd.DataFrame(_wb_t1_picks)
                 st.session_state["tm_scan_date"] = as_of_s
                 st.session_state.pop("pick_tm_sel", None)
             else:
                 st.session_state.pop("tm_scan_df", None)
-                st.info(f"🛡️ **0 Crème de la Crème σήματα** στο εύρος `${bt1_min_px:.1f}–${bt1_max_px:.1f}` στις `{as_of_s}` — το φίλτρο σε προστάτεψε από αδύναμα/τυφλά trades!")
+                st.info(f"🛡️ **0 Wealth-Builder setups** στο εύρος `${bt1_min_px:.1f}–${bt1_max_px:.1f}` στις `{as_of_s}` — το φίλτρο σε προστάτεψε από αδύναμα/τυφλά trades!")
 
         if "tm_scan_df" in st.session_state:
             st.markdown(f"<div class='sec-hdr'>📡 ΣΑΡΩΣΗ ΑΓΟΡΑΣ ΣΤΙΣ {st.session_state.get('tm_scan_date', '')} (ΧΩΡΙΣ LOOK-AHEAD)</div>", unsafe_allow_html=True)
@@ -16173,7 +16211,7 @@ if _active_section == "tm":
         pt_c1, pt_c2, pt_c3 = st.columns([1.3, 1.5, 1.2])
         with pt_c1:
             _pt_max_dt = today_obj
-            _pt_min_dt = date(2021, 6, 1)
+            _pt_min_dt = date(2018, 1, 1)
             _pt_def_dt = _safe_parse_date(t_cur, date(2024, 8, 15), _pt_min_dt, _pt_max_dt)
             pt_era_dt = st.date_input(
                 "📅 Ημερομηνία Εποχής Προϊόντων:",
@@ -16215,7 +16253,7 @@ if _active_section == "tm":
             pt_max_px = st.number_input("Max ($):", min_value=1.0, max_value=5000.0, value=_p3_mx, step=1.0, key=f"bt3_mx_{pt_tier[:3]}")
         with pf4:
             st.write("")
-            pt_creme = st.checkbox("🏆 Μόνο Crème de la Crème (0–5 κορυφαία / Counter-Market)", value=True, key="bt3_creme_chk")
+            pt_creme = st.checkbox("👑 Αυστηρό Φίλτρο (100% Ίδιο με Live)", value=True, key="bt3_creme_chk")
 
         bt3_anti_surv = st.checkbox("🧪 Συμπερίληψη Γνωστών Παγίδων/Χαμένων (Anti-Survivorship: PLUG, DNA, LCID, BLNK, SPCE, SNAP, RIVN...)", value=True, key="bt3_anti_surv_chk")
         if run_pt_era:
@@ -16233,9 +16271,9 @@ if _active_section == "tm":
                     wb_ver = verify_wealth_builder_forward(wb_bt.get("raw_picks") or [], pt_era_str, hold_days=252, entry_mode="PQVAH" if wb_bt_mode.startswith("🏆") else "HYBRID")
                     st.session_state["bt_pt_res"] = {"kind": "wealth", "date": pt_era_str, "data": wb_ver, "meta": wb_bt}
                 elif pt_mode.startswith("⚡"):
-                    ah_bt = run_auto_hunt_scan(min_px=pt_min_px, max_px=pt_max_px, min_vol=150_000, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, parse_form4_xml=False, creme_only=pt_creme)
+                    ah_bt = run_auto_hunt_scan(min_px=pt_min_px, max_px=pt_max_px, min_vol=120_000, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=pt_era_str, parse_form4_xml=False, creme_only=pt_creme)
                     ah_comb = (ah_bt.get("long_rows") or []) + (ah_bt.get("short_rows") or [])
-                    ah_ver = verify_historical_picks_forward(ah_comb, pt_era_str, hold_days=65)
+                    ah_ver = verify_historical_picks_forward(ah_comb, pt_era_str, hold_days=126)
                     st.session_state["bt_pt_res"] = {"kind": "autohunt", "date": pt_era_str, "data": ah_ver, "meta": ah_bt}
                 elif pt_mode.startswith("📊"):
                     d100_raw = run_top100_best_and_worst_products_scan(as_of_date=pt_era_str, min_price=pt_min_px, max_price=pt_max_px)
@@ -16816,7 +16854,7 @@ if _active_section == "tm":
         st.markdown("<div class='sec-hdr'>🚀 BACKTEST 100 ΜΕΤΟΧΩΝ: BUY + ΣΠΑΣΙΜΟ ΛΕΥΚΗΣ ΓΡΑΜΜΗΣ MONTE CARLO (p50 → ΠΡΑΣΙΝΟ BULL p90)</div>", unsafe_allow_html=True)
         wlb1, wlb2 = st.columns([1.2, 1.8])
         with wlb1:
-            wl_bt_date = st.date_input("Ημερομηνία Εκκίνησης 100 Μετοχών:", value=date(2024, 6, 1), min_value=date(2022, 1, 1), max_value=today_obj - timedelta(days=90), key="wl_100_dt")
+            wl_bt_date = st.date_input("Ημερομηνία Εκκίνησης 100 Μετοχών:", value=date(2024, 6, 1), min_value=date(2018, 1, 1), max_value=today_obj - timedelta(days=90), key="wl_100_dt")
         with wlb2:
             st.write("")
             st.write("")
