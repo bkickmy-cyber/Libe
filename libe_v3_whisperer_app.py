@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.3",
+    page_title="LIBE FUND · Private Terminal v15.4",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -8609,53 +8609,64 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
 
 
 def _add_key_levels_to_fig(fig, lvls: dict, ref_low: float = None, ref_high: float = None):
-    """Plots pVAH, pVAL, pHigh, pLow, PM High & PM Low cleanly — filtering out far-away levels so candles stay zoomed!"""
+    """Plots Prev Close, pVAH, pVAL, pHigh, pLow, PM High & PM Low clearly with clean labels."""
     lines_spec = [
-        (lvls.get("pvah"), "pVAH", "#38BDF8", "dash"),
-        (lvls.get("pval"), "pVAL", "#60A5FA", "dash"),
-        (lvls.get("phigh"), "pHigh", "#A855F7", "dot"),
-        (lvls.get("plow"), "pLow", "#C084FC", "dot"),
-        (lvls.get("pm_high"), "PM High", "#F59E0B", "longdash"),
-        (lvls.get("pm_low"), "PM Low", "#FBBF24", "longdash"),
+        (lvls.get("prev_close"), "Prev Close", "#E2E8F0", "dot", True),
+        (lvls.get("pvah"), "pVAH", "#38BDF8", "dash", True),
+        (lvls.get("pval"), "pVAL", "#60A5FA", "dash", True),
+        (lvls.get("phigh"), "pHigh", "#A855F7", "dot", False),
+        (lvls.get("plow"), "pLow", "#C084FC", "dot", False),
+        (lvls.get("pm_high"), "PM High" + (" (REAL)" if lvls.get("pm_is_real") else ""), "#F59E0B", "longdash", True),
+        (lvls.get("pm_low"), "PM Low" + (" (REAL)" if lvls.get("pm_is_real") else ""), "#FBBF24", "longdash", True),
     ]
-    lo_bound = (ref_low * 0.90) if ref_low else None
-    hi_bound = (ref_high * 1.10) if ref_high else None
-    for y_val, lbl, col_hex, d_style in lines_spec:
+    lo_bound = (ref_low * 0.78) if ref_low else None
+    hi_bound = (ref_high * 1.22) if ref_high else None
+    for y_val, lbl, col_hex, d_style, priority in lines_spec:
         if y_val is not None and float(y_val) > 0:
             yv = float(y_val)
             if lo_bound is not None and hi_bound is not None:
-                if not (lo_bound <= yv <= hi_bound):
+                lb = (ref_low * 0.72) if priority else lo_bound
+                hb = (ref_high * 1.28) if priority else hi_bound
+                if not (lb <= yv <= hb):
                     continue
             fig.add_hline(
-                y=yv, line_dash=d_style, line_color=col_hex, line_width=1.0,
+                y=yv, line_dash=d_style, line_color=col_hex, line_width=(1.25 if priority else 1.0),
                 annotation_text=f"{lbl} ${yv:.2f}", annotation_font_color=col_hex,
                 annotation_font_size=10, annotation_position="top left", row=1, col=1
             )
 
 
-
-@st.cache_data(ttl=600, show_spinner=False)
-def fetch_intraday_first_3h(ticker: str, target_date_str: str = None, interval: str = "5m") -> dict:
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_intraday_first_3h(
+    ticker: str,
+    target_date_str: str = None,
+    interval: str = "5m",
+    include_premarket: bool = True,
+    refresh_nonce: int = 0,
+) -> dict:
     """
-    Fetches 1m or 5m intraday candles for a specific trading day (or latest session if target_date_str is None),
-    zoomed strictly to the FIRST 3 HOURS of US Regular Trading Hours (09:30 - 12:30 America/New_York).
-    Note: Yahoo Finance supports 1m for ~7 days back and 5m for ~60 days back.
+    🌅 Fetches 1m, 5m or 15m intraday candles INCLUDING REAL PRE-MARKET (04:00–09:29 ET)
+    + Regular Session (09:30–12:30 ET or up to the exact current minute in Live!)
+    Works for BOTH Live and Backtest (1m ≈ 7d, 5m/15m ≈ 60d on Yahoo Finance).
     """
+    _ = refresh_nonce  # cache-buster when user clicks Refresh or changes filter!
     try:
         t_obj = yf.Ticker(ticker)
         if target_date_str:
             dt_t = datetime.strptime(target_date_str, "%Y-%m-%d")
             s_str = dt_t.strftime("%Y-%m-%d")
             e_str = (dt_t + timedelta(days=2)).strftime("%Y-%m-%d")
-            df = t_obj.history(start=s_str, end=e_str, interval=interval, prepost=False, auto_adjust=False)
+            df = t_obj.history(start=s_str, end=e_str, interval=interval, prepost=include_premarket, auto_adjust=False)
+            if (df is None or df.empty) and include_premarket:
+                df = t_obj.history(start=s_str, end=e_str, interval=interval, prepost=False, auto_adjust=False)
         else:
             per = "5d" if interval == "1m" else "1mo"
-            _sess_ph = get_us_market_session_phase_now()
-            _want_pre = (_sess_ph.get("phase") == "PRE_MARKET")
-            df = t_obj.history(period=per, interval=interval, prepost=_want_pre, auto_adjust=False)
+            df = t_obj.history(period=per, interval=interval, prepost=include_premarket, auto_adjust=False)
+            if (df is None or df.empty) and include_premarket:
+                df = t_obj.history(period=per, interval=interval, prepost=False, auto_adjust=False)
 
         if df is None or df.empty:
-            return {"ok": False, "error": f"Η Yahoo Finance δεν έχει {interval} δεδομένα για {ticker}" + (f" στις {target_date_str} (1m ≈ 7 μέρες, 5m ≈ 60 μέρες)." if target_date_str else ".")}
+            return {"ok": False, "error": f"Η Yahoo Finance δεν έχει {interval} δεδομένα για {ticker}" + (f" στις {target_date_str} (1m ≈ 7 μέρες, 5m/15m ≈ 60 μέρες)." if target_date_str else ".")}
 
         df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
         idx = pd.to_datetime(df.index)
@@ -8669,7 +8680,6 @@ def fetch_intraday_first_3h(ticker: str, target_date_str: str = None, interval: 
         if target_date_str:
             day_df = df[df.index.strftime("%Y-%m-%d") == target_date_str]
             if day_df.empty:
-                # Try nearest trading day in the fetched window
                 avail_days = sorted(df.index.strftime("%Y-%m-%d").unique())
                 day_df = df[df.index.strftime("%Y-%m-%d") == avail_days[0]] if avail_days else pd.DataFrame()
         else:
@@ -8679,19 +8689,51 @@ def fetch_intraday_first_3h(ticker: str, target_date_str: str = None, interval: 
         if day_df.empty:
             return {"ok": False, "error": f"Δεν βρέθηκαν {interval} κεριά για τη μέρα {target_date_str or 'σήμερα'}."}
 
-        # If Live Pre-Market today, show today's REAL Pre-Market candles (04:00 - 09:30 ET); otherwise First 3h RTH!
-        if target_date_str is None and get_us_market_session_phase_now().get("phase") == "PRE_MARKET":
-            pre_bars = day_df.between_time("04:00", "09:29")
-            open_3h = pre_bars if not pre_bars.empty else day_df.tail(45)
+        pm_df = day_df.between_time("04:00", "09:29")
+        rth_df = day_df.between_time("09:30", "12:30")
+        if rth_df.empty and pm_df.empty:
+            combined_df = day_df.tail(180 if interval == "1m" else 60)
+        elif include_premarket:
+            combined_df = day_df.between_time("04:00", "12:30")
+            if combined_df.empty:
+                combined_df = day_df.tail(180 if interval == "1m" else 60)
         else:
-            open_3h = day_df.between_time("09:30", "12:30")
-            if open_3h.empty:
-                open_3h = day_df.head(36 if interval == "5m" else 180)
+            combined_df = rth_df if not rth_df.empty else day_df.head(36 if interval == "5m" else 180)
+
+        # Compute real Pre-Market stats directly from `pm_df`
+        pm_stats = {}
+        if not pm_df.empty:
+            pm_tp = (pm_df["High"] + pm_df["Low"] + pm_df["Close"]) / 3.0
+            pm_v = pm_df["Volume"].fillna(0).astype(float)
+            pm_vwap = float((pm_tp * pm_v).sum() / pm_v.sum()) if float(pm_v.sum()) > 0 else float(pm_df["Close"].iloc[-1])
+            pm_stats = {
+                "ok": True,
+                "pm_open": round(float(pm_df["Open"].iloc[0]), 2),
+                "pm_last": round(float(pm_df["Close"].iloc[-1]), 2),
+                "pm_high": round(float(pm_df["High"].max()), 2),
+                "pm_low": round(float(pm_df["Low"].min()), 2),
+                "pm_vol": int(pm_v.sum()),
+                "pm_vwap": round(pm_vwap, 2),
+                "pm_bars": len(pm_df),
+                "pm_start_ts": pm_df.index[0],
+                "pm_end_ts": pm_df.index[-1],
+            }
+
+        last_ts_et = combined_df.index[-1]
+        try:
+            last_ts_gr = last_ts_et.tz_convert("Europe/Athens")
+            last_bar_str = f"{last_ts_gr.strftime('%d/%m/%Y %H:%M GR')} ({last_ts_et.strftime('%H:%M ET')})"
+        except Exception:
+            last_bar_str = last_ts_et.strftime("%Y-%m-%d %H:%M ET")
 
         return {
             "ok": True,
-            "df": open_3h,
-            "session_date": str(open_3h.index[0])[:10],
+            "df": combined_df,
+            "df_pm": pm_df,
+            "df_rth": rth_df if not rth_df.empty else combined_df,
+            "pm_stats": pm_stats,
+            "session_date": str(combined_df.index[0])[:10],
+            "last_bar_str": last_bar_str,
             "interval": interval,
         }
     except Exception as e:
@@ -10342,16 +10384,39 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
         increasing_fillcolor="#089981", decreasing_fillcolor="#F23645"
     ), row=1, col=1)
 
-    # Subtle opening-bell 15m shaded zone (like TradingView session shading)
-    if len(df_3h) >= 4:
+    # Intraday VWAP line (essential for Meir Barak & Malatesta Pre-Market / Open reads!)
+    if "Volume" in df_3h.columns and float(df_3h["Volume"].fillna(0).sum()) > 0:
+        _tp_v = (df_3h["High"] + df_3h["Low"] + df_3h["Close"]) / 3.0
+        _vol_v = df_3h["Volume"].fillna(0).astype(float)
+        _vwap_s = (_tp_v * _vol_v).cumsum() / _vol_v.cumsum().replace(0, np.nan)
+        fig.add_trace(go.Scatter(
+            x=df_3h.index, y=_vwap_s, name="VWAP",
+            line=dict(color="#FACC15", width=1.6, dash="solid")
+        ), row=1, col=1)
+
+    # Distinct Pre-Market (04:00–09:29 ET) violet shading + Opening Bell vertical line (09:30 ET / 16:30 GR)!
+    _pm_part = df_3h.between_time("04:00", "09:29")
+    _rth_part = df_3h.between_time("09:30", "16:00")
+    if not _pm_part.empty:
         fig.add_vrect(
-            x0=df_3h.index[0], x1=df_3h.index[min(3, len(df_3h) - 1)],
-            fillcolor="rgba(255, 153, 0, 0.07)", layer="below", line_width=0, row=1, col=1
+            x0=_pm_part.index[0], x1=_pm_part.index[-1],
+            fillcolor="rgba(139, 92, 246, 0.11)", layer="below", line_width=0,
+            annotation_text="🌅 PRE-MARKET (04:00–09:30 ET)", annotation_position="top left",
+            annotation_font_color="#C084FC", annotation_font_size=10, row=1, col=1
         )
         fig.add_vrect(
-            x0=df_3h.index[0], x1=df_3h.index[min(3, len(df_3h) - 1)],
-            fillcolor="rgba(255, 153, 0, 0.07)", layer="below", line_width=0, row=2, col=1
+            x0=_pm_part.index[0], x1=_pm_part.index[-1],
+            fillcolor="rgba(139, 92, 246, 0.11)", layer="below", line_width=0, row=2, col=1
         )
+    if not _rth_part.empty:
+        _open_ts = _rth_part.index[0]
+        fig.add_vline(x=_open_ts, line_dash="dash", line_color="#FF9900", line_width=1.4, row=1, col=1)
+        fig.add_vline(x=_open_ts, line_dash="dash", line_color="#FF9900", line_width=1.1, row=2, col=1)
+        if len(_rth_part) >= 2:
+            fig.add_vrect(
+                x0=_rth_part.index[0], x1=_rth_part.index[min(3, len(_rth_part) - 1)],
+                fillcolor="rgba(255, 153, 0, 0.07)", layer="below", line_width=0, row=1, col=1
+            )
 
     # Buy/Sell Entry, Stop-Loss, TP1, TP2 lines with clear WHY annotations
     side_tag = "🟢 BUY ENTRY" if is_long else "🔴 SHORT ENTRY"
@@ -10411,16 +10476,18 @@ def plot_intraday_3h_chart(ticker: str, df_3h: pd.DataFrame, interval_lbl: str, 
     fig.add_trace(go.Scatter(x=df_3h.index, y=osc_avg_mir, name="avg mirror", line=dict(color="#7B1FA2", width=1.0, dash="dot")), row=2, col=1)
     fig.add_hline(y=0, line_dash="dot", line_color="#334155", line_width=1, row=2, col=1)
 
+    _t_s_lbl = df_3h.index[0].strftime("%H:%M") if len(df_3h) else "04:00"
+    _t_e_lbl = df_3h.index[-1].strftime("%H:%M") if len(df_3h) else "12:30"
     fig.update_layout(
         title=dict(
-            text=f"⚡ {ticker} — TRADINGVIEW GAP CHART ({session_date} | 09:30–12:30 ET | {interval_lbl.upper()})",
-            font=dict(family="JetBrains Mono, monospace", size=12, color="#FF9900"), x=0.01, y=0.98
+            text=f"⚡ {ticker} — PRE-MARKET &amp; OPEN CHART ({session_date} | {_t_s_lbl}–{_t_e_lbl} ET | {interval_lbl.upper()} • VWAP • pVAH/pVAL/PM)",
+            font=dict(family="JetBrains Mono, monospace", size=11.5, color="#FF9900"), x=0.01, y=0.98
         ),
-        template="plotly_dark", paper_bgcolor="#080C16", plot_bgcolor="#0B101D", height=510,
-        xaxis_rangeslider_visible=False, margin=dict(l=8, r=58, t=36, b=8),
+        template="plotly_dark", paper_bgcolor="#080C16", plot_bgcolor="#0B101D", height=530,
+        xaxis_rangeslider_visible=False, margin=dict(l=8, r=62, t=38, b=8),
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=10))
     )
-    fig.update_xaxes(showgrid=True, gridcolor="#141C2E")
+    fig.update_xaxes(showgrid=True, gridcolor="#141C2E", tickformat="%d/%m %H:%M")
     fig.update_yaxes(showgrid=True, gridcolor="#141C2E", side="right")
     return fig
 
@@ -11636,7 +11703,16 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
             if not has_cat:
                 h_news = [{"title": f"📊 Καταλύτης Όγκου/Αγοράς (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x — χωρίς RSS headline)", "date": as_of_str}]
 
-            lvls = compute_key_levels(past_h, px, prev_close)
+            _real_pm_hi_bt, _real_pm_lo_bt = None, None
+            try:
+                if (date.today() - datetime.strptime(as_of_str, "%Y-%m-%d").date()).days <= 58:
+                    _pm_bt = fetch_intraday_first_3h(tk, target_date_str=as_of_str, interval="5m", include_premarket=True)
+                    if _pm_bt.get("ok") and (_pm_bt.get("pm_stats") or {}).get("ok"):
+                        _real_pm_hi_bt = float(_pm_bt["pm_stats"]["pm_high"])
+                        _real_pm_lo_bt = float(_pm_bt["pm_stats"]["pm_low"])
+            except Exception:
+                pass
+            lvls = compute_key_levels(past_h, px, prev_close, real_pm_high=_real_pm_hi_bt, real_pm_low=_real_pm_lo_bt)
             mkt_p = fetch_market_snapshot(tk, as_of_date=as_of_str)
             sec_p = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_str)
             ev_p = score_company(mkt_p, sec_p, ism_mfg, ism_srv) if mkt_p.get("ok") else {"score": 50, "action_grade": "🕶️ HOLD / WATCH"}
@@ -16723,6 +16799,107 @@ def render_closed_trade_edit_delete_panel(account_key: str, acc_dict: dict, key_
 # ==============================================================================
 # v11.9 MEIR BARAK + LIBE INSPECTOR AI BRAIN FOR GAPPERS (LIVE & BACKTEST — ZERO LOOK-AHEAD!)
 # ==============================================================================
+def build_inspector_premarket_malatesta_brief(g: dict, pm_stats: dict = None) -> dict:
+    """
+    🕵️ INSPECTOR + MEIR BARAK + MICHAEL MALATESTA PRE-MARKET FORENSIC BRIEF (Live & Backtest):
+      1) Explains clearly WHY the stock is UP or DOWN ("Είναι πάνω/κάτω γιατί...") from the actual news/catalyst.
+      2) Decodes what the stock ACTUALLY DID in the Pre-Market (PM High, PM Low, Range %, position vs PM High/Low & VWAP,
+         and alignment with pVAH / pVAL / pHigh / pLow / Prev Close).
+      3) Gives Michael Malatesta's Pre-Market Pending Order execution playbook (Limit vs Stop Limit, zero chasing, 75%/BE/25%).
+    """
+    tk = str(g.get("ticker", "")).upper()
+    px = float(g.get("price") or 0.0)
+    prev_c = float(g.get("prev_close") or px)
+    gap_p = float(g.get("gap_pct") or 0.0)
+    pm_v = int(g.get("pm_volume") or 0)
+    side = str(g.get("side_code") or "LONG").upper()
+    ent = float(g.get("entry") or px)
+    sl = float(g.get("sl") or px)
+    tp1 = float(g.get("tp1") or px)
+    tp2 = float(g.get("tp2") or px)
+    lv = g.get("levels") or {}
+    pvah = float(lv.get("pvah") or 0.0)
+    pval = float(lv.get("pval") or 0.0)
+
+    # Prefer live/historical 5m/1m pm_stats if available, else lvls
+    pms = pm_stats if (isinstance(pm_stats, dict) and pm_stats.get("ok")) else {}
+    pm_hi = float(pms.get("pm_high") or lv.get("pm_high") or px)
+    pm_lo = float(pms.get("pm_low") or lv.get("pm_low") or px)
+    pm_vwap = float(pms.get("pm_vwap") or 0.0)
+
+    # 1) WHY is it UP or DOWN? ("Είναι πάνω/κάτω γιατί...")
+    scored_n = g.get("scored_news") or []
+    move_verb = f"**ΠΑΝΩ ({gap_p:+.1f}%)**" if gap_p >= 0 else f"**ΚΑΤΩ ({gap_p:+.1f}%)**"
+    if scored_n:
+        top_n = scored_n[0]
+        n_tag = str(top_n.get("tag") or "Είδηση")
+        n_title = str(top_n.get("title") or "").strip()
+        n_expl = str(top_n.get("explain") or "").strip()
+        if "Κίνηση Όγκου/Gap" in n_title or "Κίνηση Pre-Market/Gap" in n_title:
+            why_up_down = (
+                f"Η **{tk}** είναι {move_verb} στο Pre-Market **χωρίς επιβεβαιωμένο headline Tier-1** (καθαρή ροή όγκου `{pm_v:,}` / τεχνική αντίδραση κλάδου). "
+                f"Ο Malatesta σε τέτοιες περιπτώσεις είναι **διπλά καχύποπτος** για ξεφούσκωμα (fade) στα άκρα του Pre-Market."
+            )
+        else:
+            why_up_down = (
+                f"Η **{tk}** είναι {move_verb} **γιατί:** [{n_tag}] *«{n_title}»*. "
+                f"{n_expl}"
+            )
+    else:
+        why_up_down = f"Η **{tk}** είναι {move_verb} χωρίς δημοσιευμένο εταιρικό νέο — κινείται κυρίως από ροές αγοράς/κλάδου."
+
+    # 2) WHAT did it actually do in the Pre-Market? (Structure, Range, Exhaustion vs Holding!)
+    pm_rng = max(0.01, pm_hi - pm_lo)
+    pm_rng_pct = (pm_rng / max(0.01, pm_lo)) * 100.0
+    pos_in_pm = (px - pm_lo) / pm_rng  # 0.0 = at PM Low, 1.0 = at PM High
+
+    if pos_in_pm >= 0.78:
+        pm_behavior = f"Κρατάει ψηλά κοντά στο **PM High (`${pm_hi:.2f}`)** (στο {pos_in_pm*100:.0f}% του εύρους Pre-Market) — οι αγοραστές ελέγχουν το ταμπλό, αλλά πρόσεξε παγίδα εξάντλησης αν κάνει ψεύτικο σπάσιμο στο άνοιγμα."
+    elif pos_in_pm <= 0.22:
+        pm_behavior = f"Έχει γλιστρήσει κοντά στο **PM Low (`${pm_lo:.2f}`)** (στο {pos_in_pm*100:.0f}% του εύρους Pre-Market) — οι πωλητές πιέζουν ήδη πριν το καμπανάκι."
+    else:
+        pm_behavior = f"Κινείται στη μέση του εύρους Pre-Market (**PM Low `${pm_lo:.2f}` — PM High `${pm_hi:.2f}`**, εύρος `{pm_rng_pct:.1f}%`) — φτιάχνει ισορροπία/βάση πριν το άνοιγμα."
+
+    vwap_note = ""
+    if pm_vwap > 0:
+        vwap_note = f" Βρίσκεται **{'ΠΑΝΩ' if px >= pm_vwap else 'ΚΑΤΩ'} από το PM VWAP (`${pm_vwap:.2f}`)**."
+    va_note = ""
+    if pvah > 0 and pval > 0:
+        if px > pvah:
+            va_note = f" Είναι **πάνω από το χθεσινό pVAH (`${pvah:.2f}`)** (καθαρό gap εκτός value area)."
+        elif px < pval:
+            va_note = f" Είναι **κάτω από το χθεσινό pVAL (`${pval:.2f}`)** (καθαρό gap κάτω από value area)."
+        else:
+            va_note = f" Κινείται **μέσα στο χθεσινό Value Area (`pVAL ${pval:.2f} – pVAH ${pvah:.2f}`)** — προσοχή σε chop!"
+
+    pm_action_txt = f"Εύρος Pre-Market `${pm_lo:.2f} – ${pm_hi:.2f}` (Όγκος `{pm_v:,}`). {pm_behavior}{vwap_note}{va_note}"
+
+    # 3) Michael Malatesta + Meir Barak Pre-Market Pending Playbook
+    if side == "SHORT":
+        ord_kind = "Sell Limit" if ent >= px else "Sell Stop Limit"
+        malatesta_play = (
+            f"**Φιλοσοφία Malatesta & Meir Barak (SHORT):** Ποτέ Market στο 16:30! Στήνουμε εκκρεμή **`{ord_kind} @ ${ent:.2f}`** "
+            f"(Validity: `Day`, `Overnight: OFF`) με **100% SL `${sl:.2f}`** πάνω από το PM High/rejection zone. "
+            f"Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → σέρνουμε αμέσως το SL στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**."
+        )
+    else:
+        ord_kind = "Buy Limit" if ent <= px else "Buy Stop Limit"
+        malatesta_play = (
+            f"**Φιλοσοφία Malatesta & Meir Barak (LONG):** Ποτέ κυνηγητό με Market! Στήνουμε εκκρεμή **`{ord_kind} @ ${ent:.2f}`** "
+            f"(Validity: `Day`, `Overnight: OFF`) με **100% SL `${sl:.2f}`** κάτω από το PM Low/βάση. "
+            f"Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → σέρνουμε αμέσως το SL στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**."
+        )
+
+    return {
+        "why_up_down": why_up_down,
+        "pm_action_txt": pm_action_txt,
+        "malatesta_play": malatesta_play,
+        "pm_hi": pm_hi,
+        "pm_lo": pm_lo,
+        "pm_vwap": pm_vwap,
+    }
+
+
 def _local_meir_barak_gap_brain(g: dict) -> dict:
     """
     Calibrated Meir Barak ("The Market Whisperer" / Trade The Pool) + Libe Inspector Gap Brain v12.0:
@@ -16876,7 +17053,7 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
     hl_txt = "\n".join([f"- [{sn.get('tag','')}] {sn.get('title','')}" for sn in (g.get("scored_news") or [])[:5]]) or "- Χωρίς τίτλο"
     lv = g.get("levels") or {}
     time_guard = f"ΑΥΣΤΗΡΑ ZERO LOOK-AHEAD: Η ημερομηνία είναι {as_of_date} — ΜΗΝ χρησιμοποιήσεις καμία μελλοντική πληροφορία μετά τις {as_of_date}!" if as_of_date else "Ζωντανή ανάλυση σημερινού Gap."
-    prompt = f"""Είσαι ο κορυφαίος AI Trading Director που συνδυάζει τον **Meir Barak (Trade The Pool / The Market Whisperer)** με τον **LIBE FUND Inspector**.
+    prompt = f"""Είσαι ο κορυφαίος AI Trading Director που συνδυάζει τον **Meir Barak (Trade The Pool)**, τον συνεργάτη του **Michael Malatesta (ειδικό στις Pre-Market εκκρεμείς εντολές)** και τον **LIBE FUND Inspector**.
 {time_guard}
 
 ΣΤΟΙΧΕΙΑ GAP SETUP:
@@ -16892,7 +17069,7 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
 ΚΡΙΣΙΜΟΙ ΚΑΝΟΝΕΣ ΒΑΘΜΟΛΟΓΗΣΗΣ (ΜΗΝ ΚΑΝΕΙΣ ΨΕΥΤΙΚΑ VETO!):
 1. **Βαρύτητα Εταιρικών Tier-1 Ειδήσεων:** Αν υπάρχει ισχυρό εταιρικό νέο (Earnings Beat/Miss, Guidance Raise/Cut, FDA, Μεγάλο Συμβόλαιο, Offering/Dilution, Buyout) που ταιριάζει με το Gap & την κατεύθυνση {g['side_code']}, έχει **ΜΕΓΙΣΤΗ ΒΑΡΥΤΗΤΑ** και συχνά τρέχει ανεξάρτητα από τον SPY → δώσε `"AGREE"` (100% ρίσκο) ή `"CAUTION"` (50% ρίσκο) αν ο SPY είναι πολύ αντίθετος.
 2. **ΜΗΝ βάζεις `"VETO"` εύκολα!** Βάλε `"VETO"` ΜΟΝΟ αν υπάρχει ξεκάθαρη παγίδα/αντίφαση (π.χ. LONG πάνω σε Offering/Guidance Cut, ή SHORT πάνω σε Buyout/Beat+Raise, ή εντελώς κούφια κίνηση χωρίς κανένα νέο κόντρα σε βίαιο SPY). Αν έχεις αμφιβολία/μερική τριβή, προτίμησε `"CAUTION"` (50% ρίσκο)!
-3. **Καθαρή Εξήγηση Ειδήσεων (ΟΧΙ κλισέ για pVAL!):** Στο `"analysis"` εξήγησε συγκεκριμένα **τι σημαίνει η είδηση/αγορά για τη {g['ticker']} σήμερα** σε απλά, έξυπνα Ελληνικά (όχι επαναλαμβανόμενες φράσεις για pVAL/pVAH).
+3. **Ανάγνωση Pre-Market & Αιτία Κίνησης:** Στο `"analysis"` ξεκίνα ξεκάθαρα λέγοντας **«Είναι πάνω/κάτω γιατί...»** (με την ακριβή είδηση/καταλύτη), τι έκανε η μετοχή στο Pre-Market (PM High/Low, όγκος, αν κρατάει ή ξεφουσκώνει) και πώς δένει με Inspector & SPY.
 4. **Εκτέλεση & Διαχείριση:** Πάντα ΜΟΝΟ Pending εντολές (`BUY STOP` / `SELL SHORT STOP` στις 16:30+ GR — ΟΧΙ Market Orders!), **100% κλείσιμο στο Stop-Loss** αν στραβώσει, και στο κέρδος **75% στο TP1 → αμέσως Stop στο Breakeven → 25% Runner στο TP2**.
 
 Επίστρεψε ΜΟΝΟ έγκυρο JSON με αυτά τα πεδία στα ΕΛΛΗΝΙΚΑ:
@@ -16928,15 +17105,25 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
     except Exception:
         return local_res
 
-def render_meir_barak_ai_brain_card(ai_b: dict):
-    """Renders the compact luxury Meir Barak + Inspector AI Brain verdict box inside any Live or Backtest Gap card."""
+def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
+    """Renders the luxury Meir Barak + Michael Malatesta + Inspector Pre-Market & AI Brain verdict box (Live & Backtest)."""
+    pm_html = ""
+    if isinstance(pm_brief, dict):
+        pm_html = (
+            f"<div style='margin-top:6px; padding:8px 11px; background:rgba(8,14,28,0.88); border:1px solid #334155; border-left:3px solid #C084FC; border-radius:6px; font-size:0.81rem; line-height:1.5; color:#E2E8F0;'>"
+            f"<div><b>🌅 ΓΙΑΤΙ ΕΙΝΑΙ ΠΑΝΩ/ΚΑΤΩ (Inspector):</b> {_md_to_html_bold(pm_brief.get('why_up_down', ''))}</div>"
+            f"<div style='margin-top:4px;'><b>📊 ΤΙ ΕΚΑΝΕ ΣΤΟ PRE-MARKET:</b> {_md_to_html_bold(pm_brief.get('pm_action_txt', ''))}</div>"
+            f"<div style='margin-top:4px; color:#FEF08A;'><b>🎯 ΣΤΥΛ MEIR BARAK &amp; MALATESTA:</b> {_md_to_html_bold(pm_brief.get('malatesta_play', ''))}</div>"
+            f"</div>"
+        )
     st.markdown(
         f"<div class='libe-card' style='border-left:5px solid {ai_b['color']}; background:rgba(12,16,32,0.96); padding:11px 14px; margin-top:6px;'>"
         f"<div class='mono' style='font-size:0.86rem; font-weight:700; color:{ai_b['color']};'>"
         f"{ai_b['decision']} &nbsp;|&nbsp; <span style='color:#F3D27A;'>Score {ai_b['score']}/100</span> &nbsp;|&nbsp; <span style='color:#94A3B8; font-size:0.76rem;'>{ai_b['setup_type']}</span>"
         f"</div>"
-        f"<div style='font-size:0.82rem; color:#E2E8F0; margin-top:5px; line-height:1.5;'><b>🧠 Ανάλυση ({ai_b['source']}):</b> {_md_to_html_bold(ai_b['analysis'])}</div>"
-        f"<div style='font-size:0.81rem; color:#FEF3C7; margin-top:4px; line-height:1.45;'><b>⚡ Εκτέλεση &amp; Διαχείριση (Meir Barak):</b> {_md_to_html_bold(ai_b['management'])}</div>"
+        f"{pm_html}"
+        f"<div style='font-size:0.82rem; color:#E2E8F0; margin-top:6px; line-height:1.5;'><b>🧠 Ανάλυση ({ai_b['source']}):</b> {_md_to_html_bold(ai_b['analysis'])}</div>"
+        f"<div style='font-size:0.81rem; color:#FEF3C7; margin-top:4px; line-height:1.45;'><b>⚡ Εκτέλεση &amp; Διαχείριση (Meir Barak + Malatesta):</b> {_md_to_html_bold(ai_b['management'])}</div>"
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -16949,7 +17136,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.3</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.4</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17115,7 +17302,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.3 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.4 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -18188,10 +18375,12 @@ if _active_section == "scr":
         force_fresh_click = st.button("🔄 Φρέσκια Τιμή Τώρα (0 Cache)", use_container_width=True, key="run_scr_fresh_btn")
 
     if run_scr_click or force_fresh_click:
+        st.session_state["scr_refresh_nonce"] = int(st.session_state.get("scr_refresh_nonce", 0)) + 1
         if force_fresh_click:
             try:
                 fetch_live_premarket_gappers_tv.clear()
                 run_premarket_news_gapper_scan.clear()
+                fetch_intraday_first_3h.clear()
             except Exception:
                 pass
         with st.spinner("🌅 Σάρωση Αληθινών Live Pre-Market Gappers (TradingView + Yahoo prepost=True) & Breakouts/Breakdowns..."):
@@ -18253,17 +18442,35 @@ if _active_section == "scr":
             </div>
             """, unsafe_allow_html=True)
 
-            # MEIR BARAK + LIBE INSPECTOR AI BRAIN CARD!
-            render_meir_barak_ai_brain_card(ai_b)
+            tf_c1, tf_c2 = st.columns([2.6, 0.9])
+            with tf_c1:
+                tf_g = st.radio("Διάγραμμα Pre-Market & Άνοιγμα:", ["5m (Pre-Market + 3Ω)", "1m (Pre-Market + 3Ω)", "15m (Pre-Market + 3Ω)", "Daily (1D)"], horizontal=True, key=f"scr_tf_{bucket_tag}_{g['ticker']}_{idx_num}")
+            with tf_c2:
+                _card_nonce_k = f"scr_cn_{bucket_tag}_{g['ticker']}_{idx_num}"
+                if st.button("🔄 Ανανέωση 1m/5m", use_container_width=True, key=f"scr_ref_{bucket_tag}_{g['ticker']}_{idx_num}"):
+                    st.session_state[_card_nonce_k] = int(st.session_state.get(_card_nonce_k, 0)) + 1
+                    st.rerun()
 
-            tf_g = st.radio("Διάγραμμα Gap:", ["15m (3 Ώρες)", "5m (3 Ώρες)", "1m (3 Ώρες)", "Daily (1D)"], horizontal=True, key=f"scr_tf_{bucket_tag}_{g['ticker']}_{idx_num}")
-            if tf_g.startswith("15m") or tf_g.startswith("5m") or tf_g.startswith("1m"):
-                iv_g = "15m" if tf_g.startswith("15m") else ("5m" if tf_g.startswith("5m") else "1m")
-                intra_g = fetch_intraday_first_3h(g["ticker"], target_date_str=None, interval=iv_g)
+            _eff_nonce = int(st.session_state.get("scr_refresh_nonce", 0)) + int(st.session_state.get(_card_nonce_k, 0))
+            _iv_for_pm = "1m" if tf_g.startswith("1m") else ("15m" if tf_g.startswith("15m") else "5m")
+            intra_g = fetch_intraday_first_3h(g["ticker"], target_date_str=None, interval=_iv_for_pm, include_premarket=True, refresh_nonce=_eff_nonce)
+            _pm_st_live = intra_g.get("pm_stats") if intra_g.get("ok") else {}
+            if _pm_st_live and _pm_st_live.get("ok"):
+                lv = dict(lv)
+                lv["pm_high"] = _pm_st_live["pm_high"]
+                lv["pm_low"] = _pm_st_live["pm_low"]
+                lv["pm_is_real"] = True
+
+            # MEIR BARAK + MICHAEL MALATESTA + INSPECTOR PRE-MARKET BRIEF CARD!
+            _pm_brief_live = build_inspector_premarket_malatesta_brief(g, pm_stats=_pm_st_live)
+            render_meir_barak_ai_brain_card(ai_b, pm_brief=_pm_brief_live)
+
+            if not tf_g.startswith("Daily"):
                 if intra_g.get("ok"):
+                    st.caption(f"🕒 Τελευταίο κερί ({_iv_for_pm.upper()}): **{intra_g.get('last_bar_str', '')}** | Περιλαμβάνει Pre-Market (`04:00–09:30 ET`) + Άνοιγμα + VWAP + pVAH/pVAL/pHigh/pLow/PM High-Low")
                     st.plotly_chart(
-                        plot_intraday_3h_chart(g["ticker"], intra_g["df"], iv_g, intra_g["session_date"], g["entry"], g["sl"], g["tp1"], g["tp2"], key_levels=lv),
-                        use_container_width=True, key=f"scr_intra_{bucket_tag}_{g['ticker']}_{iv_g}_{idx_num}"
+                        plot_intraday_3h_chart(g["ticker"], intra_g["df"], _iv_for_pm, intra_g["session_date"], g["entry"], g["sl"], g["tp1"], g["tp2"], key_levels=lv, side_code=g.get("side_code")),
+                        use_container_width=True, key=f"scr_intra_{bucket_tag}_{g['ticker']}_{_iv_for_pm}_{idx_num}_{_eff_nonce}"
                     )
                 else:
                     st.warning(intra_g.get("error", "Μη διαθέσιμα intraday δεδομένα."))
@@ -20301,19 +20508,38 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             </div>
             """, unsafe_allow_html=True)
 
-            # RENDER MEIR BARAK AI BRAIN VERDICT!
-            render_meir_barak_ai_brain_card(ai_bt)
+            # INTRADAY PRE-MARKET + 3H ZOOM CHART & R-OUTCOME (REFRESHES ON 1m / 5m / 15m CLICK!)
+            bt_tf_c1, bt_tf_c2 = st.columns([2.6, 0.9])
+            with bt_tf_c1:
+                gb_tf = st.radio(f"Διάγραμμα Pre-Market & Άνοιγμα ({gbi['ticker']} — {gbi['date']}):", ["5m (Pre-Market + 3Ω)", "1m (Pre-Market + 3Ω)", "15m (Pre-Market + 3Ω)"], horizontal=True, key=f"gb_tf_{tag_b}_{gbi['ticker']}_{idx_gb}")
+            with bt_tf_c2:
+                _bt_cn_k = f"gb_cn_{tag_b}_{gbi['ticker']}_{idx_gb}"
+                if st.button("🔄 Ανανέωση 1m/5m", use_container_width=True, key=f"gb_ref_{tag_b}_{gbi['ticker']}_{idx_gb}"):
+                    st.session_state[_bt_cn_k] = int(st.session_state.get(_bt_cn_k, 0)) + 1
+                    st.rerun()
 
-            # INTRADAY 3H ZOOM CHART & R-OUTCOME
-            gb_tf = st.radio(f"Ζουμ Πρώτες 3 Ώρες ({gbi['ticker']} — {gbi['date']}):", ["15m (3 Ώρες)", "5m (3 Ώρες)", "1m (3 Ώρες)"], horizontal=True, key=f"gb_tf_{tag_b}_{gbi['ticker']}_{idx_gb}")
-            gb_iv = "15m" if gb_tf.startswith("15m") else ("5m" if gb_tf.startswith("5m") else "1m")
-            intra_bt = fetch_intraday_first_3h(gbi["ticker"], target_date_str=gbi["date"], interval=gb_iv)
+            gb_iv = "1m" if gb_tf.startswith("1m") else ("15m" if gb_tf.startswith("15m") else "5m")
+            _bt_nonce = int(st.session_state.get(_bt_cn_k, 0))
+            intra_bt = fetch_intraday_first_3h(gbi["ticker"], target_date_str=gbi["date"], interval=gb_iv, include_premarket=True, refresh_nonce=_bt_nonce)
+            _pm_st_bt = intra_bt.get("pm_stats") if intra_bt.get("ok") else {}
+            if _pm_st_bt and _pm_st_bt.get("ok"):
+                lv = dict(lv)
+                lv["pm_high"] = _pm_st_bt["pm_high"]
+                lv["pm_low"] = _pm_st_bt["pm_low"]
+                lv["pm_is_real"] = True
+
+            # RENDER MEIR BARAK + MICHAEL MALATESTA + INSPECTOR PRE-MARKET BRIEF!
+            _pm_brief_bt = build_inspector_premarket_malatesta_brief(gbi, pm_stats=_pm_st_bt)
+            render_meir_barak_ai_brain_card(ai_bt, pm_brief=_pm_brief_bt)
+
             r_res = None
             if intra_bt.get("ok"):
-                r_res = evaluate_intraday_r_outcome(intra_bt["df"], gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
+                # Evaluate Day-only R-outcome strictly on Regular Session (`df_rth`), while plotting full Pre-Market + Open!
+                r_res = evaluate_intraday_r_outcome(intra_bt.get("df_rth", intra_bt["df"]), gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
+                st.caption(f"🕒 Κεριά ({gb_iv.upper()}): έως **{intra_bt.get('last_bar_str', '')}** | Pre-Market + 3Ω Άνοιγμα + VWAP + pVAH/pVAL/PM High-Low")
                 st.plotly_chart(
                     plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
-                    use_container_width=True, key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{idx_gb}",
+                    use_container_width=True, key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{idx_gb}_{_bt_nonce}",
                 )
                 r_col = "#00FF9C" if r_res["r_val"] > 0 else ("#FF3355" if r_res["r_val"] < 0 else "#94A3B8")
                 trig_txt = f"Ενεργοποιήθηκε στις <b>{r_res['trig_time']} ET</b>" if r_res["triggered"] else "Δεν έπιασε το Entry στο 3ωρο"
