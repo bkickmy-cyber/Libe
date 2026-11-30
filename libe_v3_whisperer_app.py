@@ -8969,8 +8969,8 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
     pval = float(lvls["pval"])
 
     # Meir Barak intraday stop sizing: ~20-35c on $20-$40 stocks (~0.75%-1.8% of price)
-    min_risk = max(0.15, round(cur_px * 0.0075, 2))
-    max_risk = max(0.30, round(cur_px * 0.020, 2))
+    min_risk = max(0.15, round(cur_px * 0.011, 2))
+    max_risk = max(0.35, round(cur_px * 0.026, 2))
 
     co_t1_bull = sum(1 for sn in scored_news if "TIER-1" in sn["tag"] and sn["score"] > 0)
     co_t1_bear = sum(1 for sn in scored_news if "TIER-1" in sn["tag"] and sn["score"] < 0)
@@ -9343,28 +9343,47 @@ def evaluate_intraday_r_outcome(
     # AUTHENTIC MEIR BARAK 1m/5m PULLBACK REVERSAL ENTRY MODE:
     # Waits after 09:30 ET for the 1st counter-trend pullback bar (green bounce for SHORT, red dip for LONG)
     # within the first ~30 minutes, then sets Pending Trigger on the reversal break + round-number-safe SL + 1:1 TP1!
-    if entry_mode == "MEIR_PULLBACK_1M" and (not is_single_daily) and len(df_sim) >= 4:
-        _max_pb_bars = min(len(df_sim) - 2, 25 if _first5_n == 5 else 6)
+    if entry_mode in ("MEIR_PULLBACK_1M", "MEIR_2_5_PULLBACK") and (not is_single_daily) and len(df_sim) >= 4:
+        _max_pb_bars = min(len(df_sim) - 2, 35 if _first5_n == 5 else 8)
         _pb_idx = None
-        for _k in range(0, max(1, _max_pb_bars)):
-            _r_k = df_sim.iloc[_k]
-            _op_k = float(_r_k["Open"]) if ("Open" in _r_k and pd.notna(_r_k["Open"])) else float(_r_k["Close"])
-            _cl_k = float(_r_k["Close"])
-            if side_u == "SHORT" and _cl_k > _op_k:
-                _pb_idx = _k
-                break
-            elif side_u == "LONG" and _cl_k < _op_k:
-                _pb_idx = _k
-                break
+        _pb_hi_grp, _pb_lo_grp = None, None
+        if entry_mode == "MEIR_2_5_PULLBACK":
+            _opp_cnt = 0
+            _g_hi, _g_lo = 0.0, 1e12
+            for _k in range(0, max(1, _max_pb_bars)):
+                _r_k = df_sim.iloc[_k]
+                _op_k = float(_r_k["Open"]) if ("Open" in _r_k and pd.notna(_r_k["Open"])) else float(_r_k["Close"])
+                _cl_k = float(_r_k["Close"])
+                _hi_k, _lo_k = float(_r_k["High"]), float(_r_k["Low"])
+                _is_opp = (_cl_k > _op_k) if side_u == "SHORT" else (_cl_k < _op_k)
+                if _is_opp:
+                    _opp_cnt += 1
+                    _g_hi = max(_g_hi, _hi_k)
+                    _g_lo = min(_g_lo, _lo_k)
+                else:
+                    if 2 <= _opp_cnt <= 5:
+                        _pb_idx = _k
+                        _pb_hi_grp = max(_g_hi, _hi_k)
+                        _pb_lo_grp = min(_g_lo, _lo_k)
+                        break
+                    _opp_cnt, _g_hi, _g_lo = 0, 0.0, 1e12
+        if _pb_idx is None:
+            for _k in range(1 if _first5_n == 5 else 0, max(2, _max_pb_bars)):
+                _r_k = df_sim.iloc[_k]
+                _op_k = float(_r_k["Open"]) if ("Open" in _r_k and pd.notna(_r_k["Open"])) else float(_r_k["Close"])
+                _cl_k = float(_r_k["Close"])
+                if (side_u == "SHORT" and _cl_k > _op_k) or (side_u == "LONG" and _cl_k < _op_k):
+                    _pb_idx = _k
+                    break
         if _pb_idx is None:
             _pb_idx = 0
         _pb_bar = df_sim.iloc[_pb_idx]
-        _pb_hi = float(_pb_bar["High"])
-        _pb_lo = float(_pb_bar["Low"])
-        _min_rk_mb = max(0.12, round(float(_pb_bar["Close"]) * 0.006, 2))
-        _max_rk_mb = max(0.30, round(float(_pb_bar["Close"]) * 0.022, 2))
+        _pb_hi = float(_pb_hi_grp) if _pb_hi_grp else float(_pb_bar["High"])
+        _pb_lo = float(_pb_lo_grp) if (_pb_lo_grp and _pb_lo_grp < 1e11) else float(_pb_bar["Low"])
+        _min_rk_mb = max(0.15, round(float(_pb_bar["Close"]) * 0.011, 2))
+        _max_rk_mb = max(0.35, round(float(_pb_bar["Close"]) * 0.026, 2))
         if side_u == "SHORT":
-            eff_entry = round(_pb_lo - 0.02, 2)
+            eff_entry = round(float(_pb_bar["Low"]) - 0.02, 2)
             _raw_sl_mb = _meir_round_number_stop(_pb_hi + 0.02, "SHORT")
             _rk_mb = max(_min_rk_mb, min(_max_rk_mb, _raw_sl_mb - eff_entry))
             eff_sl = _meir_round_number_stop(eff_entry + _rk_mb, "SHORT")
@@ -9372,7 +9391,7 @@ def evaluate_intraday_r_outcome(
             eff_tp1 = _meir_round_number_target(max(0.10, eff_entry - 1.00 * _rk_mb), "SHORT")
             eff_tp2 = _meir_round_number_target(max(0.05, eff_entry - 2.20 * _rk_mb), "SHORT")
         else:
-            eff_entry = round(_pb_hi + 0.02, 2)
+            eff_entry = round(float(_pb_bar["High"]) + 0.02, 2)
             _raw_sl_mb = _meir_round_number_stop(_pb_lo - 0.02, "LONG")
             _rk_mb = max(_min_rk_mb, min(_max_rk_mb, eff_entry - _raw_sl_mb))
             eff_sl = _meir_round_number_stop(max(0.05, eff_entry - _rk_mb), "LONG")
@@ -11338,23 +11357,38 @@ def _simulate_meir_3x3_swing(
     tp2_px: float,
     max_trigger_days: int = 10,
     weekend_guard: bool = True,
+    signal_date: str = None,
 ) -> dict:
     """
-    Authentic Meir Barak 3x3 Swing Trading Simulator (Zero Look-Ahead on Daily OHLC):
-      - GTC Stop-Limit expires if NOT triggered within 10 trading days (2 weeks).
-      - Hard Stop-Loss at -3% (100% SL = -1.00R) checked conservatively first.
+    Authentic Meir Barak 3x3 Swing Trading Simulator — COMPLETE LIFECYCLE TRACKER (v17.2):
+      - GTC 1c Stop-Limit expires cleanly if NOT triggered within 10 trading days (2 weeks).
+      - Hard Stop-Loss at -3% (100% SL = -1.00R) checked conservatively first (handles overnight gaps realistically!).
       - TP1 at +3% (+1.00R): closes 75% (3/4 shares) -> moves SL IMMEDIATELY to Entry (Breakeven = Free Trade!).
-      - Optional Friday Weekend Rule: if up +2.5%..+2.99% by Friday close without hitting TP1, locks 75% partial.
-      - Remaining 25% (1/4 Runner) rides to TP2 (+12% = +4.00R) or end of window — NO mechanical trailing stop!
+      - Optional Friday Weekend Rule: if up +2.5%..+2.99% by Friday close without hitting TP1, locks 75% partial & SL -> BE.
+      - Remaining 25% (1/4 Runner) is tracked ALL THE WAY until it ACTUALLY closes at +12% TP2 OR Breakeven (Entry)!
+        NO artificial 15-day or 20-day cutoff! Marked `runner_still_open=True` ONLY if literally still open today.
+      - Outputs complete chronological `lifecycle_steps` + `lifecycle_summary` + exact dates/prices for EVERY leg!
     """
+    sig_d = str(signal_date or "")[:10]
     _empty = {
         "triggered": False, "r_val": 0.0, "pct_val": 0.0,
         "status": "⚪ ΔΕΝ ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ ΣΕ 2 ΕΒΔΟΜΑΔΕΣ (0.00R — ΑΚΥΡΩΣΗ ΕΝΤΟΛΗΣ)",
         "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False,
-        "mae_r": 0.0, "mfe_r": 0.0, "mae_mfe_coach": "Η εκκρεμής Stop-Limit εντολή δεν ενεργοποιήθηκε μέσα σε 10 εργάσιμες (2 εβδ.) — 0 ρίσκο.",
+        "runner_still_open": False, "is_fully_closed": True,
+        "mae_r": 0.0, "mfe_r": 0.0,
+        "mae_mfe_coach": "Η εκκρεμής Stop-Limit εντολή δεν ενεργοποιήθηκε μέσα σε 10 εργάσιμες (2 εβδ.) — 0 ρίσκο.",
         "mae_mfe_badge": "🛡️ 0R (Ακυρώθηκε στις 2 εβδ.)",
-        "actual_entry_px": entry_px, "actual_sl_px": sl_px, "actual_tp1_px": tp1_px, "actual_tp2_px": tp2_px,
-        "blended_exit_px": None, "trig_time": None, "days_to_tp1": None,
+        "actual_entry_px": round(float(entry_px), 2), "actual_sl_px": round(float(sl_px), 2),
+        "actual_tp1_px": round(float(tp1_px), 2), "actual_tp2_px": round(float(tp2_px), 2),
+        "blended_exit_px": None, "trig_time": None, "days_to_trigger": None,
+        "tp1_date": None, "tp1_fill_px": None, "tp1_note": "—", "days_to_tp1": None,
+        "runner_close_date": None, "runner_close_px": None, "runner_close_reason": "Δεν ενεργοποιήθηκε",
+        "final_close_date": None, "days_total": 0, "runner_days": 0,
+        "lifecycle_steps": [
+            f"📅 {sig_d or 'Setup'}: Τοποθέτηση GTC Stop-Limit 1c @ ${float(entry_px):.2f} (SL ${float(sl_px):.2f} | TP1 ${float(tp1_px):.2f} | TP2 ${float(tp2_px):.2f})",
+            "🛡️ Πέρασαν 10 εργάσιμες (2 εβδ.) χωρίς ενεργοποίηση → Αυτόματη ακύρωση εντολής (0.00R).",
+        ],
+        "lifecycle_summary": "⚪ Δεν ενεργοποιήθηκε σε 10 εργάσιμες (Ακύρωση • 0.00R)",
     }
     if fut_df is None or fut_df.empty:
         return _empty
@@ -11364,6 +11398,10 @@ def _simulate_meir_3x3_swing(
         return _empty
 
     side_u = str(side_code or "LONG").upper()
+    entry_px = round(float(entry_px), 2)
+    sl_px = round(float(sl_px), 2)
+    tp1_px = round(float(tp1_px), 2)
+    tp2_px = round(float(tp2_px), 2)
     risk = max(0.05, abs(entry_px - sl_px))
     r_tp1 = abs(tp1_px - entry_px) / risk
     r_tp2 = abs(tp2_px - entry_px) / risk
@@ -11371,14 +11409,23 @@ def _simulate_meir_3x3_swing(
     triggered = False
     trig_bar_i = -1
     trig_date = None
+    days_to_trigger = None
     hit_tp1, hit_tp2, be_stopped, hit_sl_100 = False, False, False, False
-    tp1_date, days_to_tp1 = None, None
+    tp1_date, tp1_bar_i, days_to_tp1 = None, -1, None
+    tp1_fill_px = tp1_px
+    tp1_note = "—"
+    runner_close_date, runner_close_px, runner_close_reason = None, None, "—"
+    runner_still_open = False
+    final_close_date = None
+    days_total, runner_days = 0, 0
     done = False
     r_val = 0.0
     blended_exit = None
     status = _empty["status"]
     mae_r, mfe_r = 0.0, 0.0
-    tp1_fill_px = tp1_px
+    steps = [
+        f"📅 {sig_d or 'Setup'}: Τοποθέτηση Meir 3×3 GTC Stop-Limit 1c ({side_u}) @ ${entry_px:.2f} | SL -3% (${sl_px:.2f}) | TP1 +3% (${tp1_px:.2f}) | TP2 +12% (${tp2_px:.2f})"
+    ]
 
     rows_l = list(df.iterrows())
     for i_b, (ts, row) in enumerate(rows_l):
@@ -11388,92 +11435,185 @@ def _simulate_meir_3x3_swing(
         if not triggered:
             if i_b >= max_trigger_days:
                 break
-            # Stop-Limit rule: trigger only if regular session crosses entry_px
             if side_u == "LONG" and hi >= entry_px:
-                # If gapped >2.5% above entry, Stop-Limit protects from bad fill (skips runaway gap)
-                if op > entry_px * 1.025:
+                if op > entry_px * 1.025 and lo > entry_px * 1.01:
                     continue
                 triggered, trig_bar_i, trig_date = True, i_b, d_s
+                days_to_trigger = i_b + 1
+                steps.append(f"⚡ {d_s} (+{days_to_trigger}μ αναμονή): ΕΝΕΡΓΟΠΟΙΗΣΗ 100% ({side_u}) @ ${entry_px:.2f} | Hard SL @ ${sl_px:.2f}")
             elif side_u == "SHORT" and lo <= entry_px:
-                if op < entry_px * 0.975:
+                if op < entry_px * 0.975 and hi < entry_px * 0.99:
                     continue
                 triggered, trig_bar_i, trig_date = True, i_b, d_s
+                days_to_trigger = i_b + 1
+                steps.append(f"⚡ {d_s} (+{days_to_trigger}μ αναμονή): ΕΝΕΡΓΟΠΟΙΗΣΗ 100% ({side_u}) @ ${entry_px:.2f} | Hard SL @ ${sl_px:.2f}")
             else:
                 continue
 
-        # Track MFE / MAE
         fav_r = ((hi - entry_px) / risk) if side_u == "LONG" else ((entry_px - lo) / risk)
         adv_r = ((lo - entry_px) / risk) if side_u == "LONG" else ((entry_px - hi) / risk)
         mfe_r = max(mfe_r, min(25.0, fav_r))
+
         if not done:
-            mae_r = min(mae_r, max(-1.0, adv_r))
+            mae_r = min(mae_r, max(-1.5, adv_r))
 
             if not hit_tp1:
-                # Conservative: check 100% SL first
-                if (side_u == "LONG" and lo <= sl_px) or (side_u == "SHORT" and hi >= sl_px):
+                sl_hit_bar = (side_u == "LONG" and lo <= sl_px) or (side_u == "SHORT" and hi >= sl_px)
+                if sl_hit_bar:
+                    gap_sl_px = sl_px
+                    if i_b > trig_bar_i:
+                        if side_u == "LONG" and op < sl_px:
+                            gap_sl_px = op
+                        elif side_u == "SHORT" and op > sl_px:
+                            gap_sl_px = op
                     hit_sl_100 = True
-                    mae_r = -1.0
-                    r_val = -1.00
-                    blended_exit = round(sl_px, 2)
-                    status = f"🛑 3×3 STOP-LOSS (-3%) στις {d_s} (-1.00R)"
+                    r_val = round((((gap_sl_px - entry_px) / risk) if side_u == "LONG" else ((entry_px - gap_sl_px) / risk)), 2)
+                    r_val = min(-0.95, r_val)
+                    mae_r = min(mae_r, r_val)
+                    blended_exit = round(gap_sl_px, 2)
+                    runner_close_date = d_s
+                    runner_close_px = round(gap_sl_px, 2)
+                    runner_close_reason = f"🛑 100% SL @ ${gap_sl_px:.2f}"
+                    final_close_date = d_s
+                    days_total = max(1, i_b - trig_bar_i + 1)
+                    status = f"🛑 3×3 STOP-LOSS (-3%) στις {d_s} @ ${gap_sl_px:.2f} ({r_val:+.2f}R | {days_total}μ)"
+                    steps.append(f"🛑 {d_s} ({days_total}μ): ΚΛΕΙΣΙΜΟ 100% στο Stop-Loss @ ${gap_sl_px:.2f} ({r_val:+.2f}R) — Ολοκληρώθηκε 100%.")
                     done = True
+
                 elif (side_u == "LONG" and hi >= tp1_px) or (side_u == "SHORT" and lo <= tp1_px):
                     hit_tp1 = True
                     tp1_date = d_s
+                    tp1_bar_i = i_b
                     tp1_fill_px = tp1_px
+                    tp1_note = f"🎯 +3% TP1 ({d_s} @ ${tp1_fill_px:.2f})"
                     days_to_tp1 = max(1, i_b - trig_bar_i + 1)
+                    steps.append(f"🎯 {d_s} ({days_to_tp1}μ): ΚΛΕΙΣΙΜΟ 75% στο TP1 (+3%) @ ${tp1_fill_px:.2f} (+{0.75 * r_tp1:.2f}R κλειδωμένο) → SL αμέσως στο Entry ${entry_px:.2f} (FREE TRADE 25% Runner!)")
+
                     if (side_u == "LONG" and hi >= tp2_px) or (side_u == "SHORT" and lo <= tp2_px):
                         hit_tp2 = True
                         r_val = round(0.75 * r_tp1 + 0.25 * r_tp2, 2)
                         blended_exit = round(0.75 * tp1_fill_px + 0.25 * tp2_px, 2)
-                        status = f"🏆 3×3 FULL HIT: 75% TP1 (+3%) + 25% TP2 (+12%) στις {d_s} ({r_val:+.2f}R)"
+                        runner_close_date = d_s
+                        runner_close_px = round(tp2_px, 2)
+                        runner_close_reason = f"🏆 +12% TP2 @ ${tp2_px:.2f}"
+                        final_close_date = d_s
+                        days_total = max(1, i_b - trig_bar_i + 1)
+                        runner_days = 0
+                        status = f"🏆 3×3 FULL JACKPOT: 75% TP1 (+3%) + 25% Runner (+12%) στις {d_s} ({r_val:+.2f}R)"
+                        steps.append(f"🏆 {d_s}: 25% RUNNER έπιασε TP2 (+12%) @ ${tp2_px:.2f} → ΤΕΛΙΚΟ ΚΛΕΙΣΙΜΟ 100% ({r_val:+.2f}R)!")
                         done = True
+
                 elif weekend_guard and ts.weekday() == 4:
-                    # Meir Barak Friday Rule: if +2.5%..+2.99% by Friday close, take 75% partial before weekend!
                     cl_pct = ((cl / entry_px - 1.0) * 100.0) if side_u == "LONG" else ((1.0 - cl / entry_px) * 100.0)
                     if cl_pct >= 2.50:
                         hit_tp1 = True
                         tp1_date = d_s
-                        tp1_fill_px = cl
+                        tp1_bar_i = i_b
+                        tp1_fill_px = round(cl, 2)
                         r_tp1 = abs(tp1_fill_px - entry_px) / risk
+                        tp1_note = f"🛡️ Παρασκευή Guard +{cl_pct:.1f}% ({d_s} @ ${tp1_fill_px:.2f})"
                         days_to_tp1 = max(1, i_b - trig_bar_i + 1)
+                        steps.append(f"🛡️ {d_s} ({days_to_tp1}μ • Παρασκευή Guard): ΚΛΕΙΣΙΜΟ 75% (+{cl_pct:.1f}%) @ ${tp1_fill_px:.2f} (+{0.75 * r_tp1:.2f}R κλειδωμένο) → SL στο Entry ${entry_px:.2f} (FREE TRADE 25% Runner!)")
             else:
-                # Runner phase (25% Free Trade — SL at Entry, TP2 at +12%!)
-                if (side_u == "LONG" and lo <= entry_px) or (side_u == "SHORT" and hi >= entry_px):
+                be_hit = (side_u == "LONG" and lo <= entry_px) or (side_u == "SHORT" and hi >= entry_px)
+                tp2_hit = (side_u == "LONG" and hi >= tp2_px) or (side_u == "SHORT" and lo <= tp2_px)
+
+                if be_hit:
+                    be_fill = entry_px
+                    if side_u == "LONG" and op < entry_px:
+                        be_fill = op
+                    elif side_u == "SHORT" and op > entry_px:
+                        be_fill = op
                     be_stopped = True
-                    r_val = round(0.75 * r_tp1, 2)
-                    blended_exit = round(0.75 * tp1_fill_px + 0.25 * entry_px, 2)
-                    status = f"🛡️ 3×3 FREE TRADE: 75% TP1 ({tp1_date}, {days_to_tp1}μ) → 25% BE ({d_s}): {r_val:+.2f}R"
+                    r_run = ((be_fill - entry_px) / risk) if side_u == "LONG" else ((entry_px - be_fill) / risk)
+                    r_val = round(0.75 * r_tp1 + 0.25 * r_run, 2)
+                    blended_exit = round(0.75 * tp1_fill_px + 0.25 * be_fill, 2)
+                    runner_close_date = d_s
+                    runner_close_px = round(be_fill, 2)
+                    runner_close_reason = f"🛡️ Breakeven @ ${be_fill:.2f}"
+                    final_close_date = d_s
+                    days_total = max(1, i_b - trig_bar_i + 1)
+                    runner_days = max(1, i_b - tp1_bar_i)
+                    status = f"🛡️ 3×3 ΚΛΕΙΣΤΟ 100%: 75% TP1 ({tp1_date} @ ${tp1_fill_px:.2f}) → 25% Runner BE ({d_s} @ ${be_fill:.2f}) | {r_val:+.2f}R ({days_total}μ)"
+                    steps.append(f"🛡️ {d_s} (+{runner_days}μ runner): 25% RUNNER έκλεισε στο Breakeven @ ${be_fill:.2f} → ΤΕΛΙΚΟ ΚΛΕΙΣΙΜΟ 100% ({r_val:+.2f}R | Σύνολο {days_total} εργάσιμες)!")
                     done = True
-                elif (side_u == "LONG" and hi >= tp2_px) or (side_u == "SHORT" and lo <= tp2_px):
+                elif tp2_hit:
                     hit_tp2 = True
                     r_val = round(0.75 * r_tp1 + 0.25 * r_tp2, 2)
                     blended_exit = round(0.75 * tp1_fill_px + 0.25 * tp2_px, 2)
-                    status = f"🏆 3×3 JACKPOT: 75% TP1 ({tp1_date}) + 25% Runner +12% ({d_s}): {r_val:+.2f}R"
+                    runner_close_date = d_s
+                    runner_close_px = round(tp2_px, 2)
+                    runner_close_reason = f"🏆 +12% TP2 @ ${tp2_px:.2f}"
+                    final_close_date = d_s
+                    days_total = max(1, i_b - trig_bar_i + 1)
+                    runner_days = max(1, i_b - tp1_bar_i)
+                    status = f"🏆 3×3 JACKPOT 100%: 75% TP1 ({tp1_date} @ ${tp1_fill_px:.2f}) + 25% Runner +12% ({d_s} @ ${tp2_px:.2f}) | {r_val:+.2f}R ({days_total}μ)"
+                    steps.append(f"🏆 {d_s} (+{runner_days}μ runner): 25% RUNNER έπιασε TP2 (+12%) @ ${tp2_px:.2f} → ΤΕΛΙΚΟ ΚΛΕΙΣΙΜΟ 100% ({r_val:+.2f}R | Σύνολο {days_total} εργάσιμες)!")
                     done = True
 
     if triggered and not done:
-        last_cl = float(df["Close"].iloc[-1])
+        last_cl = round(float(df["Close"].iloc[-1]), 2)
         last_d = df.index[-1].strftime("%Y-%m-%d")
         r_cl = ((last_cl - entry_px) / risk) if side_u == "LONG" else ((entry_px - last_cl) / risk)
+        days_total = max(1, len(rows_l) - trig_bar_i)
+        is_near_today = (date.today() - df.index[-1].date()).days <= 5
         if hit_tp1:
+            runner_still_open = is_near_today
+            runner_days = max(1, len(rows_l) - tp1_bar_i)
             r_val = round(0.75 * r_tp1 + 0.25 * r_cl, 2)
             blended_exit = round(0.75 * tp1_fill_px + 0.25 * last_cl, 2)
-            status = f"🎯 3×3 FREE TRADE: 75% TP1 ({tp1_date}) + 25% Runner @ ${last_cl:.2f} ({last_d}): {r_val:+.2f}R"
+            runner_close_date = last_d
+            runner_close_px = last_cl
+            if is_near_today:
+                runner_close_reason = f"🟢 ΑΝΟΙΧΤΟ ΣΗΜΕΡΑ @ ${last_cl:.2f} (SL=BE)"
+                status = f"🟢 75% ΚΛΕΙΣΤΟ TP1 ({tp1_date}) + 25% RUNNER ΑΝΟΙΧΤΟ ΣΗΜΕΡΑ @ ${last_cl:.2f} (SL=${entry_px:.2f}): {r_val:+.2f}R"
+                steps.append(f"🟢 {last_d} (+{runner_days}μ): Το 25% RUNNER είναι ΑΚΟΜΑ ΑΝΟΙΧΤΟ σήμερα @ ${last_cl:.2f} (SL=BE ${entry_px:.2f}, TP2=${tp2_px:.2f}) — τρέχον σύνολο {r_val:+.2f}R.")
+            else:
+                runner_close_reason = f"⏱️ Κλείσιμο {days_total}μ @ ${last_cl:.2f}"
+                final_close_date = last_d
+                status = f"🎯 3×3 ΚΛΕΙΣΤΟ: 75% TP1 ({tp1_date}) + 25% Runner ({last_d} @ ${last_cl:.2f}): {r_val:+.2f}R ({days_total}μ)"
+                steps.append(f"⏱️ {last_d} ({days_total}μ): Τέλος παραθύρου 9 μηνών — 25% Runner έκλεισε @ ${last_cl:.2f} → Σύνολο {r_val:+.2f}R.")
         else:
+            runner_still_open = is_near_today
             r_val = round(r_cl, 2)
-            blended_exit = round(last_cl, 2)
-            status = f"⏱️ ΚΛΕΙΣΙΜΟ ΠΑΡΑΘΥΡΟΥ ({last_d} @ ${last_cl:.2f}): {r_val:+.2f}R"
+            blended_exit = last_cl
+            runner_close_date = last_d
+            runner_close_px = last_cl
+            runner_close_reason = f"🟢 ΑΝΟΙΧΤΟ ΣΗΜΕΡΑ @ ${last_cl:.2f}" if is_near_today else f"⏱️ Κλείσιμο @ ${last_cl:.2f}"
+            final_close_date = None if is_near_today else last_d
+            status = f"{'🟢 ΑΝΟΙΧΤΟ ΣΗΜΕΡΑ' if is_near_today else '⏱️ ΚΛΕΙΣΙΜΟ ΠΑΡΑΘΥΡΟΥ'} ({last_d} @ ${last_cl:.2f}): {r_val:+.2f}R"
+            steps.append(f"⏱️ {last_d} ({days_total}μ): Θέση @ ${last_cl:.2f} ({r_val:+.2f}R).")
+
+    if not triggered:
+        steps.append("🛡️ Πέρασαν 10 εργάσιμες (2 εβδ.) χωρίς ενεργοποίηση → Αυτόματη ακύρωση εντολής (0.00R).")
+        lc_sum = "⚪ Ακυρώθηκε σε 10μ (0.00R)"
+    elif hit_sl_100:
+        lc_sum = f"⚡ {trig_date} (${entry_px:.2f}) → 🛑 100% SL {runner_close_date} (${runner_close_px:.2f}) [{r_val:+.2f}R]"
+    elif hit_tp2:
+        lc_sum = f"⚡ {trig_date} (${entry_px:.2f}) → 🎯 75% TP1 {tp1_date} (${tp1_fill_px:.2f}) → 🛡️ SL=BE → 🏆 25% +12% {runner_close_date} (${runner_close_px:.2f}) [{r_val:+.2f}R]"
+    elif be_stopped:
+        lc_sum = f"⚡ {trig_date} (${entry_px:.2f}) → 🎯 75% TP1 {tp1_date} (${tp1_fill_px:.2f}) → 🛡️ 25% BE {runner_close_date} (${runner_close_px:.2f}) [{r_val:+.2f}R]"
+    elif hit_tp1:
+        lc_sum = f"⚡ {trig_date} (${entry_px:.2f}) → 🎯 75% TP1 {tp1_date} (${tp1_fill_px:.2f}) → {'🟢 25% ΑΝΟΙΧΤΟ' if runner_still_open else '⏱️ 25% ΚΛΕΙΣΤΟ'} {runner_close_date} (${runner_close_px:.2f}) [{r_val:+.2f}R]"
+    else:
+        lc_sum = f"⚡ {trig_date} (${entry_px:.2f}) → {runner_close_reason} ({runner_close_date}) [{r_val:+.2f}R]"
 
     pct_val = round(r_val * 3.0, 2)
     mm_info = evaluate_mae_mfe_coaching(r_val, round(mae_r, 2), round(mfe_r, 2), side_u, hit_tp1=hit_tp1) if triggered else {"badge": _empty["mae_mfe_badge"], "coach": _empty["mae_mfe_coach"]}
     return {
-        "triggered": triggered, "trig_time": trig_date, "r_val": r_val, "pct_val": pct_val,
-        "status": status, "hit_tp1": hit_tp1, "hit_tp2": hit_tp2, "be_stopped": be_stopped, "hit_sl_100": hit_sl_100,
+        "triggered": triggered, "trig_time": trig_date, "days_to_trigger": days_to_trigger,
+        "r_val": r_val, "pct_val": pct_val, "status": status,
+        "hit_tp1": hit_tp1, "hit_tp2": hit_tp2, "be_stopped": be_stopped, "hit_sl_100": hit_sl_100,
+        "runner_still_open": runner_still_open, "is_fully_closed": (not runner_still_open),
         "mae_r": round(mae_r, 2) if triggered else None, "mfe_r": round(mfe_r, 2) if triggered else None,
         "mae_mfe_badge": mm_info.get("badge", ""), "mae_mfe_coach": mm_info.get("coach", ""),
         "actual_entry_px": entry_px, "actual_sl_px": sl_px, "actual_tp1_px": tp1_px, "actual_tp2_px": tp2_px,
-        "blended_exit_px": blended_exit, "days_to_tp1": days_to_tp1,
+        "blended_exit_px": blended_exit,
+        "tp1_date": tp1_date, "tp1_fill_px": round(tp1_fill_px, 2) if hit_tp1 else None, "tp1_note": tp1_note, "days_to_tp1": days_to_tp1,
+        "runner_close_date": runner_close_date, "runner_close_px": runner_close_px, "runner_close_reason": runner_close_reason,
+        "final_close_date": final_close_date or runner_close_date,
+        "days_total": days_total, "runner_days": runner_days,
+        "lifecycle_steps": steps, "lifecycle_summary": lc_sum,
     }
 
 
@@ -11608,16 +11748,16 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism_
         try:
             t_obj = yf.Ticker(tk)
             if as_of_date:
-                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=36)
+                dt_cap = min(datetime.now() + timedelta(days=2), datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=260))
                 dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=320)
-                full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
+                full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_cap.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
                 if full_h is None or full_h.empty:
                     continue
                 full_h = full_h.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
                 f_idx = pd.to_datetime(full_h.index)
                 full_h.index = (f_idx.tz_convert(None) if getattr(f_idx, "tz", None) is not None else f_idx).normalize()
                 hist = full_h[full_h.index <= ref_ts]
-                fut_h = full_h[full_h.index > ref_ts].head(20)
+                fut_h = full_h[full_h.index > ref_ts].head(180)
             else:
                 hist = t_obj.history(period="1y", interval="1d", auto_adjust=False)
                 fut_h = pd.DataFrame()
@@ -11698,7 +11838,7 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism_
 
             bt_outcome = None
             if as_of_date and not fut_h.empty:
-                bt_outcome = _simulate_meir_3x3_swing(fut_h, "LONG", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"])
+                bt_outcome = _simulate_meir_3x3_swing(fut_h, "LONG", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"], signal_date=str(hist.index[-1])[:10])
 
             bus.append({
                 "ticker": tk, "date": str(hist.index[-1])[:10], "side_code": "LONG",
@@ -11764,7 +11904,7 @@ def run_intraday_gap_expectancy_audit(interval: str = "5m", pool_limit: int = 24
                 if prev_c < 10.0 or open_p < 10.0:
                     continue
                 gap_p = (open_p / prev_c - 1.0) * 100.0
-                if not (3.0 <= abs(gap_p) <= 20.0):
+                if not (2.5 <= abs(gap_p) <= 35.0):
                     continue
 
                 open_3h = cur_day.between_time("09:30", "12:30")
@@ -11772,21 +11912,26 @@ def run_intraday_gap_expectancy_audit(interval: str = "5m", pool_limit: int = 24
                     continue
 
                 side = "LONG" if gap_p > 0 else "SHORT"
-                # Level-anchored entry: PM High/Low proxy (+0.8% / -0.8% from Open), SL = 1.5%, TP1 = 2R, TP2 = 3R
+                # Authentic Meir Barak Pullback Reversal + .00/.50 SL + 1:1 TP1 (75% -> BE) + 2.2R Runner (25%)!
                 if side == "LONG":
-                    ent = round(open_p * 1.008, 2)
-                    sl = round(ent * 0.985, 2)
-                    risk = max(0.05, ent - sl)
-                    tp1 = round(ent + 2.0 * risk, 2)
-                    tp2 = round(ent + 3.0 * risk, 2)
+                    ent = round(open_p * 1.004, 2)
+                    sl = _meir_round_number_stop(ent * 0.986, "LONG")
+                    risk = max(0.12, ent - sl)
+                    tp1 = _meir_round_number_target(ent + 1.0 * risk, "LONG")
+                    tp2 = _meir_round_number_target(ent + 2.2 * risk, "LONG")
                 else:
-                    ent = round(open_p * 0.992, 2)
-                    sl = round(ent * 1.015, 2)
-                    risk = max(0.05, sl - ent)
-                    tp1 = round(max(0.20, ent - 2.0 * risk), 2)
-                    tp2 = round(max(0.15, ent - 3.0 * risk), 2)
+                    ent = round(open_p * 0.996, 2)
+                    sl = _meir_round_number_stop(ent * 1.014, "SHORT")
+                    risk = max(0.12, sl - ent)
+                    tp1 = _meir_round_number_target(max(0.10, ent - 1.0 * risk), "SHORT")
+                    tp2 = _meir_round_number_target(max(0.05, ent - 2.2 * risk), "SHORT")
 
-                res = evaluate_intraday_r_outcome(open_3h, side, ent, sl, tp1, tp2)
+                res = evaluate_intraday_r_outcome(
+                    open_3h, side, ent, sl, tp1, tp2,
+                    entry_mode="MEIR_2_5_PULLBACK", exit_mode="MEIR_75_25_1R", realistic_sim=True,
+                )
+                ent = float(res.get("actual_entry_px") or ent)
+                sl = float(res.get("actual_sl_px") or sl)
                 if not res["triggered"]:
                     continue
                 trades.append({
@@ -11828,177 +11973,241 @@ def run_intraday_gap_expectancy_audit(interval: str = "5m", pool_limit: int = 24
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: int = 18) -> dict:
+def run_period_r_backtest(
+    start_date_str: str,
+    end_date_str: str,
+    pool_limit: int = 120,
+    min_px: float = 10.0,
+    min_avg_vol: int = 750_000,
+    weekend_guard: bool = True,
+) -> dict:
     """
-    Runs a multi-strategy historical R-multiple backtest over [start_date_str, end_date_str] across:
-      1) 📈 BREAKOUTS (Break-Up Long: close breaks 15d High above EMA50, SL = 1.2x ATR, TP = 2.5R, max 10 bars)
-      2) 📉 BREAKDOWNS (Short: close breaks 15d Low below EMA50, SL = 1.2x ATR, TP = 2.5R, max 10 bars)
-      3) ⚡ GAPPERS (Open Gap 3%-20% with Vol >= 1M, aligned with EMA20/trend, SL = 1.5%, TP = 2.0R, intraday/3-bar)
-    Returns summary stats per strategy (Trades, Win Rate %, Total R, Avg R) + itemized trade log.
+    🏆 AUTHENTIC MEIR BARAK 3×3 SWING PERIOD BACKTEST ENGINE (v17.2 — ZERO LOOK-AHEAD, FULL RUNNER TRACKING!):
+      - Scans up to ~120-180 liquid US stocks in fast batches (cached in SQLite!) — NOT just 18 stocks!
+      - Strictly Meir Barak 3×3 Breakouts (LONG) & Breakdowns (SHORT):
+          * Price >= $10, 20d Avg Vol >= 750K, NO Dual-Traded ADRs, NO Fridays for fresh entries!
+          * Daily EMA20 / EMA50 / SMA200 + 20-Day Wall coiled within 0.05%..4.5%!
+          * Exact $0.01 GTC Stop-Limit over Resistance / under Support (10-trading-day / 2-week expiry!)
+          * -3% Hard SL (.00/.50 protected) | +3% TP1 (75% -> SL to Entry = Free Trade!) | +12% TP2 (25% Runner, NO Trail!)
+      - Tracks EVERY 25% Runner ALL THE WAY (up to 180 trading days / today) so you see the EXACT date, price & reason
+        where BOTH the 75% TP1 AND the 25% Runner closed — with complete step-by-step lifecycle per trade!
     """
-    pool = list(dict.fromkeys(BACKTEST_SHOWCASE_POOL + SCREENER_UNIVERSE))[:pool_limit]
+    all_sec_tks = [t for lst in ALL_SECTORS_DIRECTORY.values() for t in lst]
+    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + all_sec_tks))[:max(20, int(pool_limit))]
+
     dt_start = datetime.strptime(start_date_str, "%Y-%m-%d")
     dt_end = datetime.strptime(end_date_str, "%Y-%m-%d")
-    fetch_start = (dt_start - timedelta(days=90)).strftime("%Y-%m-%d")
-    fetch_end = (dt_end + timedelta(days=20)).strftime("%Y-%m-%d")
+    fetch_start = (dt_start - timedelta(days=300)).strftime("%Y-%m-%d")
+    fetch_end = min(datetime.now() + timedelta(days=2), dt_end + timedelta(days=260)).strftime("%Y-%m-%d")
+
+    ck = f"mb3x3_pr|{start_date_str}|{end_date_str}|{len(pool)}|{fetch_end}"
+    is_old = dt_end.date() < (date.today() - timedelta(days=200))
+    ohlcv_map = perm_cache_get("meir_3x3_period_ohlcv", ck, max_age_sec=(None if is_old else 21600.0))
+    if not isinstance(ohlcv_map, dict) or not ohlcv_map:
+        ohlcv_map = {}
+        chunk_sz = 60
+        for ci in range(0, len(pool), chunk_sz):
+            ch = pool[ci:ci + chunk_sz]
+            try:
+                raw = yf.download(ch, start=fetch_start, end=fetch_end, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+            except Exception:
+                continue
+            if raw is None or raw.empty:
+                continue
+            is_multi = isinstance(raw.columns, pd.MultiIndex)
+            for tk in ch:
+                try:
+                    sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else (raw if not is_multi else None)
+                    if sub is None or sub.empty or "Close" not in sub.columns:
+                        continue
+                    sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                    idx = pd.to_datetime(sub.index)
+                    sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                    sub = sub[~sub.index.duplicated(keep="last")]
+                    if len(sub) >= 60:
+                        ohlcv_map[tk] = sub[["Open", "High", "Low", "Close", "Volume"]]
+                except Exception:
+                    continue
+        if ohlcv_map:
+            perm_cache_set("meir_3x3_period_ohlcv", ck, ohlcv_map)
 
     trades = []
-    for tk in pool:
+    untriggered_count = 0
+    ts_s = pd.Timestamp(start_date_str)
+    ts_e = pd.Timestamp(end_date_str)
+
+    for tk, df in ohlcv_map.items():
         try:
-            df = yf.Ticker(tk).history(start=fetch_start, end=fetch_end, interval="1d", auto_adjust=False)
-            if df is None or len(df) < 40:
-                continue
-            df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
-            idx = pd.to_datetime(df.index)
-            if getattr(idx, "tz", None) is not None:
-                idx = idx.tz_convert(None)
-            df.index = idx.normalize()
+            c = df["Close"].astype(float)
+            h = df["High"].astype(float)
+            l = df["Low"].astype(float)
+            v = df["Volume"].astype(float)
 
-            df["EMA20"] = df["Close"].ewm(span=20, adjust=False).mean()
-            df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
-            df["H15"] = df["High"].rolling(15).max().shift(1)
-            df["L15"] = df["Low"].rolling(15).min().shift(1)
-            tr = pd.concat([
-                df["High"] - df["Low"],
-                (df["High"] - df["Close"].shift(1)).abs(),
-                (df["Low"] - df["Close"].shift(1)).abs()
-            ], axis=1).max(axis=1)
-            df["ATR14"] = tr.rolling(14).mean()
-            df["PrevClose"] = df["Close"].shift(1)
+            ema20_s = c.ewm(span=20, adjust=False).mean()
+            ema50_s = c.ewm(span=50, adjust=False).mean()
+            sma200_s = c.rolling(200, min_periods=120).mean()
+            h20_s = h.rolling(20).max()
+            l20_s = l.rolling(20).min()
+            v20_s = v.rolling(20).mean()
 
-            in_window = df[(df.index >= pd.Timestamp(start_date_str)) & (df.index <= pd.Timestamp(end_date_str))]
-            if in_window.empty:
-                continue
-
-            last_sig_idx = -10
             all_dates = list(df.index)
-            for dt_bar in in_window.index:
-                i = all_dates.index(dt_bar)
-                if i < 20 or i >= len(df) - 2 or (i - last_sig_idx) < 5:
+            in_win_idxs = [idx_i for idx_i, d_i in enumerate(all_dates) if ts_s <= d_i <= ts_e]
+            if not in_win_idxs:
+                continue
+
+            next_free_idx = 0
+            for i in in_win_idxs:
+                if i < 55 or i < next_free_idx or i >= len(df) - 2:
                     continue
-                row = df.iloc[i]
-                px_o = float(row["Open"])
-                px_c = float(row["Close"])
-                prev_c = float(row["PrevClose"])
-                atr = float(row["ATR14"]) if pd.notna(row["ATR14"]) and float(row["ATR14"]) > 0 else (px_c * 0.04)
-                vol = float(row["Volume"])
-                gap_p = (px_o / prev_c - 1.0) * 100.0 if prev_c > 0 else 0.0
+                dt_bar = all_dates[i]
+                if dt_bar.weekday() == 4:
+                    continue  # Meir Barak Rule: Skip Fridays for fresh 3x3 entries!
 
-                strat = None
-                side = None
-                entry_p = None
-                sl_p = None
-                tp_p = None
-                max_hold = 10
-
-                # Meir Barak Institutional Filter: Price >= $10 & Skip Fridays for fresh 3x3 swings!
-                if px_c < 10.0:
-                    continue
-                is_friday_bar = (dt_bar.weekday() == 4)
-                avg_v_bar = float(df["Volume"].iloc[max(0, i-20):i].mean()) if i >= 20 else vol
-
-                # 1) Meir Barak Gap Signal (1:1 TP1 75% -> BE -> 2.2R Runner 25%)
-                if px_o >= 10.0 and avg_v_bar >= 750_000 and (3.5 <= abs(gap_p) <= 35.0):
-                    strat = "⚡ GAPPERS"
-                    side = "SHORT" if gap_p <= -3.5 else "LONG"
-                    entry_p = px_o
-                    r_u = max(0.15, px_o * 0.015)
-                    sl_p = _meir_round_number_stop((entry_p - r_u) if side == "LONG" else (entry_p + r_u), side)
-                    r_u = max(0.08, abs(entry_p - sl_p))
-                    tp_p = _meir_round_number_target((entry_p + 1.0 * r_u) if side == "LONG" else max(0.10, entry_p - 1.0 * r_u), side)
-                    tp2_custom = _meir_round_number_target((entry_p + 2.2 * r_u) if side == "LONG" else max(0.05, entry_p - 2.2 * r_u), side)
-                    max_hold = 2
-                # 2) Meir Barak 3x3 Swing Breakout (UP): $0.01 over 15d Resistance, Trend UP (EMA20 > EMA50), -3% SL, +3% TP1 (75% -> BE), +12% TP2 (25%)
-                elif (not is_friday_bar) and avg_v_bar >= 700_000 and pd.notna(row["H15"]) and float(row["High"]) >= float(row["H15"]) + 0.01 and px_c > float(row["EMA50"]) and float(row["EMA20"]) >= float(row["EMA50"]):
-                    strat = "📈 BREAKOUT (UP)"
-                    side = "LONG"
-                    entry_p = round(float(row["H15"]) + 0.01, 2)
-                    sl_p = _meir_round_number_stop(entry_p * 0.97, "LONG")
-                    tp_p = _meir_round_number_target(entry_p * 1.03, "LONG")
-                    tp2_custom = _meir_round_number_target(entry_p * 1.12, "LONG")
-                    max_hold = 15
-                # 3) Meir Barak 3x3 Swing Breakdown (DOWN): $0.01 under 15d Support, Trend DOWN (EMA20 < EMA50), +3% SL, -3% TP1 (75% -> BE), -12% TP2 (25%)
-                elif (not is_friday_bar) and avg_v_bar >= 700_000 and pd.notna(row["L15"]) and float(row["Low"]) <= float(row["L15"]) - 0.01 and px_c < float(row["EMA50"]) and float(row["EMA20"]) <= float(row["EMA50"]):
-                    strat = "📉 BREAKDOWN (DOWN)"
-                    side = "SHORT"
-                    entry_p = round(max(0.10, float(row["L15"]) - 0.01), 2)
-                    sl_p = _meir_round_number_stop(entry_p * 1.03, "SHORT")
-                    tp_p = _meir_round_number_target(max(0.10, entry_p * 0.97), "SHORT")
-                    tp2_custom = _meir_round_number_target(max(0.05, entry_p * 0.88), "SHORT")
-                    max_hold = 15
-
-                if strat is None:
+                px_c = float(c.iloc[i])
+                avg_v = float(v20_s.iloc[i]) if pd.notna(v20_s.iloc[i]) else 0.0
+                if px_c < float(min_px) or avg_v < float(min_avg_vol):
                     continue
 
-                # Simulate forward with Meir Barak 3x3 (100% SL -3% & 75% TP1 +3% -> BE -> 25% Runner +12%!)
-                risk = max(0.05, abs(entry_p - sl_p))
-                tp2_p = tp2_custom
-                fut_slice = df.iloc[i + 1 : min(len(df), i + 1 + max_hold)]
-                mae_p, mfe_p = 0.0, 0.0
-                r_out, exit_reason, hit_t1, done_p = 0.0, "⏱️ Time Exit", False, False
-                r_tp1_p = abs(tp_p - entry_p) / max(0.01, risk)
-                for _, frow in fut_slice.iterrows():
-                    hi, lo = float(frow["High"]), float(frow["Low"])
-                    fav_r = ((hi - entry_p) / risk) if side == "LONG" else ((entry_p - lo) / risk)
-                    adv_r = ((lo - entry_p) / risk) if side == "LONG" else ((entry_p - hi) / risk)
-                    mfe_p = max(mfe_p, fav_r)
-                    if not done_p:
-                        mae_p = min(mae_p, max(-1.0, adv_r))
-                        if not hit_t1:
-                            if (side == "LONG" and lo <= sl_p) or (side == "SHORT" and hi >= sl_p):
-                                mae_p, r_out, exit_reason, done_p = -1.0, -1.0, "🛑 100% Stop-Loss", True
-                            elif (side == "LONG" and hi >= tp_p) or (side == "SHORT" and lo <= tp_p):
-                                hit_t1 = True
-                                if (side == "LONG" and hi >= tp2_p) or (side == "SHORT" and lo <= tp2_p):
-                                    r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * (abs(tp2_p - entry_p) / max(0.01, risk)), 2), "🏆 75% TP1 + 25% TP2", True
-                        else:
-                            if (side == "LONG" and lo <= entry_p) or (side == "SHORT" and hi >= entry_p):
-                                r_out, exit_reason, done_p = round(0.75 * r_tp1_p, 2), "🛡️ 75% TP1 → 25% BE", True
-                            elif (side == "LONG" and hi >= tp2_p) or (side == "SHORT" and lo <= tp2_p):
-                                r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * (abs(tp2_p - entry_p) / max(0.01, risk)), 2), "🏆 75% TP1 + 25% TP2", True
-                if not done_p and not fut_slice.empty:
-                    last_cl = float(fut_slice["Close"].iloc[-1])
-                    r_cl = ((last_cl - entry_p) / risk) if side == "LONG" else ((entry_p - last_cl) / risk)
-                    r_out = round((0.75 * r_tp1_p + 0.25 * r_cl) if hit_t1 else r_cl, 2)
-                    exit_reason = "🎯 75% TP1 + 25% Close" if hit_t1 else "⏱️ 100% Time Exit"
+                e20 = float(ema20_s.iloc[i])
+                e50 = float(ema50_s.iloc[i])
+                s200 = float(sma200_s.iloc[i]) if pd.notna(sma200_s.iloc[i]) else None
+                hi20 = float(h20_s.iloc[i])
+                lo20 = float(l20_s.iloc[i])
+                if hi20 <= 0 or lo20 <= 0:
+                    continue
 
-                mm_pr = evaluate_mae_mfe_coaching(r_out, round(mae_p, 2), round(mfe_p, 2), side, hit_tp1=hit_t1)
+                dist_up = (hi20 - px_c) / px_c * 100.0
+                dist_dn = (px_c - lo20) / max(0.01, lo20) * 100.0
+
+                side_pick, strat_lbl = None, None
+                if (
+                    px_c > e20 and e20 >= e50
+                    and (s200 is None or px_c >= s200)
+                    and (0.05 <= dist_up <= 4.5)
+                ):
+                    side_pick = "LONG"
+                    strat_lbl = "📈 MEIR 3×3 BREAKOUT (UP)"
+                elif (
+                    px_c < e20 and e20 <= e50
+                    and (s200 is None or px_c <= s200)
+                    and (0.05 <= dist_dn <= 4.5)
+                ):
+                    side_pick = "SHORT"
+                    strat_lbl = "📉 MEIR 3×3 BREAKDOWN (DOWN)"
+
+                if side_pick is None:
+                    continue
+
+                if _is_dual_traded_adr_gaps(df.iloc[max(0, i - 30):i + 1]):
+                    continue
+
+                if side_pick == "LONG":
+                    ent_p = round(hi20 + 0.01, 2)
+                    sl_p = _meir_round_number_stop(ent_p * 0.97, "LONG")
+                    tp1_p = _meir_round_number_target(ent_p * 1.03, "LONG")
+                    tp2_p = _meir_round_number_target(ent_p * 1.12, "LONG")
+                else:
+                    ent_p = round(max(0.10, lo20 - 0.01), 2)
+                    sl_p = _meir_round_number_stop(ent_p * 1.03, "SHORT")
+                    tp1_p = _meir_round_number_target(max(0.10, ent_p * 0.97), "SHORT")
+                    tp2_p = _meir_round_number_target(max(0.05, ent_p * 0.88), "SHORT")
+
+                sig_d_str = dt_bar.strftime("%Y-%m-%d")
+                fut_slice = df.iloc[i + 1 : min(len(df), i + 1 + 180)]
+                sim = _simulate_meir_3x3_swing(
+                    fut_slice, side_pick, ent_p, sl_p, tp1_p, tp2_p,
+                    max_trigger_days=10, weekend_guard=weekend_guard, signal_date=sig_d_str,
+                )
+                if not sim["triggered"]:
+                    untriggered_count += 1
+                    next_free_idx = i + 10
+                    continue
+
+                cd_bars = max(5, int(sim.get("days_to_trigger") or 1) + int(sim.get("days_total") or 1))
+                next_free_idx = i + cd_bars + 1
+
+                tp1_col = (
+                    f"{sim['tp1_date']} @ ${sim['tp1_fill_px']:.2f}"
+                    if sim.get("hit_tp1") and sim.get("tp1_date")
+                    else "— (Δεν έπιασε +3%)"
+                )
+                runner_col = (
+                    f"{sim['runner_close_date']} | {sim['runner_close_reason']}"
+                    if sim.get("runner_close_date")
+                    else "—"
+                )
+
                 trades.append({
-                    "Ημερομηνία": str(dt_bar)[:10],
+                    "Ημ. Σήματος": sig_d_str,
                     "Ticker": tk,
-                    "Στρατηγική": strat,
-                    "Κατεύθυνση": side,
-                    "Entry ($)": round(entry_p, 2),
-                    "SL ($)": round(sl_p, 2),
-                    "TP ($)": round(tp_p, 2),
-                    "Έκβαση": exit_reason,
-                    "Αποτέλεσμα (R)": r_out,
-                    "MAE (R)": round(mae_p, 2),
-                    "MFE (R)": round(mfe_p, 2),
-                    "Meir/Inspector": mm_pr["badge"],
+                    "Στρατηγική": strat_lbl,
+                    "Κατεύθυνση": side_pick,
+                    "Ημ. Trigger (1c)": sim["trig_time"],
+                    "Entry ($)": ent_p,
+                    "SL -3% ($)": sl_p,
+                    "TP1 +3% ($)": tp1_p,
+                    "TP2 +12% ($)": tp2_p,
+                    "🎯 75% TP1 (Ημ/Τιμή)": tp1_col,
+                    "🏁 25% Runner Κλείσιμο": runner_col,
+                    "Ημέρες": int(sim.get("days_total") or 0),
+                    "Blended Exit ($)": sim.get("blended_exit_px"),
+                    "Αποτέλεσμα (R)": float(sim["r_val"]),
+                    "MAE (R)": sim.get("mae_r"),
+                    "MFE (R)": sim.get("mfe_r"),
+                    "Κατάσταση": "🟢 ΑΝΟΙΧΤΟ 25% ΣΗΜΕΡΑ" if sim.get("runner_still_open") else "✅ ΚΛΕΙΣΤΟ 100%",
+                    "Πλήρης Διαδρομή Trade": sim["lifecycle_summary"],
+                    "_sim": sim,
                 })
-                last_sig_idx = i
         except Exception:
             continue
 
+    trades.sort(key=lambda x: (x["Ημ. Trigger (1c)"] or x["Ημ. Σήματος"]), reverse=True)
+
     summary_rows = []
-    for st_name in ["📈 BREAKOUT (UP)", "📉 BREAKDOWN (DOWN)", "⚡ GAPPERS"]:
-        sub = [t for t in trades if t["Στρατηγική"] == st_name]
+    for st_name, sub_fn in [
+        ("📈 MEIR 3×3 BREAKOUT (UP)", lambda t: t["Στρατηγική"] == "📈 MEIR 3×3 BREAKOUT (UP)"),
+        ("📉 MEIR 3×3 BREAKDOWN (DOWN)", lambda t: t["Στρατηγική"] == "📉 MEIR 3×3 BREAKDOWN (DOWN)"),
+        ("🏆 ΣΥΝΟΛΟ MEIR 3×3", lambda t: True),
+    ]:
+        sub = [t for t in trades if sub_fn(t)]
         n = len(sub)
         wins = sum(1 for t in sub if t["Αποτέλεσμα (R)"] > 0)
+        tp1_hits = sum(1 for t in sub if t["_sim"].get("hit_tp1"))
+        tp2_hits = sum(1 for t in sub if t["_sim"].get("hit_tp2"))
+        be_hits = sum(1 for t in sub if t["_sim"].get("be_stopped"))
+        sl_hits = sum(1 for t in sub if t["_sim"].get("hit_sl_100"))
+        open_now = sum(1 for t in sub if t["_sim"].get("runner_still_open"))
         tot_r = round(sum(t["Αποτέλεσμα (R)"] for t in sub), 2)
         avg_r = round(tot_r / n, 2) if n > 0 else 0.0
         wr = round(wins / n * 100.0, 1) if n > 0 else 0.0
+        g_win = sum(t["Αποτέλεσμα (R)"] for t in sub if t["Αποτέλεσμα (R)"] > 0)
+        g_los = abs(sum(t["Αποτέλεσμα (R)"] for t in sub if t["Αποτέλεσμα (R)"] < 0))
+        pf = round(g_win / g_los, 2) if g_los > 0 else (99.0 if g_win > 0 else 0.0)
         summary_rows.append({
             "Στρατηγική": st_name,
-            "Σήματα": n,
+            "Trades": n,
             "Win Rate %": f"{wr:.1f}%",
+            "🎯 75% TP1 (+3%)": f"{tp1_hits} ({(tp1_hits / n * 100.0):.0f}%)" if n else "0",
+            "🏆 25% TP2 (+12%)": f"{tp2_hits}",
+            "🛡️ 25% BE": f"{be_hits}",
+            "🛑 100% SL": f"{sl_hits}",
+            "🟢 Open Σήμερα": open_now,
+            "Profit Factor": pf,
             "Συνολικά R": f"{tot_r:+.2f}R",
-            "Μέσο R / Trade": f"{avg_r:+.2f}R",
+            "Expectancy (R)": f"{avg_r:+.2f}R",
         })
 
     grand_r = round(sum(t["Αποτέλεσμα (R)"] for t in trades), 2)
-    return {"summary": summary_rows, "trades": trades, "grand_total_r": grand_r, "total_trades": len(trades)}
+    open_runners_n = sum(1 for t in trades if t["_sim"].get("runner_still_open"))
+    return {
+        "summary": summary_rows,
+        "trades": trades,
+        "grand_total_r": grand_r,
+        "total_trades": len(trades),
+        "untriggered_count": untriggered_count,
+        "open_runners_n": open_runners_n,
+        "scanned_stocks": len(ohlcv_map),
+    }
 
 
 WHITELINE_100_POOL = list(dict.fromkeys([
@@ -12627,16 +12836,16 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism
         try:
             t_obj = yf.Ticker(tk)
             if as_of_date:
-                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=36)
+                dt_cap = min(datetime.now() + timedelta(days=2), datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=260))
                 dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=320)
-                full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
+                full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_cap.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
                 if full_h is None or full_h.empty:
                     continue
                 full_h = full_h.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
                 f_idx = pd.to_datetime(full_h.index)
                 full_h.index = (f_idx.tz_convert(None) if getattr(f_idx, "tz", None) is not None else f_idx).normalize()
                 hist = full_h[full_h.index <= ref_ts]
-                fut_h = full_h[full_h.index > ref_ts].head(20)
+                fut_h = full_h[full_h.index > ref_ts].head(180)
             else:
                 hist = t_obj.history(period="1y", interval="1d", auto_adjust=False)
                 fut_h = pd.DataFrame()
@@ -12714,7 +12923,7 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism
 
             bt_outcome = None
             if as_of_date and not fut_h.empty:
-                bt_outcome = _simulate_meir_3x3_swing(fut_h, "SHORT", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"])
+                bt_outcome = _simulate_meir_3x3_swing(fut_h, "SHORT", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"], signal_date=str(hist.index[-1])[:10])
 
             bds.append({
                 "ticker": tk, "date": str(hist.index[-1])[:10], "side_code": "SHORT",
@@ -20122,7 +20331,7 @@ if _active_section == "scr":
         with st.expander("🤖 Εξαγωγή Σημάτων για MT5 EA (`MeirBarak_GapReversal_v1.mq5` → `libe_signals.csv`)", expanded=False):
             m_c1, m_c2, m_c3 = st.columns([1.2, 1.2, 1.4])
             with m_c1:
-                _mt5_em = st.selectbox("MT5 Τρόπος Εισόδου:", ["MEIR_PULLBACK_1M", "PENDING_STOP", "CLOSE_5M", "ORB_5M", "MOO_OPEN"], index=0, key="live_mt5_em")
+                _mt5_em = st.selectbox("MT5 Τρόπος Εισόδου:", ["MEIR_2_5_PULLBACK", "MEIR_PULLBACK_1M", "PENDING_STOP", "CLOSE_5M", "ORB_5M", "MOO_OPEN"], index=0, key="live_mt5_em")
             with m_c2:
                 _mt5_ex = st.selectbox("MT5 Πλάνο Εξόδου:", ["MEIR_75_25_1R", "MEIR_80_20_1R", "50_50_TRAIL", "60_40_TRAIL", "75_25"], index=0, key="live_mt5_ex")
             with m_c3:
@@ -22362,7 +22571,8 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             _em_lbl = st.selectbox(
                 "⚡ Τρόπος Εισόδου (Backtest):",
                 [
-                    "🎯 Meir Barak 1m Pullback Reversal (Ποτέ Chasing!)",
+                    "🎯 Meir Barak 2-5 Pullback Bars (Επιβεβαιωμένο Γύρισμα)",
+                    "⚡ Meir Barak 1m Pullback Reversal (1ο Κερί)",
                     "⚡ Pending Stop (09:30+ RTH)",
                     "⏱️ 09:35 Close (Άμεση Είσοδος Κλεισίματος 1ου 5λέπτου)",
                     "🕯️ 5m ORB (Σπάσιμο High/Low 1ου 5λέπτου 09:35)",
@@ -22371,9 +22581,10 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 index=0, key="gb_bt_entry_mode",
             )
             gb_entry_mode = (
-                "MEIR_PULLBACK_1M" if "Meir Barak" in _em_lbl
+                "MEIR_2_5_PULLBACK" if "2-5 Pullback" in _em_lbl
+                else ("MEIR_PULLBACK_1M" if "1m Pullback" in _em_lbl
                 else ("CLOSE_5M" if "09:35 Close" in _em_lbl
-                else ("ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP")))
+                else ("ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP"))))
             )
         with rs3:
             _ex_lbl = st.selectbox(
@@ -22832,7 +23043,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
     # ==========================================================================
     if _bt_sub_now == "bt_bo":
         st.markdown("<div class='sec-hdr'>📈📉 MEIR BARAK 3×3 BACKTEST BREAKOUTS &amp; BREAKDOWNS (1c STOP-LIMIT • -3% SL • +3% 75%→BE • +12% RUNNER)</div>", unsafe_allow_html=True)
-        st.caption("🎯 **Αυθεντικό Σύστημα Meir Barak 3×3 (66.7% Win Rate ιστορικά):** Τιμή ≥ `$10`, Όγκος ≥ `1M`, χωρίς ADRs, Daily+Weekly Τάση, Trigger **+1c/-1c**, Λήξη εντολής σε **2 εβδ.**, **75% στο ±3% → SL στο Entry (Free Trade!)** & **25% Runner στο ±12%** (χωρίς Trailing Stop).")
+        st.caption("🎯 **Αυθεντικό Σύστημα Meir Barak 3×3 (Πλήρης Διαδρομή Trade μέχρι το Τελικό Κλείσιμο του 25% Runner!):** Τιμή ≥ `$10`, Όγκος ≥ `1M`, χωρίς ADRs, Daily+Weekly Τάση, Trigger **+1c/-1c**, Λήξη εντολής σε **2 εβδ.**, **75% στο ±3% → SL στο Entry (Free Trade!)** & **25% Runner ακολουθείται μέχρι να κλείσει πραγματικά στο ±12% ή στο Breakeven** (χωρίς τεχνητό κόψιμο 15–20 ημερών!).")
         bb_c1, bb_c2, bb_c3 = st.columns([1.2, 1.0, 1.5])
         with bb_c1:
             bt_bb_dt = st.date_input("📅 Ημερομηνία Backtest 3×3:", value=_clamp_date(date(2024, 11, 15), date(2021, 1, 1), today_obj - timedelta(days=10)), min_value=date(2021, 1, 1), max_value=today_obj - timedelta(days=2), key="bt_bb_date_in")
@@ -22842,19 +23053,58 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             st.write("")
             st.write("")
             if st.button("🔎 ΨΑΞΕ MEIR 3×3 BREAKOUTS & BREAKDOWNS ΕΠΟΧΗΣ", type="primary", use_container_width=True, key="run_bt_bb_btn"):
-                with st.spinner("⏳ Σάρωση Meir Barak 3×3 Breakouts & Breakdowns (Zero Look-Ahead + Weekly/SMA200 + 20-Day 3×3 Simulation)..."):
+                with st.spinner("⏳ Σάρωση Meir Barak 3×3 Breakouts & Breakdowns (Zero Look-Ahead + Πλήρης παρακολούθηση 25% Runner έως το τελικό κλείσιμο)..."):
                     as_bb = bt_bb_dt.strftime("%Y-%m-%d")
                     st.session_state["bt_elite_bus"] = run_best_breakouts_scan(bt_bb_minpx, 1_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
                     st.session_state["bt_elite_bds"] = run_best_breakdowns_scan(bt_bb_minpx, 1_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
 
         render_market_day_alert_banner(bt_bb_dt, prefix_title="ΗΜΕΡΟΜΗΝΙΑ BREAKOUT/BREAKDOWN")
 
+        def _log_meir_3x3_full_to_account(acc_k: str, tk_s: str, sd_s: str, sh_tot: int, ent_f: float, sl_f: float, tp1_f: float, tp2_f: float, rsk_usd: float, sig_dt: str, sim_d: dict, label_tag: str) -> tuple:
+            """Logs a Meir 3x3 trade cleanly: 100% closed with full 2-leg lifecycle when completed, OR 75% Closed + 25% BE Runner ONLY if literally open today!"""
+            if not sim_d.get("triggered"):
+                return False, f"🛡️ Το {tk_s} δεν ενεργοποιήθηκε μέσα σε 10 εργάσιμες (0.00R) — δεν χρειάζεται καταχώρηση."
+            if sim_d.get("runner_still_open") and sim_d.get("hit_tp1"):
+                sh_75 = max(1, int(round(sh_tot * 0.75)))
+                sh_25 = max(0, int(sh_tot) - sh_75)
+                ok1, m1 = log_trade_to_selected_account(
+                    acc_k, tk_s, sd_s, sh_75, ent_f, sl_f, tp1_f, tp2_f,
+                    rsk_usd * 0.75, sim_d.get("tp1_date") or sig_dt,
+                    close_exit_px=float(sim_d.get("tp1_fill_px") or tp1_f),
+                    close_reason=f"🎯 Meir 3×3 75% TP1 ({label_tag}): {sim_d.get('tp1_note', '')}",
+                    mae_r=sim_d.get("mae_r"), mfe_r=sim_d.get("mfe_r"),
+                )
+                if sh_25 > 0:
+                    ok2, m2 = log_trade_to_selected_account(
+                        acc_k, tk_s, sd_s, sh_25, ent_f, ent_f, tp2_f, tp2_f,
+                        0.0, sim_d.get("trig_time") or sig_dt,
+                        order_type="3x3 FREE RUNNER (SL=BE)",
+                        notes=f"🟢 25% Runner Ανοιχτό Σήμερα (SL=BE ${ent_f:.2f} | TP2=${tp2_f:.2f})",
+                    )
+                    return (ok1 and ok2), f"{m1} | 🟢 + 25% Free Runner ({sh_25} μετ., SL=BE ${ent_f:.2f})!"
+                return ok1, m1
+            elif sim_d.get("runner_still_open") and (not sim_d.get("hit_tp1")):
+                return log_trade_to_selected_account(
+                    acc_k, tk_s, sd_s, sh_tot, ent_f, sl_f, tp1_f, tp2_f,
+                    rsk_usd, sim_d.get("trig_time") or sig_dt,
+                    order_type="3x3 OPEN (LIVE)",
+                    notes=f"🟢 100% Ανοιχτό Σήμερα ({label_tag})",
+                )
+            else:
+                fin_dt = sim_d.get("final_close_date") or sim_d.get("runner_close_date") or sig_dt
+                return log_trade_to_selected_account(
+                    acc_k, tk_s, sd_s, sh_tot, ent_f, sl_f, tp1_f, tp2_f,
+                    rsk_usd, fin_dt,
+                    close_exit_px=float(sim_d.get("blended_exit_px") or ent_f),
+                    close_reason=f"{label_tag} | {sim_d.get('lifecycle_summary', sim_d.get('status', ''))}",
+                    mae_r=sim_d.get("mae_r"), mfe_r=sim_d.get("mfe_r"),
+                )
+
         def _render_bt_elite_bb(item: dict, idx_i: int, is_bo: bool):
             side_l = "LONG BREAKOUT" if is_bo else "SHORT BREAKDOWN"
             tag_i = "📈" if is_bo else "📉"
             ai_e = evaluate_gap_ai_brain_meir_barak(item, api_key=gemini_key, as_of_date=item["date"], use_ai=bt_use_ai_brain)
             bo_res = item.get("bt_outcome") or {}
-            # Standalone trade -> live per-trade risk (`lock_risk_to_start_of_day=False`)!
             tkt_e = compute_universal_account_order_ticket(
                 bt_acc_key, item, risk_pct_override=bt_risk_pct, ref_date_str=item["date"],
                 ai_risk_mult=(ai_e["risk_mult"] if ai_e["risk_mult"] > 0 else 0.5),
@@ -22869,38 +23119,54 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 unsafe_allow_html=True,
             )
             render_meir_barak_ai_brain_card(ai_e)
-            if bo_res.get("triggered"):
-                rc = "#00FF9C" if bo_res["r_val"] > 0 else ("#FF3355" if bo_res["r_val"] < 0 else "#94A3B8")
-                st.markdown(
-                    f"<div class='r-result-box'><b>📊 ΕΚΒΑΣΗ MEIR 3×3 (20 ΕΡΓΑΣΙΜΕΣ — {item['ticker']}):</b> <span style='color:{rc}; font-weight:700;'>{bo_res['r_val']:+.2f}R</span> | {bo_res['status']}"
-                    f"<br><b>📐 MAE:</b> <code style='color:#FF5577;'>{bo_res.get('mae_r', 0):.2f}R</code> | <b>MFE:</b> <code style='color:#00FF9C;'>+{bo_res.get('mfe_r', 0):.2f}R</code> | {bo_res.get('mae_mfe_badge', '')}"
-                    f"<br><span style='font-size:0.79rem;'>{_md_to_html_bold(bo_res.get('mae_mfe_coach', ''))}</span></div>",
-                    unsafe_allow_html=True,
-                )
-            eb1, eb2 = st.columns([1.4, 1.0])
-            with eb1:
-                has_o = bool(bo_res.get("triggered") and bo_res.get("blended_exit_px"))
-                btn_t = f"🛑 Καταχώρηση 100% SL (-1.00R)" if bo_res.get("hit_sl_100") else (f"✅ Καταχώρηση 75%/BE/25% ({bo_res['r_val']:+.2f}R @ {item['date']})" if has_o else f"📝 Open {side_l} ({item['date']})")
-                if st.button(btn_t, type="primary", disabled=(not tkt_e["can_trade"] or tkt_e["shares"] <= 0), use_container_width=True, key=f"bt_el_log_{'bu' if is_bo else 'bd'}_{bt_acc_key}_{item['ticker']}_{idx_i}"):
-                    ok_e, msg_e = log_trade_to_selected_account(
-                        bt_acc_key, item["ticker"], tkt_e["side"], tkt_e["shares"],
-                        tkt_e["entry"], tkt_e["sl"], tkt_e["tp1"], tkt_e["tp2"],
-                        tkt_e["actual_risk_usd"], item["date"], order_type=tkt_e["order_type"],
-                        close_exit_px=(float(bo_res["blended_exit_px"]) if has_o else None),
-                        close_reason=(f"Elite {side_l}: {bo_res['status']}" if has_o else None),
-                        mae_r=bo_res.get("mae_r"), mfe_r=bo_res.get("mfe_r"),
+            if bo_res:
+                steps_html = "<br>".join([f"&nbsp;&nbsp;{s_ln}" for s_ln in (bo_res.get("lifecycle_steps") or [])])
+                if bo_res.get("triggered"):
+                    rc = "#00FF9C" if bo_res["r_val"] > 0 else ("#FF3355" if bo_res["r_val"] < 0 else "#94A3B8")
+                    st_badge = "🟢 25% RUNNER ΑΚΟΜΑ ΑΝΟΙΧΤΟ ΣΗΜΕΡΑ" if bo_res.get("runner_still_open") else "✅ ΟΛΟΚΛΗΡΩΘΗΚΕ 100% (ΚΛΕΙΣΤΟ)"
+                    st.markdown(
+                        f"<div class='r-result-box'><b>📊 ΠΛΗΡΗΣ ΔΙΑΔΡΟΜΗ MEIR 3×3 ({item['ticker']} — {st_badge}):</b> "
+                        f"<span style='color:{rc}; font-weight:700;'>{bo_res['r_val']:+.2f}R</span> | Σύνολο <b>{bo_res.get('days_total', 0)}</b> εργάσιμες<br>"
+                        f"<div style='margin:6px 0; padding:6px 8px; background:#070D1A; border-radius:4px; font-size:0.80rem; line-height:1.55;'>{steps_html}</div>"
+                        f"<b>📐 MAE:</b> <code style='color:#FF5577;'>{bo_res.get('mae_r', 0):.2f}R</code> | <b>MFE:</b> <code style='color:#00FF9C;'>+{bo_res.get('mfe_r', 0):.2f}R</code> | "
+                        f"<b>Blended Exit:</b> <code>${float(bo_res.get('blended_exit_px') or item['entry']):.2f}</code> | {bo_res.get('mae_mfe_badge', '')}"
+                        f"</div>",
+                        unsafe_allow_html=True,
                     )
-                    if ok_e:
-                        st.toast(msg_e); st.rerun()
+                else:
+                    st.markdown(
+                        f"<div class='r-result-box' style='border-color:#64748B;'><b>⚪ MEIR 3×3 ({item['ticker']}):</b> {bo_res.get('status', 'Δεν ενεργοποιήθηκε')}<br>"
+                        f"<div style='margin-top:4px; font-size:0.79rem;'>{steps_html}</div></div>",
+                        unsafe_allow_html=True,
+                    )
+            eb1, eb2 = st.columns([1.6, 0.9])
+            with eb1:
+                if not bo_res.get("triggered"):
+                    st.button("🛡️ Δεν ενεργοποιήθηκε σε 2 εβδ. (0.00R — Ακύρωση)", disabled=True, use_container_width=True, key=f"bt_el_notrig_{'bu' if is_bo else 'bd'}_{item['ticker']}_{idx_i}")
+                else:
+                    if bo_res.get("runner_still_open") and bo_res.get("hit_tp1"):
+                        btn_t = "📝 Καταχώρηση 75% TP1 (Κλειστό) + 25% Runner (Open BE)"
+                    elif bo_res.get("hit_sl_100"):
+                        btn_t = f"🛑 Καταχώρηση ΚΛΕΙΣΤΟΥ 100% SL ({bo_res['r_val']:+.2f}R • {bo_res.get('final_close_date', item['date'])})"
                     else:
-                        st.error(msg_e)
+                        btn_t = f"✅ Καταχώρηση ΠΛΗΡΟΥΣ ΚΛΕΙΣΤΟΥ 3×3 ({bo_res['r_val']:+.2f}R • 75%+25% @ {bo_res.get('final_close_date', item['date'])})"
+                    if st.button(btn_t, type="primary", disabled=(not tkt_e["can_trade"] or tkt_e["shares"] <= 0), use_container_width=True, key=f"bt_el_log_{'bu' if is_bo else 'bd'}_{bt_acc_key}_{item['ticker']}_{idx_i}"):
+                        ok_e, msg_e = _log_meir_3x3_full_to_account(
+                            bt_acc_key, item["ticker"], tkt_e["side"], max(1, int(tkt_e["shares"])),
+                            tkt_e["entry"], tkt_e["sl"], tkt_e["tp1"], tkt_e["tp2"],
+                            tkt_e["actual_risk_usd"], item["date"], bo_res, f"Meir 3×3 {side_l}",
+                        )
+                        if ok_e:
+                            st.toast(msg_e); st.rerun()
+                        else:
+                            st.error(msg_e)
             with eb2:
-                if st.button(f"🛑 100% SL (${tkt_e['sl']:.2f})", disabled=(not tkt_e["can_trade"] or tkt_e["shares"] <= 0), use_container_width=True, key=f"bt_el_sl_{'bu' if is_bo else 'bd'}_{bt_acc_key}_{item['ticker']}_{idx_i}"):
+                if st.button(f"🛑 Manual 100% SL (${tkt_e['sl']:.2f})", disabled=(not tkt_e["can_trade"] or tkt_e["shares"] <= 0), use_container_width=True, key=f"bt_el_sl_{'bu' if is_bo else 'bd'}_{bt_acc_key}_{item['ticker']}_{idx_i}"):
                     ok_es, msg_es = log_trade_to_selected_account(
                         bt_acc_key, item["ticker"], tkt_e["side"], tkt_e["shares"],
                         tkt_e["entry"], tkt_e["sl"], tkt_e["tp1"], tkt_e["tp2"],
                         tkt_e["actual_risk_usd"], item["date"], close_exit_px=float(tkt_e["sl"]),
-                        close_reason=f"🛑 100% Stop-Loss ({side_l})", mae_r=-1.0, mfe_r=bo_res.get("mfe_r", 0.0),
+                        close_reason=f"🛑 Manual 100% Stop-Loss ({side_l})", mae_r=-1.0, mfe_r=bo_res.get("mfe_r", 0.0),
                     )
                     if ok_es:
                         st.toast(msg_es); st.rerun()
@@ -22910,74 +23176,111 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         _bt_bus = st.session_state.get("bt_elite_bus") or []
         _bt_bds = st.session_state.get("bt_elite_bds") or []
         if _bt_bus:
-            st.markdown("### 📈 ELITE BREAKOUTS (BREAK-UPS) ΕΠΟΧΗΣ")
+            st.markdown("### 📈 MEIR 3×3 BREAKOUTS (BREAK-UPS LONG) ΕΠΟΧΗΣ")
             for idx_u, bu_i in enumerate(_bt_bus):
                 _render_bt_elite_bb(bu_i, idx_u, is_bo=True)
         if _bt_bds:
-            st.markdown("### 📉 ELITE BREAKDOWNS (SHORTS) ΕΠΟΧΗΣ")
+            st.markdown("### 📉 MEIR 3×3 BREAKDOWNS (SHORTS) ΕΠΟΧΗΣ")
             for idx_d, bd_i in enumerate(_bt_bds):
                 _render_bt_elite_bb(bd_i, idx_d, is_bo=False)
 
         st.divider()
-        st.markdown("<div class='sec-hdr'>📊 BACKTEST ΑΝΑ ΠΕΡΙΟΔΟΥΣ ΣΕ R (BREAKOUTS UP • BREAKDOWNS DOWN • GAPPERS + MAE/MFE)</div>", unsafe_allow_html=True)
-        pr1, pr2, pr3 = st.columns([1.2, 1.2, 1.4])
+        st.markdown("<div class='sec-hdr'>🏆 MEIR BARAK 3×3 PERIOD BACKTEST (~120 ΜΕΤΟΧΕΣ • ΠΛΗΡΗΣ ΔΙΑΔΡΟΜΗ 75% TP1 &amp; 25% RUNNER)</div>", unsafe_allow_html=True)
+        st.caption("📐 **100% Αυθεντικό Meir Barak 3×3 (αντικατέστησε το παλιό backtest!):** Σαρώνει ~120–180 ρευστές μετοχές (`≥$10`, `Avg Vol ≥ 750K`, χωρίς ADRs & Παρασκευές), βάζει **1c Stop-Limit GTC** (λήξη 10 εργάσιμες), κλείνει **75% στο ±3% → SL στο Entry** και παρακολουθεί το **25% Runner μέχρι να κλείσει πραγματικά** στο **±12% TP2** ή στο **Breakeven**!")
+        pr1, pr2, pr3, pr4 = st.columns([1.05, 1.05, 0.9, 1.35])
         with pr1:
-            p_start = st.date_input("Από Ημερομηνία:", value=today_obj - timedelta(days=90), min_value=date(2021, 1, 1), max_value=today_obj - timedelta(days=5), key="pr_bt_start")
+            p_start = st.date_input("Από Ημερομηνία:", value=today_obj - timedelta(days=150), min_value=date(2021, 1, 1), max_value=today_obj - timedelta(days=10), key="pr_bt_start")
         with pr2:
-            p_end = st.date_input("Έως Ημερομηνία:", value=today_obj - timedelta(days=1), min_value=date(2021, 1, 2), max_value=today_obj, key="pr_bt_end")
+            p_end = st.date_input("Έως Ημερομηνία:", value=today_obj - timedelta(days=15), min_value=date(2021, 1, 2), max_value=today_obj, key="pr_bt_end")
         with pr3:
+            pr_pool_n = st.selectbox("Πλήθος Μετοχών:", [60, 120, 180], index=1, key="pr_bt_pool_n")
+            pr_fri_gd = st.checkbox("🛡️ Fri +2.5% Guard", value=True, key="pr_bt_fri_guard")
+        with pr4:
             st.write("")
-            st.write("")
-            if st.button("📊 ΤΡΕΞΕ BACKTEST ΠΕΡΙΟΔΟΥ (ΣΕ R)", type="primary", use_container_width=True, key="run_pr_bt_btn"):
-                with st.spinner("⏳ Υπολογισμός R για Breakouts, Breakdowns & Gappers στην επιλεγμένη περίοδο..."):
-                    st.session_state["pr_bt_res"] = run_period_r_backtest(p_start.strftime("%Y-%m-%d"), p_end.strftime("%Y-%m-%d"))
+            if st.button("🚀 ΤΡΕΞΕ MEIR 3×3 PERIOD BACKTEST", type="primary", use_container_width=True, key="run_pr_bt_btn"):
+                with st.spinner(f"⏳ Εκτέλεση Meir Barak 3×3 Period Backtest σε {pr_pool_n} μετοχές (με πλήρη παρακολούθηση 25% Runner έως το κλείσιμο)..."):
+                    st.session_state["pr_bt_res"] = run_period_r_backtest(
+                        p_start.strftime("%Y-%m-%d"), p_end.strftime("%Y-%m-%d"),
+                        pool_limit=int(pr_pool_n), min_px=float(bt_bb_minpx), weekend_guard=bool(pr_fri_gd),
+                    )
 
         pr_data = st.session_state.get("pr_bt_res")
         if pr_data:
             gr_r = pr_data["grand_total_r"]
             gr_col = "#00FF9C" if gr_r >= 0 else "#FF3355"
-            best_strat = max(pr_data["summary"], key=lambda x: float(str(x["Συνολικά R"]).replace("R", "").replace("+", "") or 0))
-            render_inspector_tab_analysis(
-                f"PERIOD R-BACKTEST ({p_start} → {p_end})",
-                f"🏆 Συνολικό Αποτέλεσμα: {gr_r:+.2f}R σε {pr_data['total_trades']} σήματα",
-                [
-                    f"**Καλύτερη Στρατηγική Περιόδου:** `{best_strat['Στρατηγική']}` ({best_strat['Συνολικά R']} | Win Rate {best_strat['Win Rate %']}).",
-                    "Κάθε Breakout/Breakdown προσομοιώνεται αυστηρά με Meir Barak 3×3 (-3% SL, +3% TP1 75% → BE, +12% Runner 25%, χωρίς Παρασκευές) & Gappers με 1:1 (75%) + 2.2R (25%) — μηδέν look-ahead.",
-                ],
-                f"Δώσε μεγαλύτερο βάρος στη στρατηγική **{best_strat['Στρατηγική']}** όσο διατηρείται το ίδιο καθεστώς αγοράς.",
-                border_col=gr_col,
+            st.markdown(
+                f"<div class='period-r-box' style='border-left-color:{gr_col};'>"
+                f"<div style='font-size:0.96rem; font-weight:800; color:{gr_col};'>🏆 MEIR BARAK 3×3 ΑΠΟΤΕΛΕΣΜΑ ({p_start} → {p_end}): {gr_r:+.2f}R σε {pr_data['total_trades']} Ενεργοποιημένα Trades</div>"
+                f"<div style='font-size:0.81rem; margin-top:4px; color:#E2E8F0;'>"
+                f"🔍 Σαρώθηκαν <b>{pr_data.get('scanned_stocks', 0)}</b> μετοχές &nbsp;|&nbsp; "
+                f"🛡️ <b>{pr_data.get('untriggered_count', 0)}</b> Stop-Limits ακυρώθηκαν στις 2 εβδ. (0.00R) &nbsp;|&nbsp; "
+                f"🟢 Ανοιχτά 25% Runners σήμερα: <b>{pr_data.get('open_runners_n', 0)}</b> (όλα τα υπόλοιπα έκλεισαν 100% πραγματικά!)"
+                f"</div></div>",
+                unsafe_allow_html=True,
             )
             st.dataframe(pd.DataFrame(pr_data["summary"]), use_container_width=True, hide_index=True, key="pr_bt_sum_df")
+
             if pr_data["trades"]:
-                st.dataframe(pd.DataFrame(pr_data["trades"]), use_container_width=True, hide_index=True, key="pr_bt_trades_df")
-                st.markdown(f"**💼 Καταχώρηση Σήματος στον Λογαριασμό (`{_bt_snap['label']}`) στην Ημερομηνία του:**")
-                pr_opts = [f"{i+1}. {t['Ημερομηνία']} — {t['Ticker']} ({t['Κατεύθυνση']} @ ${t['Entry ($)']}, {t['Αποτέλεσμα (R)']:+.2f}R)" for i, t in enumerate(pr_data["trades"][:40])]
-                lp1, lp2 = st.columns([2.2, 1.2])
+                _disp_pr = [{k: v for k, v in t.items() if not str(k).startswith("_")} for t in pr_data["trades"]]
+                st.dataframe(pd.DataFrame(_disp_pr), use_container_width=True, hide_index=True, key="pr_bt_trades_df")
+
+                st.markdown(f"**📜 Επιθεώρηση Πλήρους Διαδρομής & Καταχώρηση στον Λογαριασμό (`{_bt_snap['label']}`):**")
+                pr_opts = [
+                    f"{i+1}. {t['Ημ. Trigger (1c)']} — {t['Ticker']} ({t['Κατεύθυνση']} | 75% TP1: {t['🎯 75% TP1 (Ημ/Τιμή)']} | 25% Runner: {t['🏁 25% Runner Κλείσιμο']} | {t['Αποτέλεσμα (R)']:+.2f}R)"
+                    for i, t in enumerate(pr_data["trades"][:80])
+                ]
+                lp1, lp2, lp3 = st.columns([2.2, 1.0, 1.0])
                 with lp1:
-                    pick_pr = st.selectbox("Επίλεξε trade:", pr_opts, key="pr_log_pick_sel")
+                    pick_pr = st.selectbox("Επίλεξε trade για βήμα-βήμα προβολή / καταχώρηση:", pr_opts, key="pr_log_pick_sel")
+                idx_p = pr_opts.index(pick_pr)
+                tr_p = pr_data["trades"][idx_p]
+                sim_p = tr_p.get("_sim") or {}
+
+                if sim_p.get("lifecycle_steps"):
+                    _lc_html = "<br>".join([f"&nbsp;&nbsp;{ln}" for ln in sim_p["lifecycle_steps"]])
+                    st.markdown(
+                        f"<div class='r-result-box'><b>📜 ΒΗΜΑ-ΒΗΜΑ ΔΙΑΔΡΟΜΗ — {tr_p['Ticker']} ({tr_p['Στρατηγική']}):</b><br>"
+                        f"<div style='margin-top:5px; font-size:0.81rem; line-height:1.55;'>{_lc_html}</div></div>",
+                        unsafe_allow_html=True,
+                    )
+
                 with lp2:
                     st.write("")
-                    if st.button("📝 ΚΑΤΑΧΩΡΗΣΗ ΣΤΟΝ ΛΟΓΑΡΙΑΣΜΟ", type="primary", use_container_width=True, key="pr_log_exec_btn"):
-                        idx_p = pr_opts.index(pick_pr)
-                        tr_p = pr_data["trades"][idx_p]
-                        rk_sh = max(0.05, abs(float(tr_p["Entry ($)"]) - float(tr_p["SL ($)"])))
+                    if st.button("📝 ΚΑΤΑΧΩΡΗΣΗ ΕΠΙΛΕΓΜΕΝΟΥ", type="primary", use_container_width=True, key="pr_log_exec_btn"):
                         p_tkt = compute_universal_account_order_ticket(
                             bt_acc_key,
-                            {"side_code": tr_p["Κατεύθυνση"], "price": tr_p["Entry ($)"], "entry": tr_p["Entry ($)"], "sl": tr_p["SL ($)"], "tp1": tr_p["TP ($)"], "tp2": tr_p["TP ($)"]},
-                            risk_pct_override=bt_risk_pct, ref_date_str=tr_p["Ημερομηνία"]
+                            {"side_code": tr_p["Κατεύθυνση"], "price": tr_p["Entry ($)"], "entry": tr_p["Entry ($)"], "sl": tr_p["SL -3% ($)"], "tp1": tr_p["TP1 +3% ($)"], "tp2": tr_p["TP2 +12% ($)"]},
+                            risk_pct_override=bt_risk_pct, ref_date_str=tr_p["Ημ. Trigger (1c)"], lock_risk_to_start_of_day=False,
                         )
-                        sim_ex = (float(tr_p["Entry ($)"]) + float(tr_p["Αποτέλεσμα (R)"]) * rk_sh) if tr_p["Κατεύθυνση"] == "LONG" else (float(tr_p["Entry ($)"]) - float(tr_p["Αποτέλεσμα (R)"]) * rk_sh)
-                        ok_p, msg_p = log_trade_to_selected_account(
-                            bt_acc_key, tr_p["Ticker"], tr_p["Κατεύθυνση"], max(1, p_tkt["shares"]),
-                            tr_p["Entry ($)"], tr_p["SL ($)"], tr_p["TP ($)"], tr_p["TP ($)"],
-                            p_tkt["actual_risk_usd"], tr_p["Ημερομηνία"],
-                            close_exit_px=max(0.05, sim_ex), close_reason=f"{tr_p['Στρατηγική']} ({tr_p['Έκβαση']})",
-                            mae_r=tr_p.get("MAE (R)"), mfe_r=tr_p.get("MFE (R)"),
+                        ok_p, msg_p = _log_meir_3x3_full_to_account(
+                            bt_acc_key, tr_p["Ticker"], tr_p["Κατεύθυνση"], max(1, int(p_tkt["shares"])),
+                            tr_p["Entry ($)"], tr_p["SL -3% ($)"], tr_p["TP1 +3% ($)"], tr_p["TP2 +12% ($)"],
+                            p_tkt["actual_risk_usd"], tr_p["Ημ. Σήματος"], sim_p, tr_p["Στρατηγική"],
                         )
                         if ok_p:
                             st.toast(msg_p); st.rerun()
                         else:
                             st.error(msg_p)
+                with lp3:
+                    st.write("")
+                    closed_only_pr = [t for t in pr_data["trades"] if not (t.get("_sim") or {}).get("runner_still_open")]
+                    if st.button(f"⚡ ΚΑΤΑΧΩΡΗΣΗ ΟΛΩΝ ({len(closed_only_pr)} Κλειστά)", use_container_width=True, key="pr_log_all_btn"):
+                        ok_cnt = 0
+                        for t_item in reversed(closed_only_pr):
+                            t_tkt = compute_universal_account_order_ticket(
+                                bt_acc_key,
+                                {"side_code": t_item["Κατεύθυνση"], "price": t_item["Entry ($)"], "entry": t_item["Entry ($)"], "sl": t_item["SL -3% ($)"], "tp1": t_item["TP1 +3% ($)"], "tp2": t_item["TP2 +12% ($)"]},
+                                risk_pct_override=bt_risk_pct, ref_date_str=t_item["Ημ. Trigger (1c)"], lock_risk_to_start_of_day=False,
+                            )
+                            ok_i, _ = _log_meir_3x3_full_to_account(
+                                bt_acc_key, t_item["Ticker"], t_item["Κατεύθυνση"], max(1, int(t_tkt["shares"])),
+                                t_item["Entry ($)"], t_item["SL -3% ($)"], t_item["TP1 +3% ($)"], t_item["TP2 +12% ($)"],
+                                t_tkt["actual_risk_usd"], t_item["Ημ. Σήματος"], t_item.get("_sim") or {}, t_item["Στρατηγική"],
+                            )
+                            if ok_i:
+                                ok_cnt += 1
+                        st.toast(f"✅ Καταχωρήθηκαν {ok_cnt}/{len(closed_only_pr)} πλήρως κλειστά 3×3 trades στον λογαριασμό {_bt_snap['label']}!")
+                        st.rerun()
 
     # ==========================================================================
     # BACKTEST TAB 6: 🚀 WHITE-LINE 100-STOCK BREAKOUT BACKTEST + 1-CLICK ACCOUNT LOG!
