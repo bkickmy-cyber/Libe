@@ -21803,11 +21803,26 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             )
             _p_def_end = min(today_obj, gb_date)
             _p_def_start = max(date(2021, 1, 1), _p_def_end - timedelta(days=14))
+            if "gb_mt5_p_start" in st.session_state:
+                _cs = st.session_state["gb_mt5_p_start"]
+                if isinstance(_cs, date):
+                    if _cs < date(2021, 1, 1):
+                        st.session_state["gb_mt5_p_start"] = date(2021, 1, 1)
+                    elif _cs > today_obj:
+                        st.session_state["gb_mt5_p_start"] = today_obj
             mp1, mp2, mp3 = st.columns([1.15, 1.15, 1.6])
             with mp1:
                 mt5_p_start = st.date_input("Από Ημερομηνία:", value=_p_def_start, min_value=date(2021, 1, 1), max_value=today_obj, key="gb_mt5_p_start")
             with mp2:
-                mt5_p_end = st.date_input("Έως Ημερομηνία:", value=_p_def_end, min_value=mt5_p_start, max_value=today_obj, key="gb_mt5_p_end")
+                _safe_end = max(mt5_p_start, min(today_obj, _p_def_end))
+                if "gb_mt5_p_end" in st.session_state:
+                    _ce = st.session_state["gb_mt5_p_end"]
+                    if isinstance(_ce, date):
+                        if _ce < mt5_p_start:
+                            st.session_state["gb_mt5_p_end"] = mt5_p_start
+                        elif _ce > today_obj:
+                            st.session_state["gb_mt5_p_end"] = today_obj
+                mt5_p_end = st.date_input("Έως Ημερομηνία:", value=_safe_end, min_value=mt5_p_start, max_value=today_obj, key="gb_mt5_p_end")
             with mp3:
                 _wkdays = [
                     mt5_p_start + timedelta(days=k)
