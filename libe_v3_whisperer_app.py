@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.9",
+    page_title="LIBE FUND · Private Terminal v16.0",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -17326,6 +17326,41 @@ def _greek_to_latin_pdf(s: str) -> str:
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
+
+def build_mt5_signals_csv_bytes(
+    gap_items: list,
+    risk_pct: float = 0.25,
+    entry_mode: str = "PENDING_STOP",
+    exit_mode: str = "50_50_TRAIL",
+    date_override: str = None,
+) -> bytes:
+    """Exports scanned Gappers into the exact `libe_signals.csv` format read by `LibeFund_GapExecutor_v1.mq5`."""
+    rows = []
+    dt_s = str(date_override or date.today().strftime("%Y-%m-%d"))[:10]
+    for g in (gap_items or []):
+        tk = str(g.get("ticker", "")).upper().strip()
+        side = str(g.get("side_code", "LONG")).upper().strip()
+        if not tk or side not in ("LONG", "SHORT"):
+            continue
+        rows.append({
+            "date": dt_s,
+            "ticker": tk,
+            "side": side,
+            "entry": round(float(g.get("entry") or g.get("price") or 0.0), 2),
+            "sl": round(float(g.get("sl") or 0.0), 2),
+            "tp1": round(float(g.get("tp1") or 0.0), 2),
+            "tp2": round(float(g.get("tp2") or 0.0), 2),
+            "risk_pct": round(float(risk_pct), 3),
+            "entry_mode": entry_mode,
+            "exit_mode": exit_mode,
+            "score": int(g.get("inspector_score") or 0),
+            "note": f"Gap {float(g.get('gap_pct') or 0.0):+.1f}%",
+        })
+    cols = ["date", "ticker", "side", "entry", "sl", "tp1", "tp2", "risk_pct", "entry_mode", "exit_mode", "score", "note"]
+    df_sig = pd.DataFrame(rows, columns=cols)
+    return df_sig.to_csv(index=False).encode("utf-8")
+
+
 def build_hedge_fund_account_pdf_bytes(
     title_lbl: str,
     starting_eq: float,
@@ -17735,7 +17770,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.9</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v16.0</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17901,7 +17936,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.9 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v16.0 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -18994,6 +19029,24 @@ if _active_section == "scr":
     g_pack = st.session_state.get("scr_gappers_res") or {}
     g_ups = (g_pack.get("gap_ups") or [])[:5] if isinstance(g_pack, dict) else []
     g_dns = (g_pack.get("gap_downs") or [])[:5] if isinstance(g_pack, dict) else []
+
+    # 🤖 1-CLICK EXPORT FOR MT5 EXPERT ADVISOR (LibeFund_GapExecutor_v1.mq5 -> libe_signals.csv)
+    if g_ups or g_dns:
+        with st.expander("🤖 Εξαγωγή Σημάτων για MT5 EA (`LibeFund_GapExecutor_v1.mq5` → `libe_signals.csv`)", expanded=False):
+            m_c1, m_c2, m_c3 = st.columns([1.2, 1.2, 1.4])
+            with m_c1:
+                _mt5_em = st.selectbox("MT5 Τρόπος Εισόδου:", ["PENDING_STOP", "CLOSE_5M", "ORB_5M", "MOO_OPEN"], index=1, key="live_mt5_em")
+            with m_c2:
+                _mt5_ex = st.selectbox("MT5 Πλάνο Εξόδου:", ["50_50_TRAIL", "60_40_TRAIL", "75_25"], index=0, key="live_mt5_ex")
+            with m_c3:
+                _mt5_csv = build_mt5_signals_csv_bytes(g_ups + g_dns, risk_pct=float(live_risk_pct), entry_mode=_mt5_em, exit_mode=_mt5_ex)
+                st.write("")
+                st.download_button(
+                    label=f"⬇️ ΚΑΤΕΒΑΣΕ libe_signals.csv ({len(g_ups)+len(g_dns)} Σήματα)",
+                    data=_mt5_csv, file_name="libe_signals.csv", mime="text/csv",
+                    type="primary", use_container_width=True, key="live_mt5_csv_dl",
+                )
+            st.caption("📁 Αποθήκευσέ το στο `MQL5\\Files\\libe_signals.csv` (ή στο `Common\\Files\\`). Το EA διαβάζει μόνο το δικό του Magic Number (`20261130`) και ΔΕΝ αγγίζει άλλα EAs του VPS!")
 
     def _render_smart_gap_card(g: dict, idx_num: int, bucket_tag: str):
         lv = g.get("levels") or {}
@@ -21233,6 +21286,17 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         gb_pack = st.session_state.get("gb_bt_results") or {}
         gb_ups = (gb_pack.get("gap_ups") or [])[:5] if isinstance(gb_pack, dict) else []
         gb_dns = (gb_pack.get("gap_downs") or [])[:5] if isinstance(gb_pack, dict) else []
+        if gb_ups or gb_dns:
+            _bt_mt5_csv = build_mt5_signals_csv_bytes(
+                gb_ups + gb_dns, risk_pct=float(bt_risk_pct),
+                entry_mode=gb_entry_mode, exit_mode=gb_exit_mode,
+                date_override=st.session_state.get("gb_bt_date_str"),
+            )
+            st.download_button(
+                label=f"🤖 Εξαγωγή Ημέρας σε MT5 EA (`libe_signals.csv` • {len(gb_ups)+len(gb_dns)} Σήματα • {gb_entry_mode})",
+                data=_bt_mt5_csv, file_name="libe_signals.csv", mime="text/csv",
+                use_container_width=True, key=f"bt_mt5_csv_dl_{st.session_state.get('gb_bt_date_str','')}_{gb_entry_mode}",
+            )
 
         if gb_ups or gb_dns:
             render_inspector_tab_analysis(
