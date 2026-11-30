@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.6",
+    page_title="LIBE FUND · Private Terminal v15.7",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -17336,7 +17336,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.6</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.7</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17502,7 +17502,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.6 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.7 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -19341,6 +19341,63 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
             render_account_mae_mfe_coaching_panel(ttp["closed_trades"], "Trade The Pool Demo")
             render_closed_trade_edit_delete_panel("ttp", ttp, "ttp_acc")
 
+            # 📊 INTERACTIVE MAE/MFE RUNNER & TRAILING EXIT SIMULATOR (FROM SCREENSHOTS!)
+            _cl_list = ttp.get("closed_trades") or []
+            _mae_mfe_rows = []
+            for _ct in _cl_list:
+                try:
+                    _rv = float(_ct.get("R") or 0.0)
+                    _pnl_v = float(_ct.get("pnl_usd") or 0.0)
+                    _mfe_s = str(_ct.get("MFE (R)") or "").replace("+", "").replace("R", "").strip()
+                    _mae_s = str(_ct.get("MAE (R)") or "").replace("+", "").replace("R", "").strip()
+                    if _mfe_s:
+                        _mfe_v = float(_mfe_s)
+                        _mae_v = float(_mae_s) if _mae_s else 0.0
+                        _mae_mfe_rows.append((_rv, _pnl_v, _mae_v, _mfe_v))
+                except Exception:
+                    pass
+
+            if _mae_mfe_rows:
+                with st.expander("🎛️ Προσομοίωση Προσαρμογής Εξόδου (75%/BE/25% vs Trail / Μερική Κλειδώματα / Runner Cap)", expanded=True):
+                    _opt_cols = st.columns([1.25, 1.15, 1.15])
+                    with _opt_cols[0]:
+                        _runner_share = st.slider("Μερίδιο Runner μετά TP1 (%):", min_value=25, max_value=75, value=35, step=5, key="ttp_mfe_run_pct") / 100.0
+                    with _opt_cols[1]:
+                        _capture_ratio = st.slider("Ποσοστό MFE που κλειδώνει το Trail (%):", min_value=45, max_value=85, value=65, step=5, key="ttp_mfe_cap_pct") / 100.0
+                    with _opt_cols[2]:
+                        _be_after_1r = st.checkbox("Μετακίνηση SL σε BE μόλις πιάσει +1.0R", value=True, key="ttp_mfe_be_1r")
+
+                    _base_r_sum = sum(x[0] for x in _mae_mfe_rows)
+                    _base_pnl_sum = sum(x[1] for x in _mae_mfe_rows)
+                    _unit_usd = (_base_pnl_sum / _base_r_sum) if abs(_base_r_sum) > 1e-6 else 100.0
+
+                    _opt_r_list = []
+                    _left_on_table_r_list = []
+                    for _rv, _pnl_v, _mae_v, _mfe_v in _mae_mfe_rows:
+                        if _mfe_v >= 2.0 and _rv > 0:
+                            # TP1 (1 - runner_share) locks +2.0R; runner_share captures _capture_ratio of MFE (capped at 7.5R for realistic fill)
+                            _locked_mfe = min(7.5, _mfe_v * _capture_ratio)
+                            _sim_r = (1.0 - _runner_share) * 2.0 + _runner_share * _locked_mfe
+                            _left_on_table_r_list.append(max(0.0, _mfe_v - _sim_r))
+                        elif _mfe_v >= 1.0 and _rv <= 0 and _be_after_1r and abs(_mae_v) < 1.2:
+                            _sim_r = 0.0
+                        else:
+                            _sim_r = _rv
+                        _opt_r_list.append(_sim_r)
+
+                    _opt_r_sum = sum(_opt_r_list)
+                    _opt_pnl_sum = _opt_r_sum * _unit_usd
+                    _diff_r = _opt_r_sum - _base_r_sum
+                    _diff_pnl = _opt_pnl_sum - _base_pnl_sum
+                    _avg_lot_r = float(np.mean(_left_on_table_r_list)) if _left_on_table_r_list else 0.0
+
+                    oc1, oc2, oc3, oc4 = st.columns(4)
+                    oc1.metric("Τωρινό Σύνολο (75/25)", f"{_base_r_sum:+.2f}R", f"{_base_pnl_sum:+,.0f}$")
+                    oc2.metric("Προσομοίωση Προσαρμογής", f"{_opt_r_sum:+.2f}R", f"{_opt_pnl_sum:+,.0f}$")
+                    oc3.metric("Καθαρό Κέρδος Προσαρμογής", f"{_diff_r:+.2f}R", f"{_diff_pnl:+,.0f}$")
+                    oc4.metric("Μ.Ο. Αφημένο MFE / Winner", f"+{_avg_lot_r:.2f}R", f"{len(_left_on_table_r_list)} winners")
+
+
             if tm_m["closed_count"] >= 30:
                 ec_t = "#00FF9C" if tm_m["expectancy"] >= 0 else "#FF3355"
                 st.markdown(
@@ -19378,7 +19435,7 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
             ts1, ts2, ts3, ts4 = st.columns(4)
             with ts1:
                 n_eq = st.number_input("Αρχικό Equity ($):", min_value=5000.0, max_value=5_000_000.0, value=float(ttp["starting_equity"]), step=25_000.0, key="ttp_set_eq")
-                n_exp = st.number_input("Expiry Days Limit:", min_value=5, max_value=180, value=int(ttp["expiry_days_limit"]), step=1, key="ttp_set_exp")
+                n_exp = st.number_input("Expiry Days Limit (0=Unlimited):", min_value=0, max_value=365, value=int(max(0, min(365, int(ttp.get("expiry_days_limit", 0))))), step=1, key="ttp_set_exp")
             with ts2:
                 n_dp = st.number_input("Daily Pause (%):", min_value=0.5, max_value=10.0, value=float(ttp["daily_pause_pct"]), step=0.25, key="ttp_set_dp")
                 n_ml = st.number_input("Max Trailing Loss (%):", min_value=1.0, max_value=20.0, value=float(ttp["max_loss_pct"]), step=0.5, key="ttp_set_ml")
