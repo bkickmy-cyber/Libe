@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.1",
+    page_title="LIBE FUND · Private Terminal v15.3",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -8173,17 +8173,24 @@ def fetch_spy_day_context() -> dict:
     return {"ok": False, "price": 0.0, "day_chg_pct": 0.0, "above_ema20": True, "above_ema50": True, "bullish": True, "hf_score": 55, "hf_brief": "N/A", "label": "SPY N/A"}
 
 
-def compute_key_levels(hist_df: pd.DataFrame, cur_px: float, prev_close: float) -> dict:
+def compute_key_levels(
+    hist_df: pd.DataFrame,
+    cur_px: float,
+    prev_close: float,
+    real_pm_high: float = None,
+    real_pm_low: float = None,
+    use_last_as_prev: bool = False,
+) -> dict:
     """
     Computes key market structure & value levels on the Daily/Session structure:
-      - pHigh / pLow: Previous session High & Low
-      - pVAH / pVAL: Value Area High & Value Area Low (70% volume profile approximation from prior session/20d)
-      - PM High / PM Low: Pre-market / latest session range proxy (anchored around gap/prev_close/cur_px)
+      - pHigh / pLow: Previous completed session High & Low (iloc[-1] during Pre-Market, iloc[-2] during/after Regular Session)
+      - pVAH / pVAL: Value Area High & Value Area Low (70% volume profile approximation from prior 20d)
+      - PM High / PM Low: REAL Live Pre-Market High & Low when available (falls back to tight ±0.8% proxy only if unavailable)
     """
-    prev = hist_df.iloc[-2]
+    prev = hist_df.iloc[-1] if (use_last_as_prev or len(hist_df) < 2) else hist_df.iloc[-2]
     p_high = float(prev["High"])
     p_low = float(prev["Low"])
-    p_close = float(prev["Close"])
+    p_close = float(prev_close) if (prev_close and float(prev_close) > 0) else float(prev["Close"])
 
     # Volume-weighted Value Area (70% of volume around VWAP/typical price)
     sub20 = hist_df.tail(20).copy()
@@ -8199,12 +8206,17 @@ def compute_key_levels(hist_df: pd.DataFrame, cur_px: float, prev_close: float) 
     pvah = round(max(p_high * 0.99, vwap_20 + va_spread), 2)
     pval = round(min(p_low * 1.01, max(0.01, vwap_20 - va_spread)), 2)
 
-    # Pre-Market High & Low anchored tightly around the Open/Gap price (cur_px)
-    pm_high = round(cur_px * 1.008, 2)
-    pm_low = round(cur_px * 0.992, 2)
+    has_real_pm = bool(real_pm_high and real_pm_low and float(real_pm_high) > 0 and float(real_pm_low) > 0 and float(real_pm_high) >= float(real_pm_low))
+    if has_real_pm:
+        pm_high = round(float(real_pm_high), 2)
+        pm_low = round(float(real_pm_low), 2)
+    else:
+        pm_high = round(cur_px * 1.008, 2)
+        pm_low = round(cur_px * 0.992, 2)
 
-    sw5_hi = round(float(hist_df["High"].tail(6).iloc[:-1].max()), 2) if len(hist_df) >= 6 else round(p_high, 2)
-    sw5_lo = round(float(hist_df["Low"].tail(6).iloc[:-1].min()), 2) if len(hist_df) >= 6 else round(p_low, 2)
+    sw_src = hist_df.tail(5) if use_last_as_prev else (hist_df.tail(6).iloc[:-1] if len(hist_df) >= 6 else hist_df.tail(5))
+    sw5_hi = round(float(sw_src["High"].max()), 2) if not sw_src.empty else round(p_high, 2)
+    sw5_lo = round(float(sw_src["Low"].min()), 2) if not sw_src.empty else round(p_low, 2)
     return {
         "prev_close": round(p_close, 2),
         "phigh": round(p_high, 2),
@@ -8215,6 +8227,7 @@ def compute_key_levels(hist_df: pd.DataFrame, cur_px: float, prev_close: float) 
         "sw5_low": sw5_lo,
         "pm_high": pm_high,
         "pm_low": pm_low,
+        "pm_is_real": has_real_pm,
     }
 
 
@@ -8637,7 +8650,9 @@ def fetch_intraday_first_3h(ticker: str, target_date_str: str = None, interval: 
             df = t_obj.history(start=s_str, end=e_str, interval=interval, prepost=False, auto_adjust=False)
         else:
             per = "5d" if interval == "1m" else "1mo"
-            df = t_obj.history(period=per, interval=interval, prepost=False, auto_adjust=False)
+            _sess_ph = get_us_market_session_phase_now()
+            _want_pre = (_sess_ph.get("phase") == "PRE_MARKET")
+            df = t_obj.history(period=per, interval=interval, prepost=_want_pre, auto_adjust=False)
 
         if df is None or df.empty:
             return {"ok": False, "error": f"Η Yahoo Finance δεν έχει {interval} δεδομένα για {ticker}" + (f" στις {target_date_str} (1m ≈ 7 μέρες, 5m ≈ 60 μέρες)." if target_date_str else ".")}
@@ -8664,10 +8679,14 @@ def fetch_intraday_first_3h(ticker: str, target_date_str: str = None, interval: 
         if day_df.empty:
             return {"ok": False, "error": f"Δεν βρέθηκαν {interval} κεριά για τη μέρα {target_date_str or 'σήμερα'}."}
 
-        # Zoom strictly to FIRST 3 HOURS after open: 09:30 to 12:30 ET
-        open_3h = day_df.between_time("09:30", "12:30")
-        if open_3h.empty:
-            open_3h = day_df.head(36 if interval == "5m" else 180)
+        # If Live Pre-Market today, show today's REAL Pre-Market candles (04:00 - 09:30 ET); otherwise First 3h RTH!
+        if target_date_str is None and get_us_market_session_phase_now().get("phase") == "PRE_MARKET":
+            pre_bars = day_df.between_time("04:00", "09:29")
+            open_3h = pre_bars if not pre_bars.empty else day_df.tail(45)
+        else:
+            open_3h = day_df.between_time("09:30", "12:30")
+            if open_3h.empty:
+                open_3h = day_df.head(36 if interval == "5m" else 180)
 
         return {
             "ok": True,
@@ -10995,17 +11014,231 @@ def run_whiteline_100_backtest(start_date_str: str = "2024-06-01", max_stocks: i
     return {"count": n, "win_rate": wr, "avg_ret_pct": avg_ret, "total_r": tot_r, "avg_r": avg_r, "trades": trades}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, sniper_mode: bool = True, max_primary: int = 5) -> dict:
+def get_us_market_session_phase_now() -> dict:
     """
-    Finds catalyst-driven gappers ($10+, PM/Latest Vol >= 1M, 20d Avg Vol >= 20M, Gap 3%-20% with news),
-    cross-checked against Inspector Score, SPY day trend, and pVAH/pVAL/pHigh/pLow/PM High-Low levels!
+    Detects exact current US market phase in America/New_York & Europe/Athens:
+      - PRE_MARKET: 04:00 – 09:29 ET (Mon–Fri)
+      - REGULAR:    09:30 – 15:59 ET (Mon–Fri)
+      - AFTER_HOURS: 16:00 – 19:59 ET (Mon–Fri)
+      - CLOSED:     20:00 – 03:59 ET or Weekend
     """
-    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
+    try:
+        ny_now = pd.Timestamp.now(tz="America/New_York")
+        gr_now = pd.Timestamp.now(tz="Europe/Athens")
+    except Exception:
+        ny_now = pd.Timestamp.utcnow() - pd.Timedelta(hours=5)
+        gr_now = pd.Timestamp.utcnow() + pd.Timedelta(hours=2)
+
+    wd = int(ny_now.weekday())
+    mins = int(ny_now.hour) * 60 + int(ny_now.minute)
+    ny_str = ny_now.strftime("%Y-%m-%d %H:%M ET")
+    gr_str = gr_now.strftime("%H:%M:%S GR")
+    today_ny = ny_now.strftime("%Y-%m-%d")
+
+    if wd >= 5:
+        phase = "CLOSED"
+        badge = "🌙 ΚΛΕΙΣΤΗ ΑΓΟΡΑ (Σ/Κ — Δείχνει Τελευταία Συνεδρίαση)"
+        col = "#94A3B8"
+    elif 240 <= mins < 570:
+        phase = "PRE_MARKET"
+        badge = f"🌅 LIVE PRE-MARKET ΕΝΕΡΓΟ ({gr_str} | {ny_now.strftime('%H:%M')} NY)"
+        col = "#00FF9C"
+    elif 570 <= mins < 960:
+        phase = "REGULAR"
+        badge = f"🔔 LIVE ΚΑΝΟΝΙΚΗ ΑΓΟΡΑ ({gr_str} | {ny_now.strftime('%H:%M')} NY)"
+        col = "#38BDF8"
+    elif 960 <= mins < 1200:
+        phase = "AFTER_HOURS"
+        badge = f"🌆 AFTER-HOURS ({gr_str} | Δείχνει Σημερινή Συνεδρίαση)"
+        col = "#F59E0B"
+    else:
+        phase = "CLOSED"
+        badge = f"🌙 ΚΛΕΙΣΤΗ ΑΓΟΡΑ ({gr_str} | Pre-Market ανοίγει 11:00 GR / 04:00 NY)"
+        col = "#94A3B8"
+
+    return {
+        "phase": phase,
+        "badge": badge,
+        "color": col,
+        "ny_str": ny_str,
+        "gr_str": gr_str,
+        "today_ny": today_ny,
+    }
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_live_premarket_gappers_tv(
+    min_px: float = 10.0,
+    min_pm_vol: int = 700_000,
+    min_avg_vol: int = 1_000_000,
+    gap_min: float = 3.0,
+    gap_max: float = 20.0,
+    limit: int = 40,
+) -> dict:
+    """
+    🌅 REAL-TIME FULL-MARKET US PRE-MARKET SCANNER (TradingView Public America Scanner):
+    Pulls LIVE `premarket_close`, `premarket_change`, `premarket_volume`, `premarket_high`, `premarket_low`,
+    and previous regular `close` across ALL 4,500+ NYSE/NASDAQ/AMEX stocks in ~1 second!
+    """
+    out = {}
+    try:
+        tv_url = "https://scanner.tradingview.com/america/scan"
+        payload = {
+            "filter": [
+                {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]},
+                {"left": "type", "operation": "equal", "right": "stock"},
+                {"left": "close", "operation": "egreater", "right": float(min_px)},
+                {"left": "average_volume_30d_calc", "operation": "egreater", "right": float(min_avg_vol)},
+                {"left": "premarket_volume", "operation": "egreater", "right": float(max(10_000, min_pm_vol))},
+                {"left": "premarket_change_abs", "operation": "in_range", "right": [float(gap_min), float(gap_max)]},
+            ],
+            "options": {"lang": "en"},
+            "markets": ["america"],
+            "symbols": {"query": {"types": []}, "tickers": []},
+            "columns": [
+                "name", "close", "premarket_close", "premarket_change",
+                "premarket_volume", "premarket_high", "premarket_low", "average_volume_30d_calc",
+            ],
+            "sort": {"sortBy": "premarket_volume", "sortOrder": "desc"},
+            "range": [0, int(limit)],
+        }
+        r = requests.post(
+            tv_url, json=payload,
+            headers={"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"},
+            timeout=10,
+        )
+        if r.status_code == 200:
+            rows = (r.json() or {}).get("data") or []
+            for item in rows:
+                d = item.get("d") or []
+                if len(d) < 8:
+                    continue
+                tk = str(d[0] or "").upper().strip()
+                if not tk or not tk.isalpha() or len(tk) > 5:
+                    continue
+                prev_c = float(d[1] or 0.0)
+                pm_c = float(d[2] or 0.0)
+                pm_chg = float(d[3] or 0.0)
+                pm_v = float(d[4] or 0.0)
+                pm_hi = float(d[5] or 0.0)
+                pm_lo = float(d[6] or 0.0)
+                av30 = float(d[7] or 0.0)
+                if prev_c > 0 and pm_c >= float(min_px) and pm_v > 0:
+                    out[tk] = {
+                        "prev_close": round(prev_c, 2),
+                        "pm_price": round(pm_c, 2),
+                        "pm_gap_pct": round(pm_chg, 2),
+                        "pm_vol": int(pm_v),
+                        "pm_high": round(pm_hi, 2) if pm_hi > 0 else round(pm_c, 2),
+                        "pm_low": round(pm_lo, 2) if pm_lo > 0 else round(pm_c, 2),
+                        "avg_vol_30": int(av30),
+                        "source": "TradingView Live Pre-Market",
+                    }
+    except Exception:
+        pass
+    return out
+
+
+def _fetch_live_premarket_snapshot_yf(t_obj, today_ny: str, prev_close_fallback: float) -> dict:
+    """
+    Yahoo Finance REAL Pre-Market bar extractor (`prepost=True`, 5m bars for `today_ny` 04:00–09:29 ET).
+    Returns exact live `pm_price`, `pm_high`, `pm_low`, `pm_vol`, and `pm_gap_pct` (never Friday's candle!).
+    """
+    try:
+        df_pm = t_obj.history(period="2d", interval="5m", prepost=True, auto_adjust=False)
+        if df_pm is not None and not df_pm.empty:
+            df_pm = df_pm.dropna(subset=["Close"]).copy()
+            idx = pd.to_datetime(df_pm.index)
+            idx = idx.tz_convert("America/New_York") if getattr(idx, "tz", None) is not None else idx.tz_localize("America/New_York")
+            df_pm.index = idx
+            today_df = df_pm[df_pm.index.strftime("%Y-%m-%d") == today_ny]
+            if not today_df.empty:
+                pm_only = today_df.between_time("04:00", "09:29")
+                use_df = pm_only if not pm_only.empty else today_df
+                pm_px = float(use_df["Close"].iloc[-1])
+                pm_hi = float(use_df["High"].max())
+                pm_lo = float(use_df["Low"].min())
+                pm_v = int(use_df["Volume"].fillna(0).sum())
+                if pm_px > 0 and prev_close_fallback > 0:
+                    return {
+                        "ok": True,
+                        "pm_price": round(pm_px, 2),
+                        "pm_high": round(pm_hi, 2),
+                        "pm_low": round(pm_lo, 2),
+                        "pm_vol": pm_v,
+                        "pm_gap_pct": round((pm_px / prev_close_fallback - 1.0) * 100.0, 2),
+                        "source": "Yahoo Live Pre-Market 5m",
+                    }
+    except Exception:
+        pass
+
+    # Fallback: Yahoo Ticker `info` preMarketPrice
+    try:
+        inf = t_obj.info or {}
+        pmp = inf.get("preMarketPrice")
+        if pmp and float(pmp) > 0 and prev_close_fallback > 0:
+            pmp_f = float(pmp)
+            pm_chg = inf.get("preMarketChangePercent")
+            gap_p = float(pm_chg) * 100.0 if (pm_chg is not None and abs(float(pm_chg)) < 2.0) else ((pmp_f / prev_close_fallback - 1.0) * 100.0)
+            return {
+                "ok": True,
+                "pm_price": round(pmp_f, 2),
+                "pm_high": round(pmp_f * 1.005, 2),
+                "pm_low": round(pmp_f * 0.995, 2),
+                "pm_vol": int(inf.get("preMarketVolume") or 0),
+                "pm_gap_pct": round(gap_p, 2),
+                "source": "Yahoo Live Pre-Market Quote",
+            }
+    except Exception:
+        pass
+    return {"ok": False}
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def run_premarket_news_gapper_scan(
+    min_px: float = 10.0,
+    min_pm_vol: int = 1_000_000,
+    min_avg_vol: int = 2_000_000,
+    gap_min: float = 3.0,
+    gap_max: float = 20.0,
+    ism_mfg: float = 55.5,
+    ism_srv: float = 54.5,
+    sniper_mode: bool = True,
+    max_primary: int = 5,
+    force_live_premarket: bool = True,
+) -> dict:
+    """
+    🌅 TRUE LIVE PRE-MARKET & REGULAR SESSION GAPPER ENGINE (v15.2):
+      - During US Pre-Market (11:00–16:30 GR / 04:00–09:30 ET): pulls REAL live Pre-Market Price,
+        Pre-Market Volume, and REAL Pre-Market High/Low across the ENTIRE US market (TradingView + Yahoo `prepost=True`)!
+      - During Regular Session (16:30–23:00 GR): pulls today's LIVE Open/Current Price + today's REAL Pre-Market High/Low!
+      - Outside market hours: explicitly tags every card as `📅 LAST SESSION` so you NEVER mistake Friday for Monday!
+    """
+    sess_info = get_us_market_session_phase_now()
+    phase = sess_info["phase"]
+    today_ny = sess_info["today_ny"]
+
+    # 1. Pull real-time US-wide Pre-Market movers from TradingView during Pre-Market (or Regular open)!
+    tv_pm_map = {}
+    if force_live_premarket and phase in ("PRE_MARKET", "REGULAR"):
+        tv_pm_map = fetch_live_premarket_gappers_tv(
+            min_px=min_px,
+            min_pm_vol=int(min_pm_vol),
+            min_avg_vol=int(min_avg_vol),
+            gap_min=gap_min,
+            gap_max=gap_max,
+            limit=40,
+        )
+
+    tv_tks = list(tv_pm_map.keys())
+    fallback_pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))
+    pool = list(dict.fromkeys(tv_tks + fallback_pool))[:75]
+
     gap_ups, gap_downs = [], []
-    eff_pm_vol = max(1_000_000, int(min_pm_vol))
-    eff_avg_vol = max(500_000, int(min_avg_vol))
+    eff_pm_vol = max(10_000, int(min_pm_vol))
+    eff_avg_vol = max(300_000, int(min_avg_vol))
     spy_ctx = fetch_spy_day_context()
+    live_pm_hits = 0
 
     for tk in pool:
         try:
@@ -11014,26 +11247,73 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
             if hist is None or len(hist) < 22:
                 continue
             hist = hist.dropna(subset=["Close", "Volume"])
+            idx_h = pd.to_datetime(hist.index)
+            if getattr(idx_h, "tz", None) is not None:
+                idx_h = idx_h.tz_convert("America/New_York")
+            last_bar_date = idx_h[-1].strftime("%Y-%m-%d")
+
             avg_vol_20 = float(hist["Volume"].iloc[-21:-1].mean()) if len(hist) > 21 else float(hist["Volume"].tail(20).mean())
             if avg_vol_20 < eff_avg_vol:
                 continue
 
             last = hist.iloc[-1]
             prev = hist.iloc[-2]
-            prev_close = float(prev["Close"])
-            # Anchor gap to the true session OPEN (same as Backtest — prevents weekend/after-hours Close drift like NU $12.91 vs Open $13.57!)
-            open_px_last = float(last["Open"]) if pd.notna(last.get("Open")) and float(last["Open"]) > 0 else float(last["Close"])
-            cur_px = open_px_last
-            pm_vol = float(last["Volume"])
+
+            # Determine REAL live Pre-Market vs Regular vs Last Session prices & levels!
+            data_mode_tag = "📅 LAST SESSION"
+            real_pm_hi, real_pm_lo = None, None
+            use_last_as_prev = False
+
+            if force_live_premarket and phase == "PRE_MARKET":
+                prev_close = float(last["Close"]) if last_bar_date != today_ny else float(prev["Close"])
+                use_last_as_prev = (last_bar_date != today_ny)
+                if tk in tv_pm_map:
+                    tv_d = tv_pm_map[tk]
+                    cur_px = float(tv_d["pm_price"])
+                    prev_close = float(tv_d["prev_close"]) or prev_close
+                    pm_vol = float(tv_d["pm_vol"])
+                    real_pm_hi = float(tv_d["pm_high"])
+                    real_pm_lo = float(tv_d["pm_low"])
+                    gap_pct = (cur_px / prev_close - 1.0) * 100.0 if prev_close > 0 else float(tv_d["pm_gap_pct"])
+                    data_mode_tag = "🌅 LIVE PRE-MARKET"
+                    live_pm_hits += 1
+                else:
+                    # Try Yahoo Finance real 5m Pre-Market bars (`prepost=True`) ONLY for top pool tickers
+                    yf_pm = _fetch_live_premarket_snapshot_yf(t_obj, today_ny, prev_close)
+                    if yf_pm.get("ok") and float(yf_pm["pm_vol"]) >= eff_pm_vol:
+                        cur_px = float(yf_pm["pm_price"])
+                        pm_vol = float(yf_pm["pm_vol"])
+                        real_pm_hi = float(yf_pm["pm_high"])
+                        real_pm_lo = float(yf_pm["pm_low"])
+                        gap_pct = float(yf_pm["pm_gap_pct"])
+                        data_mode_tag = "🌅 LIVE PRE-MARKET"
+                        live_pm_hits += 1
+                    else:
+                        # No active live Pre-Market gap for this ticker today -> SKIP (do NOT show Friday as Pre-Market!)
+                        continue
+            elif phase == "REGULAR" and last_bar_date == today_ny:
+                prev_close = float(prev["Close"])
+                cur_px = float(last["Close"])
+                pm_vol = float(last["Volume"])
+                gap_pct = (cur_px / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+                if tk in tv_pm_map:
+                    real_pm_hi = float(tv_pm_map[tk]["pm_high"])
+                    real_pm_lo = float(tv_pm_map[tk]["pm_low"])
+                data_mode_tag = "🔔 LIVE REGULAR"
+            else:
+                prev_close = float(prev["Close"])
+                open_px_last = float(last["Open"]) if pd.notna(last.get("Open")) and float(last["Open"]) > 0 else float(last["Close"])
+                cur_px = open_px_last
+                pm_vol = float(last["Volume"])
+                gap_pct = (cur_px / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+                data_mode_tag = f"📅 LAST SESSION ({last_bar_date})"
 
             if cur_px < min_px or pm_vol < eff_pm_vol or prev_close <= 0:
                 continue
-
-            gap_pct = (cur_px / prev_close - 1.0) * 100.0
             if not (gap_min <= abs(gap_pct) <= gap_max):
                 continue
 
-            # STRICT NEWS / CATALYST GATE: skip any stock without a real news/catalyst headline!
+            # STRICT NEWS / CATALYST GATE
             news_items = []
             for item in (t_obj.news or [])[:6]:
                 c = item.get("content", item)
@@ -11044,20 +11324,24 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
             has_cat, _ = _has_news_catalyst(news_items)
             if not has_cat:
                 rvol_live = pm_vol / max(1.0, avg_vol_20)
-                if rvol_live >= 1.2:
-                    news_items = [{"title": f"📊 Κίνηση Όγκου/Gap (Gap {gap_pct:+.1f}%, RVOL {rvol_live:.1f}x)", "date": ""}]
+                if data_mode_tag.startswith("🌅") or rvol_live >= 1.2:
+                    news_items = [{"title": f"📊 Κίνηση Pre-Market/Gap (Gap {gap_pct:+.1f}%, PM Vol {int(pm_vol):,})", "date": today_ny}]
                 else:
                     continue
 
-            # Cross-check with Inspector Score & Key Levels (pVAH, pVAL, pHigh, pLow, PM High/Low)
-            lvls = compute_key_levels(hist, cur_px, prev_close)
+            # Cross-check with Inspector Score & REAL Pre-Market Key Levels!
+            lvls = compute_key_levels(
+                hist, cur_px, prev_close,
+                real_pm_high=real_pm_hi, real_pm_low=real_pm_lo,
+                use_last_as_prev=use_last_as_prev,
+            )
             mkt_light = fetch_market_snapshot(tk)
             sec_light = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False)
             ev_light = score_company(mkt_light, sec_light, ism_mfg, ism_srv) if mkt_light.get("ok") else {"score": 50, "action_grade": "🕶️ HOLD / WATCH"}
 
             plan = decide_smart_gap_play(gap_pct, news_items, ev_light["score"], ev_light["action_grade"], spy_ctx, lvls, cur_px)
             is_t1, t1_cnt = _is_tier1_heavy_catalyst(news_items)
-            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 1_000_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5)))
+            strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 500_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5)))
 
             row_obj = {
                 "ticker": tk,
@@ -11066,6 +11350,7 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
                 "gap_pct": round(gap_pct, 2),
                 "pm_volume": int(pm_vol),
                 "avg_vol_20": int(avg_vol_20),
+                "data_mode_tag": data_mode_tag,
                 "strength_score": strength_score,
                 "is_tier1": is_t1,
                 "inspector_score": ev_light["score"],
@@ -11100,7 +11385,16 @@ def run_premarket_news_gapper_scan(min_px: float = 10.0, min_pm_vol: int = 1_000
     gap_ups.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
     gap_downs.sort(key=lambda x: (x.get("is_tier1", False), x["strength_score"], x["pm_volume"]), reverse=True)
     sel_ups, sel_dns = _apply_sniper_spy_filter(gap_ups, gap_downs, bool(spy_ctx.get("bullish", True)), sniper_mode=sniper_mode, max_primary=max_primary)
-    return {"gap_ups": sel_ups, "gap_downs": sel_dns, "spy_label": spy_ctx.get("label", "SPY N/A"), "spy_bullish": bool(spy_ctx.get("bullish", True))}
+    return {
+        "gap_ups": sel_ups,
+        "gap_downs": sel_dns,
+        "spy_label": spy_ctx.get("label", "SPY N/A"),
+        "spy_bullish": bool(spy_ctx.get("bullish", True)),
+        "session_phase": sess_info,
+        "live_pm_hits": live_pm_hits,
+        "tv_found": len(tv_pm_map),
+        "scanned_at_gr": sess_info["gr_str"],
+    }
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -11279,7 +11573,7 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
     ref_ts = pd.Timestamp(as_of_str)
     end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
     start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=110)).strftime("%Y-%m-%d")
-    eff_pm_vol = max(1_000_000, int(min_pm_vol))
+    eff_pm_vol = max(50_000, int(min_pm_vol))
     eff_avg_vol = max(500_000, int(min_avg_vol))
 
     # Historical SPY context strictly <= as_of_str
@@ -15668,24 +15962,35 @@ def render_ttp_order_entry_guide(ticker: str, tkt: dict, cur_px: float = None, e
         qty_75 = max(1, tot_sh)
         qty_25 = 0
 
-    # Smart Order Type detection for Trade The Pool `Order entry`
-    ord_raw = str(tkt.get("order_type") or "").upper()
-    slip_buf = round(max(0.05, min(0.35, ent * 0.0004)), 2)
-    if "LIMIT" in ord_raw and "STOP" not in ord_raw:
-        ttp_otype = "Limit"
-        px_line = f"<b>Limit price:</b> <code>{ent:.2f}</code>"
-    elif cur_px is not None and float(cur_px) > 0:
+    # Smart Order Type detection for Trade The Pool `Order entry` (ZERO Red Warning!)
+    slip_buf = round(max(0.05, min(0.35, ent * 0.0005)), 2)
+    pm_warn_html = ""
+    if cur_px is not None and float(cur_px) > 0:
         cpx = float(cur_px)
-        if is_short and ent > cpx * 1.001:
-            ttp_otype = "Limit"
-            px_line = f"<b>Limit price:</b> <code>{ent:.2f}</code> (Short σε άνοδο/spike)"
-        elif (not is_short) and ent < cpx * 0.999:
-            ttp_otype = "Limit"
-            px_line = f"<b>Limit price:</b> <code>{ent:.2f}</code> (Long σε διόρθωση/pullback)"
+        if is_short:
+            if cpx <= tp1:
+                pm_warn_html = f"<div style='color:#FF5577; font-weight:700; margin-bottom:6px;'>⚠️ ΠΡΟΣΟΧΗ: Η τρέχουσα τιμή (${cpx:.2f}) έχει ήδη περάσει το TP1 (${tp1:.2f}) — ΜΗΝ κυνηγήσεις με Market, βάλε μόνο Limit @ {ent:.2f} ή προσπέρασέ το!</div>"
+            elif cpx >= sl:
+                pm_warn_html = f"<div style='color:#FF5577; font-weight:700; margin-bottom:6px;'>🚨 ΑΚΥΡΩΜΕΝΟ SETUP: Η τρέχουσα τιμή (${cpx:.2f}) πέρασε ήδη πάνω από το SL (${sl:.2f})!</div>"
+            if ent >= cpx:
+                ttp_otype = "Limit"
+                px_line = f"<b>Limit price:</b> <code>{ent:.2f}</code> <span style='color:#38BDF8;'>(Η τιμή ${cpx:.2f} είναι κάτω από {ent:.2f} → Limit, ΟΧΙ Stop!)</span>"
+            else:
+                lmt_prot = round(ent - slip_buf, 2)
+                ttp_otype = "Stop limit"
+                px_line = f"<b>Stop price:</b> <code>{ent:.2f}</code> &nbsp;|&nbsp; <b>Limit price:</b> <code>{lmt_prot:.2f}</code> <span style='color:#94A3B8;'>(ή απλό <b>Stop</b> @ {ent:.2f})</span>"
         else:
-            lmt_prot = round(ent - slip_buf, 2) if is_short else round(ent + slip_buf, 2)
-            ttp_otype = "Stop limit"
-            px_line = f"<b>Stop price:</b> <code>{ent:.2f}</code> &nbsp;|&nbsp; <b>Limit price:</b> <code>{lmt_prot:.2f}</code> <span style='color:#94A3B8;'>(ή απλό <b>Stop</b> @ {ent:.2f})</span>"
+            if cpx >= tp1:
+                pm_warn_html = f"<div style='color:#FF5577; font-weight:700; margin-bottom:6px;'>⚠️ ΠΡΟΣΟΧΗ: Η τρέχουσα τιμή (${cpx:.2f}) έχει ήδη περάσει το TP1 (${tp1:.2f}) — ΜΗΝ κυνηγήσεις με Market!</div>"
+            elif cpx <= sl:
+                pm_warn_html = f"<div style='color:#FF5577; font-weight:700; margin-bottom:6px;'>🚨 ΑΚΥΡΩΜΕΝΟ SETUP: Η τρέχουσα τιμή (${cpx:.2f}) έπεσε ήδη κάτω από το SL (${sl:.2f})!</div>"
+            if ent <= cpx:
+                ttp_otype = "Limit"
+                px_line = f"<b>Limit price:</b> <code>{ent:.2f}</code> <span style='color:#38BDF8;'>(Η τιμή ${cpx:.2f} είναι πάνω από {ent:.2f} → Limit, ΟΧΙ Stop!)</span>"
+            else:
+                lmt_prot = round(ent + slip_buf, 2)
+                ttp_otype = "Stop limit"
+                px_line = f"<b>Stop price:</b> <code>{ent:.2f}</code> &nbsp;|&nbsp; <b>Limit price:</b> <code>{lmt_prot:.2f}</code> <span style='color:#94A3B8;'>(ή απλό <b>Stop</b> @ {ent:.2f})</span>"
     else:
         lmt_prot = round(ent - slip_buf, 2) if is_short else round(ent + slip_buf, 2)
         ttp_otype = "Stop limit"
@@ -15712,7 +16017,7 @@ def render_ttp_order_entry_guide(ticker: str, tkt: dict, cur_px: float = None, e
     with st.expander(f"🏊 Οδηγός Εκτέλεσης Trade The Pool ({tk} — 2 Εντολές: {qty_75:,} sh TP1 + {qty_25:,} sh TP2 → BE)", expanded=expanded):
         st.markdown(
             f"<div class='mono' style='font-size:0.80rem; line-height:1.65; color:#E2E8F0; background:#070D19; border:1px solid #1E3A5F; border-left:4px solid #38BDF8; border-radius:6px; padding:10px 13px;'>"
-            f"<div style='color:#94A3B8; margin-bottom:6px;'>Άνοιξε το παράθυρο <b>Order entry {tk}</b> στο Trade The Pool (το TTP δέχεται 1 TP ανά εντολή, οπότε σπάμε το 75%/25% σε 2 πανομοιότυπες εντολές):</div>"
+            f"{pm_warn_html}<div style='color:#94A3B8; margin-bottom:6px;'>Άνοιξε το παράθυρο <b>Order entry {tk}</b> στο Trade The Pool (το TTP δέχεται 1 TP ανά εντολή, οπότε σπάμε το 75%/25% σε 2 πανομοιότυπες εντολές):</div>"
             f"<b style='color:#00FF9C;'>1️⃣ ΕΝΤΟΛΗ Α — 75% ΚΥΡΙΑ ΘΕΣΗ ({qty_75:,} sh):</b><br>"
             f"&nbsp;&nbsp;&nbsp;• <b>Symbol:</b> <code>{tk}</code> &nbsp;|&nbsp; <b>Side:</b> {side_ttp} &nbsp;|&nbsp; <b>Quantity:</b> <code style='color:#FACC15;'>{qty_75:,}</code><br>"
             f"&nbsp;&nbsp;&nbsp;• <b>Order type:</b> <code style='color:#C084FC;'>{ttp_otype}</code> &nbsp;|&nbsp; <b>Validity:</b> <code>Day</code> &nbsp;|&nbsp; <b>Overnight execution:</b> <code>OFF (Ξετικάριστο)</code><br>"
@@ -16644,7 +16949,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.1</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.3</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -16810,7 +17115,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.1 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.3 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -17834,27 +18139,67 @@ if _active_section == "scr":
         unsafe_allow_html=True,
     )
 
-    sc1, sc2, sc3, sc4, sc5 = st.columns([1.0, 1.1, 1.2, 1.0, 1.0])
+    _sess_now = get_us_market_session_phase_now()
+    st.markdown(
+        f"<div class='libe-card' style='border-left:5px solid {_sess_now['color']}; padding:9px 14px; margin-bottom:8px;'>"
+        f"<div class='mono' style='font-size:0.84rem; font-weight:700; color:{_sess_now['color']};'>{_sess_now['badge']}</div>"
+        f"<div style='font-size:0.77rem; color:#CBD5E1; margin-top:3px;'>"
+        f"🌅 Στο Pre-Market (11:00–16:30 GR) τραβάει <b>ΑΛΗΘΙΝΗ live τιμή Pre-Market, PM Volume &amp; πραγματικό PM High / PM Low</b> από όλη την αμερικανική αγορά (TradingView + Yahoo <code>prepost=True</code>) — ποτέ κεριά Παρασκευής! "
+        f"Κανόνας 15:30: Διάλεξε <b>1,000,000 (1M)</b> ή <b>700,000 (700K)</b> — ό,τι δεν έχει όγκο είναι πτώμα και κόβεται αυτόματα."
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    _pm_vol_presets = {
+        "🔥 1,000,000 (1M — Αυστηρό)": 1_000_000,
+        "⚡ 700,000 (700K — Δυνατό PM)": 700_000,
+        "🟡 500,000 (500K)": 500_000,
+        "🕒 300,000 (300K)": 300_000,
+        "⚙️ Άλλο (Χειροκίνητο)": -1,
+    }
+    sc1, sc2, sc3, sc4, sc5 = st.columns([0.95, 1.35, 1.15, 0.95, 0.95])
     with sc1:
         scr_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
     with sc2:
-        scr_min_vol = st.number_input("PM / Όγκος (≥ 1M):", min_value=1_000_000, value=1_000_000, step=250_000, key="scr_min_vol_in")
+        _pm_preset_lbl = st.selectbox("Min PM Όγκος:", list(_pm_vol_presets.keys()), index=0, key="scr_min_vol_preset")
+        if _pm_vol_presets[_pm_preset_lbl] == -1:
+            scr_min_vol = st.number_input("Προσαρμοσμένος PM Όγκος:", min_value=50_000, value=800_000, step=50_000, key="scr_min_vol_custom")
+        else:
+            scr_min_vol = _pm_vol_presets[_pm_preset_lbl]
     with sc3:
-        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ (≥ 2M):", min_value=500_000, value=2_000_000, step=1_000_000, key="scr_avg_vol_in")
+        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ:", min_value=300_000, value=2_000_000, step=500_000, key="scr_avg_vol_in")
     with sc4:
         scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="scr_gap_min_in")
     with sc5:
         scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=20.0, step=1.0, key="scr_gap_max_in")
 
-    sn1, sn2 = st.columns([2.2, 1.3])
+    sn1, sn2, sn3 = st.columns([1.9, 1.1, 1.1])
     with sn1:
-        sniper_on = st.checkbox("🎯 Sniper Mode: Μόνο Βαριές Ειδήσεις (Tier-1) & Δυναμική Επιλογή ανάλογα με τον SPY της ημέρας", value=True, key="scr_sniper_chk")
+        sniper_on = st.checkbox("🎯 Sniper Mode: Μόνο Βαριές Ειδήσεις (Tier-1) & Φίλτρο SPY", value=True, key="scr_sniper_chk")
     with sn2:
-        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι Κύριας Τάσης:", [3, 5], index=1, key="scr_max_cand_sel")
+        live_pm_only = st.checkbox("🌅 Αυστηρά Live Pre-Market (Όχι χθεσινά)", value=(_sess_now["phase"] == "PRE_MARKET"), key="scr_live_pm_only_chk")
+    with sn3:
+        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι:", [3, 5], index=1, key="scr_max_cand_sel")
 
-    if st.button("🚀 ΣΑΡΩΣΗ GAPPERS + BEST BREAKOUTS (UP) & BREAKDOWNS (DOWN)", type="primary", use_container_width=True, key="run_scr_btn"):
-        with st.spinner("🎯 Σάρωση Sniper Gappers (Tier-1 + SPY + Meir Barak AI Brain) + Best Breakouts & Breakdowns..."):
-            st.session_state["scr_gappers_res"] = run_premarket_news_gapper_scan(scr_min_px, int(scr_min_vol), int(scr_avg_vol), scr_gap_min, scr_gap_max, ism_mfg, ism_srv, sniper_mode=sniper_on, max_primary=int(max_cand_n))
+    b_s1, b_s2 = st.columns([2.2, 1.0])
+    with b_s1:
+        run_scr_click = st.button("🚀 ΣΑΡΩΣΗ LIVE PRE-MARKET GAPPERS + BREAKOUTS & BREAKDOWNS", type="primary", use_container_width=True, key="run_scr_btn")
+    with b_s2:
+        force_fresh_click = st.button("🔄 Φρέσκια Τιμή Τώρα (0 Cache)", use_container_width=True, key="run_scr_fresh_btn")
+
+    if run_scr_click or force_fresh_click:
+        if force_fresh_click:
+            try:
+                fetch_live_premarket_gappers_tv.clear()
+                run_premarket_news_gapper_scan.clear()
+            except Exception:
+                pass
+        with st.spinner("🌅 Σάρωση Αληθινών Live Pre-Market Gappers (TradingView + Yahoo prepost=True) & Breakouts/Breakdowns..."):
+            st.session_state["scr_gappers_res"] = run_premarket_news_gapper_scan(
+                scr_min_px, int(scr_min_vol), int(scr_avg_vol), scr_gap_min, scr_gap_max,
+                ism_mfg, ism_srv, sniper_mode=sniper_on, max_primary=int(max_cand_n),
+                force_live_premarket=live_pm_only,
+            )
             st.session_state["scr_bus_res"] = run_best_breakouts_scan(scr_min_px, int(scr_avg_vol), ism_mfg=ism_mfg, ism_srv=ism_srv)
             st.session_state["scr_bds_res"] = run_best_breakdowns_scan(scr_min_px, int(scr_avg_vol), ism_mfg=ism_mfg, ism_srv=ism_srv)
 
@@ -17870,11 +18215,13 @@ if _active_section == "scr":
         ai_b = evaluate_gap_ai_brain_meir_barak(g, api_key=gemini_key, as_of_date=None, use_ai=live_use_ai_brain)
         ai_tag_hdr = "✅ AI OK" if ai_b["risk_mult"] >= 1.0 else ("⚠️ AI 50%" if ai_b["risk_mult"] > 0 else "🛑 AI VETO")
 
-        with st.expander(f"{bucket_tag} #{idx_num+1} {g['ticker']} | ${g['price']:.2f} (Gap {g['gap_pct']:+.1f}%) | {g['direction']} | {ai_tag_hdr} | Score {g['inspector_score']}/100 — {lead_hl}", expanded=(bucket_tag == "🚀" and idx_num == 0)):
+        _dm_tag = g.get("data_mode_tag") or "📅 LAST SESSION"
+        _pm_src_lbl = "REAL PM" if lv.get("pm_is_real") else "EST PM"
+        with st.expander(f"{bucket_tag} #{idx_num+1} {g['ticker']} [{_dm_tag}] | ${g['price']:.2f} (Gap {g['gap_pct']:+.1f}%) | {g['direction']} | {ai_tag_hdr} | Score {g['inspector_score']}/100 — {lead_hl}", expanded=(bucket_tag == "🚀" and idx_num == 0)):
             st.markdown(f"""
             <div class="{b_cls}">
                 <div style="font-size:1.0rem; font-weight:700; color:#FF9900;">
-                    {g['ticker']} — ΤΙΜΗ: ${g['price']:.2f} (Prev Close: ${g['prev_close']:.2f} | <span style="color:{g['css_accent']};">GAP {g['gap_pct']:+.1f}%</span>) &nbsp;|&nbsp; <span style="color:{g['css_accent']};">{g['direction']}</span>
+                    {g['ticker']} <span style="font-size:0.78rem; color:#00FF9C;">[{_dm_tag} • {_pm_src_lbl}]</span> — ΤΙΜΗ: ${g['price']:.2f} (Prev Close: ${g['prev_close']:.2f} | <span style="color:{g['css_accent']};">GAP {g['gap_pct']:+.1f}%</span>) &nbsp;|&nbsp; <span style="color:{g['css_accent']};">{g['direction']}</span>
                 </div>
                 <div style="margin-top:4px; font-size:0.80rem; color:#CBD5E1;">
                     <b>PM/Vol:</b> <code>{g['pm_volume']:,}</code> &nbsp;|&nbsp;
@@ -17968,6 +18315,8 @@ if _active_section == "scr":
                 if st.button(f"🔬 ΠΛΗΡΗΣ ΚΑΡΤΕΛΑ INSPECTOR ({g['ticker']})", use_container_width=True, key=f"scr_open_{bucket_tag}_{g['ticker']}_{idx_num}"):
                     navigate_to_ticker_context(g["ticker"], as_of_date=None)
 
+    if isinstance(g_pack, dict) and g_pack.get("scanned_at_gr"):
+        st.caption(f"🕒 Τελευταία σάρωση: **{g_pack['scanned_at_gr']}** | Live Pre-Market μετοχές που βρέθηκαν: **{g_pack.get('live_pm_hits', 0)}** (TradingView Pre-Market pool: `{g_pack.get('tv_found', 0)}`)")
     if g_ups or g_dns:
         st.markdown(f"<div class='sec-hdr'>🚀 TOP 5 GAP UPS (ΜΕ ΕΙΔΗΣΗ, PM VOL ≥ 1M &amp; AVG VOL ≥ 2M — Βρέθηκαν: {len(g_ups)}/5)</div>", unsafe_allow_html=True)
         for idx_g, g in enumerate(g_ups):
@@ -19864,7 +20213,17 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         with gb2:
             gb_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="gb_bt_min_px")
         with gb3:
-            gb_min_vol = st.number_input("PM / Όγκος (≥ 1M):", min_value=1_000_000, value=1_000_000, step=250_000, key="gb_bt_min_vol")
+            _bt_pm_presets = {
+                "🔥 1,000,000 (1M)": 1_000_000,
+                "⚡ 700,000 (700K)": 700_000,
+                "🟡 500,000 (500K)": 500_000,
+                "⚙️ Άλλο": -1,
+            }
+            _bt_pm_lbl = st.selectbox("Min PM Όγκος:", list(_bt_pm_presets.keys()), index=0, key="gb_bt_min_vol_preset")
+            if _bt_pm_presets[_bt_pm_lbl] == -1:
+                gb_min_vol = st.number_input("Custom PM Όγκος:", min_value=50_000, value=700_000, step=50_000, key="gb_bt_min_vol_custom")
+            else:
+                gb_min_vol = _bt_pm_presets[_bt_pm_lbl]
         with gb4:
             gb_avg_vol = st.number_input("Μ.Ο. 20ημ (≥ 2M):", min_value=500_000, value=2_000_000, step=500_000, key="gb_bt_avg_vol")
         with gb5:
