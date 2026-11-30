@@ -8830,13 +8830,122 @@ def _pick_structural_targets(side: str, entry_px: float, risk_d: float, lvls: di
         return tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r
 
 
-def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int, inspector_grade: str, spy_ctx: dict, lvls: dict, cur_px: float) -> dict:
+def _is_dual_traded_adr_gaps(hist_df: pd.DataFrame) -> bool:
     """
-    Meir Barak 5-Minute Structure & Structural-Level Take-Profit Gap Engine (v7.6):
-      - Anchors Entry near the opening/5m structure (never miles away).
-      - Anchors TP1 & TP2 to REAL structural levels (Gap Fill, pHigh, pLow, pVAH, pVAL, 5d Swing, Round Levels)
-        with guaranteed R:R > 1.2:1 (NO flat arbitrary 2R/3R!).
-      - Single decisive direction aligned with Market (SPY), Catalyst & Inspector Score.
+    Meir Barak 7-Rules Filter (e.g. LOGI): Detects dual-traded / foreign ADR stocks
+    whose Daily chart shows artificial overnight gaps almost every single day.
+    Returns True if >=55% of the last 15 trading sessions opened with >=0.80% gap vs prior close.
+    """
+    try:
+        if hist_df is None or len(hist_df) < 16:
+            return False
+        sub = hist_df.dropna(subset=["Open", "Close"]).tail(16)
+        if len(sub) < 12:
+            return False
+        prev_c = sub["Close"].shift(1)
+        gap_abs = ((sub["Open"] - prev_c).abs() / prev_c.replace(0, np.nan)).dropna()
+        if len(gap_abs) < 10:
+            return False
+        return float((gap_abs >= 0.008).mean()) >= 0.55
+    except Exception:
+        return False
+
+
+def _meir_round_number_stop(sl_px: float, side_code: str) -> float:
+    """
+    Meir Barak Whole & Semi-Whole Number Stop Rule:
+    NEVER place a stop right on .00 or .50 (buyers/sellers cluster there!).
+    Always nudge 2 cents PAST the whole/half dollar (e.g. 19.48 instead of 19.50 for LONG; 20.02 instead of 20.00 for SHORT).
+    """
+    px = round(float(sl_px), 2)
+    frac = round(px - int(px), 2)
+    is_long = str(side_code).upper() == "LONG"
+    if is_long:
+        if 0.00 <= frac <= 0.04:
+            px = round(int(px) - 0.02, 2)
+        elif 0.50 <= frac <= 0.54:
+            px = round(int(px) + 0.48, 2)
+    else:
+        if 0.96 <= frac <= 0.99 or frac == 0.00:
+            whole = int(round(px))
+            px = round(whole + 0.02, 2)
+        elif 0.46 <= frac <= 0.50:
+            px = round(int(px) + 0.52, 2)
+    return max(0.05, px)
+
+
+def _meir_round_number_target(tp_px: float, side_code: str) -> float:
+    """
+    Meir Barak Whole-Number Target Rule:
+    Never park TP1 1-3 cents PAST a whole/half dollar barrier — take profit 2 cents IN FRONT of it!
+    """
+    px = round(float(tp_px), 2)
+    frac = round(px - int(px), 2)
+    is_long = str(side_code).upper() == "LONG"
+    if is_long:
+        if 0.00 <= frac <= 0.04 and px > 5.0:
+            px = round(int(px) - 0.02, 2)
+        elif 0.50 <= frac <= 0.53 and px > 5.0:
+            px = round(int(px) + 0.48, 2)
+    else:
+        if 0.96 <= frac <= 0.99:
+            px = round(int(px) + 1.02, 2)
+        elif 0.47 <= frac <= 0.50:
+            px = round(int(px) + 0.52, 2)
+    return max(0.05, px)
+
+
+def _compute_meir_daily_context(hist_df: pd.DataFrame, cur_px: float) -> dict:
+    """
+    Meir Barak Daily Chart Context:
+      - Daily EMA 20, EMA 50, and SMA 200 ("200 SMA works like magic")
+      - All-Time / 52W High ("Uncharted territory — zero trapped sellers")
+      - Daily Trend alignment (Uptrend / Downtrend / Chop)
+    """
+    out = {"ema20": None, "ema50": None, "sma200": None, "trend": "NEUTRAL", "near_ath": False, "label": "Daily N/A"}
+    try:
+        if hist_df is None or len(hist_df) < 20:
+            return out
+        c = hist_df["Close"].dropna().astype(float)
+        h = hist_df["High"].dropna().astype(float) if "High" in hist_df.columns else c
+        ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+        ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1]) if len(c) >= 35 else ema20
+        sma200 = float(c.tail(200).mean()) if len(c) >= 120 else None
+        hi_max = float(h.tail(252).max()) if len(h) >= 20 else cur_px
+        near_ath = (cur_px >= hi_max * 0.97)
+        if cur_px > ema20 and ema20 >= ema50:
+            tr = "UPTREND"
+            tr_gr = "🟢 Ανοδικό Daily (Πάνω από EMA20/50)"
+        elif cur_px < ema20 and ema20 <= ema50:
+            tr = "DOWNTREND"
+            tr_gr = "🔴 Πτωτικό Daily (Κάτω από EMA20/50)"
+        else:
+            tr = "MIXED"
+            tr_gr = "🟡 Μεικτό Daily"
+        s200_txt = f" | SMA200 `${sma200:.2f}` ({'Πάνω' if cur_px >= sma200 else 'Κάτω'})" if sma200 else ""
+        ath_txt = " | 🚀 Κοντά σε Υψηλά (Χωρίς Παγιδευμένους Πωλητές!)" if near_ath else ""
+        out = {
+            "ema20": round(ema20, 2),
+            "ema50": round(ema50, 2),
+            "sma200": round(sma200, 2) if sma200 else None,
+            "trend": tr,
+            "near_ath": near_ath,
+            "label": f"{tr_gr}{s200_txt}{ath_txt}",
+        }
+    except Exception:
+        pass
+    return out
+
+
+def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int, inspector_grade: str, spy_ctx: dict, lvls: dict, cur_px: float, daily_ctx: dict = None) -> dict:
+    """
+    Authentic Meir Barak ("The Market Whisperer") Gap Reversal Playbook (v17.0):
+      - Short-Bias Bread & Butter: Gap Downs (-3.5% to -35%+) fall 68-80% faster than stocks rise.
+        Wait for 1m green pullback/bounce -> short the reversal targeting break of LOD!
+      - Never Counter-Trend: Trade WITH the gap & daily/SPY trend (no catching falling knives on crash days!).
+      - 1:1 Risk/Reward TP1 (+1.0R) for ~68% Win Rate -> 75%-80% Partial -> SL immediately to Breakeven.
+      - Remaining 20%-25% Runner to TP2 (+2.2R) with NO mechanical trailing stop.
+      - Whole & Semi-Whole Number Stop Protection (never park SL on .00 or .50!).
     """
     scored_news = []
     net_cat = 0
@@ -8850,86 +8959,108 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
 
     spy_bull = bool(spy_ctx.get("bullish", True))
     spy_lbl = spy_ctx.get("label", "SPY N/A")
+    dctx = daily_ctx if isinstance(daily_ctx, dict) else {"trend": "NEUTRAL", "near_ath": False, "label": "Daily N/A", "sma200": None}
     strong_fund = (inspector_score >= 62) and (not inspector_grade.startswith("🔴"))
-    weak_or_trap = (inspector_score < 52) or inspector_grade.startswith("🔴")
+    weak_or_trap = (inspector_score < 50) or inspector_grade.startswith("🔴")
 
     pm_hi = float(lvls["pm_high"])
     pm_lo = float(lvls["pm_low"])
     pvah = float(lvls["pvah"])
     pval = float(lvls["pval"])
 
-    # Tight 5-minute risk bounds around cur_px
-    min_risk = max(0.06, round(cur_px * 0.008, 2))
-    max_risk = max(0.16, round(cur_px * 0.022, 2))
+    # Meir Barak intraday stop sizing: ~20-35c on $20-$40 stocks (~0.75%-1.8% of price)
+    min_risk = max(0.15, round(cur_px * 0.0075, 2))
+    max_risk = max(0.30, round(cur_px * 0.020, 2))
 
-    # Count Company Tier-1 Catalysts explicitly (v12.0: Company Tier-1 news carries greater weight!)
     co_t1_bull = sum(1 for sn in scored_news if "TIER-1" in sn["tag"] and sn["score"] > 0)
     co_t1_bear = sum(1 for sn in scored_news if "TIER-1" in sn["tag"] and sn["score"] < 0)
 
-    # Decide ONE decisive direction giving strong priority to Company Tier-1 Catalysts + SPY + Inspector
-    if co_t1_bull >= 1 and co_t1_bear == 0 and gap_pct > 0:
-        # Strong positive Company Tier-1 news with Gap Up -> LONG even if SPY is mixed/mildly soft (unless Inspector is Trap)!
-        go_short = weak_or_trap and (not spy_bull)
-    elif co_t1_bear >= 1 and co_t1_bull == 0 and gap_pct < 0:
-        # Strong negative Company Tier-1 news with Gap Down -> SHORT even if SPY is green!
+    # AUTHENTIC MEIR BARAK DIRECTION LOGIC (Trend is King + Short Bias on Gap Downs):
+    # - Any Gap Down <= -3.5%: ALWAYS SHORT (Meir NEVER buys counter-trend on crash/gap-down days!)
+    # - Any Gap Up >= +3.5%: LONG with the trend UNLESS toxic offering/dilution or weak trap + red SPY!
+    if gap_pct <= -3.0:
         go_short = True
-    elif not spy_bull:
-        go_short = not (gap_pct > 0 and net_cat >= 2 and strong_fund)
+    elif gap_pct >= 3.0:
+        if co_t1_bear >= 1 or (weak_or_trap and (not spy_bull) and co_t1_bull == 0):
+            go_short = True
+        else:
+            go_short = False
     else:
-        go_short = (net_cat <= -1) or weak_or_trap or (gap_pct < 0 and not strong_fund)
+        go_short = (not spy_bull) or (net_cat <= -1) or weak_or_trap
+
+    big_crash_note = (
+        f" 🔥 **Κανόνας Barak (-10%+ Gap Down):** Στο `{gap_pct:.1f}%` οι θεσμικοί κάθονται στην άκρη — αγοράζουν μόνο μικροεπενδυτές με περιορισμένη δύναμη, οπότε μόλις λυγίσει το 1ο bounce, η πτώση επιταχύνει!"
+        if gap_pct <= -10.0 else ""
+    )
+    ath_note = (
+        " 🚀 **Uncharted Territory (All-Time/52W High):** Κανένας παγιδευμένος πωλητής από πάνω — καθαρός διάδρομος!"
+        if (not go_short and dctx.get("near_ath")) else ""
+    )
 
     if go_short:
         side_code = "SHORT"
-        direction = "🔴 ΣΟΡΤ (5m ΑΠΟΡΡΟΦΗΣΗ & ΞΕΦΟΥΣΚΩΜΑ)" if gap_pct > 0 else "🔴 ΣΟΡΤ (5m ΣΥΝΕΧΙΣΗ ΠΤΩΣΗΣ)"
+        is_bread_butter = (gap_pct <= -3.0)
+        direction = (
+            "🔴 MEIR BARAK SHORT (1m PULLBACK REVERSAL — BREAD & BUTTER)"
+            if is_bread_butter else "🔴 MEIR BARAK SHORT (GAP UP FADE / ΤΟΞΙΚΟ ΝΕΟ)"
+        )
         box_cls = "gap-short-box"
         css_accent = "#FF3355"
 
+        # Entry near opening structure / just below PM Low or whole/half dollar break
         near_short_candidates = [x for x in [pm_lo, cur_px * 0.996] if (cur_px * 0.985) <= x <= (cur_px * 1.003)]
         entry_px = round(min(near_short_candidates) if near_short_candidates else (cur_px * 0.996), 2)
         if entry_px >= cur_px:
             entry_px = round(cur_px * 0.996, 2)
 
-        sl_candidates = [x for x in [pm_hi, entry_px + min_risk * 1.4] if x > entry_px]
-        raw_sl = min(sl_candidates) if sl_candidates else (entry_px + min_risk * 1.4)
+        sl_candidates = [x for x in [pm_hi, entry_px + min_risk * 1.35] if x > entry_px]
+        raw_sl = min(sl_candidates) if sl_candidates else (entry_px + min_risk * 1.35)
         risk_d = max(min_risk, min(max_risk, raw_sl - entry_px))
-        sl_px = round(entry_px + risk_d, 2)
+        sl_px = _meir_round_number_stop(entry_px + risk_d, "SHORT")
+        risk_d = max(0.08, round(sl_px - entry_px, 2))
 
-        tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r = _pick_structural_targets("SHORT", entry_px, risk_d, lvls)
+        # MEIR BARAK 1:1 TP1 (for ~68% Win Rate!) + 2.2R Runner TP2
+        tp1_px = _meir_round_number_target(max(0.10, entry_px - 1.00 * risk_d), "SHORT")
+        tp1_r = round(max(0.85, (entry_px - tp1_px) / max(0.01, risk_d)), 2)
+        tp1_lbl = "Meir 1:1 Partial (75%–80%)"
+
+        tp2_px = _meir_round_number_target(max(0.05, entry_px - 2.20 * risk_d), "SHORT")
+        tp2_r = round(max(1.80, (entry_px - tp2_px) / max(0.01, risk_d)), 2)
+        tp2_lbl = "Meir Runner 2.2R (20%–25%)"
 
         why_entry = (
-            f"5λεπτο **SHORT Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` και στο 5m breakdown/rejection zone): "
-            f"το **Gap {gap_pct:+.1f}%**, το **αγοραίο κλίμα ({spy_lbl})**, ο **καταλύτης** και το σκορ **Inspector ({inspector_score}/100)** "
-            f"δείχνουν αδυναμία διατήρησης της κίνησης στο 5λεπτο."
+            f"**Τι περιμένουμε στο 16:30 (Κανόνας Barak — ΠΟΤΕ Chasing):** Δεν σορτάρουμε τυφλά στο 1ο κόκκινο κερί! "
+            f"Περιμένουμε **πρώτο πράσινο pullback/bounce στο 1λεπτο** στα πρώτα 30 λεπτά και μπαίνουμε SHORT στο γύρισμα (Reversal) γύρω στα **`${entry_px:.2f}`** "
+            f"(ή 2c κάτω από στρογγυλό νούμερο με όγκο).{big_crash_note}"
         )
         why_stop = (
-            f"**5λεπτο Stop-Loss στα `${sl_px:.2f}`** (πάνω από το 5m high/rejection zone): "
-            f"αν η τιμή κάνει καθαρό 5λεπτο κλείσιμο πάνω από `${sl_px:.2f}`, η πίεση ακυρώνεται και κλείνουμε άμεσα (-1R)."
+            f"**Stop-Loss στα `${sl_px:.2f}` (~${risk_d:.2f} ρίσκο — προστασία .00/.50):** Πάντα 1–2 cents ΠΑΝΩ από το υψηλό του pullback & ποτέ ακριβώς σε `.00`/`.50`. "
+            f"**Loss Management Barak:** Αν βγει 1 ξαφνικό κάθετο spike (fat finger), ΜΗΝ πανικοβληθείς — περίμενε το pullback· αν όμως ανεβαίνει αργά και σταδιακά, βγες πειθαρχημένα."
         )
         why_profit = (
-            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` ({tp1_lbl} | +{tp1_r:.1f}R)** και "
-            f"**Πρόφιτ 2 στα `${tp2_px:.2f}` ({tp2_lbl} | +{tp2_r:.1f}R)**: "
-            f"στόχοι σε πραγματικά επίπεδα (όχι flat R): κλείνουμε **75% στο TP1** → αμέσως **Stop στο Breakeven** → αφήνουμε **25% Runner για TP2** (μόνο με Pending εντολές, ΟΧΙ Market!)."
+            f"**TP1 στα `${tp1_px:.2f}` (1:1 • +{tp1_r:.1f}R):** Κλείνουμε αμέσως **75%–80%** (για ~68% Win Rate & «δεν επιστρέφουμε λεφτά στην αγορά») → "
+            f"τραβάμε SL στο **Entry (`${entry_px:.2f}`)** → αφήνουμε **20%–25% Runner για `${tp2_px:.2f}` (+{tp2_r:.1f}R)** **ΧΩΡΙΣ αυτόματο Trailing Stop**!"
         )
         tf_guide = (
-            f"• <b>5m (Κύρια Δομή/Entry):</b> Εκτελούμε SHORT κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}` προς <b>{tp1_lbl} (${tp1_px:.2f})</b>.<br>"
-            f"• <b>1m (Ακριβής Trigger):</b> Ψάχνουμε απόρριψη/lower high στο 1λεπτο πριν ή ακριβώς στο σπάσιμο των `${entry_px:.2f}`.<br>"
-            f"• <b>15m (Φίλτρο Αγοράς):</b> Ελέγχουμε αν ο <b>SPY</b> συνεχίζει να βαραίνει — αν γυρίσει έντονα ανοδικά σε 15m, κλειδώνουμε στο TP1."
+            f"• <b>1m (Πρώτα 30 λεπτά — Κύριο Chart Barak):</b> Περιμένουμε 1ο πράσινο κερί (pullback) → SHORT στο reversal / σπάσιμο χαμηλού του pullback.<br>"
+            f"• <b>5m (Μετά τα 30 λεπτά + EMA 8/10):</b> Θέλουμε <b>ΧΑΜΗΛΟ όγκο</b> στο consolidation (παλιά χέρια) και <b>ΥΨΗΛΟ όγκο</b> στο breakdown. Αν κολλήσει 15–20 λεπτά χωρίς να σπάσει → κόψε 50%!<br>"
+            f"• <b>Daily / SPY Back-Wind:</b> {dctx.get('label', 'Daily N/A')} | Αγορά: <b>{spy_lbl}</b> | Spread Filter: <b>≤ 5c ιδανικά</b>."
         )
         single_play_summary = (
-            f"<b>🔴 ΜΟΝΟ ΣΟΡΤ ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
-            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl} • +{tp1_r:.1f}R) | 🏆 TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl} • +{tp2_r:.1f}R)<br>"
-            f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
-            f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
-            f"• <b>Γιατί αυτά τα Profits (Επίπεδα):</b> {why_profit}"
+            f"<b>🔴 MEIR BARAK SHORT ΠΛΑΝΟ (1m PULLBACK REVERSAL • 1:1 TP1 • 75% PARTIAL):</b> "
+            f"Trigger <code>${entry_px:.2f}</code> | 🛑 SL <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> (1:1 • 75–80%) | 🏆 TP2 <code>${tp2_px:.2f}</code> (Runner • 20–25%)<br>"
+            f"• <b>Τι Περιμένουμε &amp; Entry:</b> {why_entry}<br>"
+            f"• <b>Stop-Loss &amp; Loss Management:</b> {why_stop}<br>"
+            f"• <b>Πώς Κλειδώνουμε Κέρδος (Όχι Trailing Stop!):</b> {why_profit}"
         )
         logic_txt = (
-            f"Σήμα **SHORT** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
-            f"συνδυάζει την αγορά (**{spy_lbl}**), τα νέα/καταλύτη, τον **Inspector ({inspector_score}/100 — {inspector_grade})** "
-            f"και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
+            f"Σύστημα **Meir Barak SHORT** για το **Gap {gap_pct:+.1f}%** (οι πτώσεις είναι 68–80% πιο γρήγορες από τις ανόδους): "
+            f"Αγορά (**{spy_lbl}**), Daily (**{dctx.get('label', 'N/A')}**), Inspector (**{inspector_score}/100**) "
+            f"και επίπεδα (`PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`, `pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`)."
         )
     else:
         side_code = "LONG"
-        direction = "🟢 LONG (5m BREAKOUT / RECLAIM)" if gap_pct > 0 else "🟢 LONG (5m RECLAIM ΜΕΤΑ ΑΠΟ ΠΤΩΣΗ)"
+        direction = "🟢 MEIR BARAK LONG (1m PULLBACK REVERSAL / DAILY BREAKOUT)"
         box_cls = "gap-long-box"
         css_accent = "#00FF9C"
 
@@ -8938,43 +9069,49 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         if entry_px <= cur_px * 0.995:
             entry_px = round(cur_px * 1.004, 2)
 
-        sl_candidates = [x for x in [pm_lo, entry_px - min_risk * 1.4] if x < entry_px]
-        raw_sl = max(sl_candidates) if sl_candidates else (entry_px - min_risk * 1.4)
+        sl_candidates = [x for x in [pm_lo, entry_px - min_risk * 1.35] if x < entry_px]
+        raw_sl = max(sl_candidates) if sl_candidates else (entry_px - min_risk * 1.35)
         risk_d = max(min_risk, min(max_risk, entry_px - raw_sl))
-        sl_px = round(max(0.05, entry_px - risk_d), 2)
+        sl_px = _meir_round_number_stop(max(0.05, entry_px - risk_d), "LONG")
+        risk_d = max(0.08, round(entry_px - sl_px, 2))
 
-        tp1_px, tp1_lbl, tp1_r, tp2_px, tp2_lbl, tp2_r = _pick_structural_targets("LONG", entry_px, risk_d, lvls)
+        tp1_px = _meir_round_number_target(entry_px + 1.00 * risk_d, "LONG")
+        tp1_r = round(max(0.85, (tp1_px - entry_px) / max(0.01, risk_d)), 2)
+        tp1_lbl = "Meir 1:1 Partial (75%–80%)"
 
-        dip_note = " (Αν ανοίξει πρώτα με βουτιά/flush, περιμένουμε 5λεπτο higher-low/reclaim πάνω από `${entry_px:.2f}`!)" if gap_pct < 0 else ""
+        tp2_px = _meir_round_number_target(entry_px + 2.20 * risk_d, "LONG")
+        tp2_r = round(max(1.80, (tp2_px - entry_px) / max(0.01, risk_d)), 2)
+        tp2_lbl = "Meir Runner 2.2R (20%–25%)"
+
         why_entry = (
-            f"5λεπτο **LONG Entry στα `${entry_px:.2f}`** (κοντά στο άνοιγμα `${cur_px:.2f}` / 5m reclaim level): "
-            f"το **Gap {gap_pct:+.1f}%**, ο **καταλύτης**, το σκορ **Inspector ({inspector_score}/100)** και ο **SPY ({spy_lbl})** στηρίζουν την άνοδο.{dip_note}"
+            f"**Τι περιμένουμε στο 16:30 (Κανόνας Barak — ΠΟΤΕ Chasing):** Απαγορεύεται αγορά σε κάθετο πράσινο κερί! "
+            f"Περιμένουμε **καθαρό 1ο κόκκινο pullback στο 1λεπτο** και μπαίνουμε LONG μόλις γυρίσει πάνω από το υψηλό του pullback γύρω στα **`${entry_px:.2f}`** "
+            f"(ή 50% size αν είναι ρηχό το pullback + add στο στρογγυλό support).{ath_note}"
         )
         why_stop = (
-            f"**5λεπτο Stop-Loss στα `${sl_px:.2f}`** (κάτω από το 5m swing/στήριξη): "
-            f"αν κλείσει 5λεπτο κάτω από `${sl_px:.2f}`, το 5m setup ακυρώνεται και βγαίνουμε (-1R)."
+            f"**Stop-Loss στα `${sl_px:.2f}` (~${risk_d:.2f} ρίσκο — προστασία .00/.50):** Πάντα 1–2 cents ΚΑΤΩ από το χαμηλό του pullback & ποτέ ακριβώς σε `.00`/`.50` "
+            f"(εκεί μπαίνουν αγοραστές). Σε αργή πτώση βγαίνουμε στο SL — σε 1 ξαφνικό κόκκινο spike περιμένουμε pullback."
         )
         why_profit = (
-            f"**Πρόφιτ 1 στα `${tp1_px:.2f}` ({tp1_lbl} | +{tp1_r:.1f}R)** και "
-            f"**Πρόφιτ 2 στα `${tp2_px:.2f}` ({tp2_lbl} | +{tp2_r:.1f}R)**: "
-            f"στόχοι σε πραγματικά επίπεδα αντίστασης (όχι flat R): κλείνουμε **75% στο TP1** → αμέσως **Stop στο Breakeven** → αφήνουμε **25% Runner για TP2** (μόνο με Pending εντολές, ΟΧΙ Market!)."
+            f"**TP1 στα `${tp1_px:.2f}` (1:1 • +{tp1_r:.1f}R):** Κλείνουμε **75%–80%** (κλειδώνουμε τη νίκη — «δεν επιστρέφουμε λεφτά στην αγορά») → "
+            f"SL στο **Entry (`${entry_px:.2f}`)** → αφήνουμε **20%–25% Runner για `${tp2_px:.2f}` (+{tp2_r:.1f}R)** **ΧΩΡΙΣ μηχανικό Trailing Stop**!"
         )
         tf_guide = (
-            f"• <b>5m (Κύρια Δομή/Entry):</b> Εκτελούμε LONG κοντά στα `${entry_px:.2f}` με SL `${sl_px:.2f}` προς <b>{tp1_lbl} (${tp1_px:.2f})</b>.<br>"
-            f"• <b>1m (Ακριβής Trigger):</b> Περιμένουμε 1λεπτη απορρόφηση/reclaim πάνω από `${entry_px:.2f}`.<br>"
-            f"• <b>15m (Φίλτρο Αγοράς):</b> Επιβεβαιώνουμε ότι η 15λεπτη τάση & ο <b>SPY</b> κρατάνε θετικό momentum."
+            f"• <b>1m (Πρώτα 30 λεπτά — Κύριο Chart Barak):</b> Περιμένουμε 1ο κόκκινο pullback κερί → LONG στο γύρισμα πάνω από το high του.<br>"
+            f"• <b>5m (Μετά τα 30 λεπτά + EMA 8/10):</b> Θέλουμε <b>ΧΑΜΗΛΟ όγκο</b> στο consolidation & <b>ΥΨΗΛΟ όγκο</b> στο breakout. Αν μείνει ακίνητη 20 λεπτά → κόψε 50%!<br>"
+            f"• <b>Daily / SPY Back-Wind:</b> {dctx.get('label', 'Daily N/A')} | Αγορά: <b>{spy_lbl}</b> | Spread Filter: <b>≤ 5c ιδανικά</b>."
         )
         single_play_summary = (
-            f"<b>🟢 ΜΟΝΟ LONG ΠΛΑΝΟ (5m ΚΥΡΙΟ • 1m TRIGGER • 15m ΦΙΛΤΡΟ):</b> Entry <code>${entry_px:.2f}</code> | "
-            f"🛑 Stop-Loss <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl} • +{tp1_r:.1f}R) | 🏆 TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl} • +{tp2_r:.1f}R)<br>"
-            f"• <b>Γιατί αυτό το Entry:</b> {why_entry}<br>"
-            f"• <b>Γιατί αυτό το Stop:</b> {why_stop}<br>"
-            f"• <b>Γιατί αυτά τα Profits (Επίπεδα):</b> {why_profit}"
+            f"<b>🟢 MEIR BARAK LONG ΠΛΑΝΟ (1m PULLBACK REVERSAL • 1:1 TP1 • 75% PARTIAL):</b> "
+            f"Trigger <code>${entry_px:.2f}</code> | 🛑 SL <code>${sl_px:.2f}</code> | 🎯 TP1 <code>${tp1_px:.2f}</code> (1:1 • 75–80%) | 🏆 TP2 <code>${tp2_px:.2f}</code> (Runner • 20–25%)<br>"
+            f"• <b>Τι Περιμένουμε &amp; Entry:</b> {why_entry}<br>"
+            f"• <b>Stop-Loss &amp; Loss Management:</b> {why_stop}<br>"
+            f"• <b>Πώς Κλειδώνουμε Κέρδος (Όχι Trailing Stop!):</b> {why_profit}"
         )
         logic_txt = (
-            f"Σήμα **LONG** (5m δομή κοντά στο `${cur_px:.2f}`) για το **Gap {gap_pct:+.1f}%**: "
-            f"συνδυάζει την αγορά (**{spy_lbl}**), τα νέα/καταλύτη, τον **Inspector ({inspector_score}/100 — {inspector_grade})** "
-            f"και τα επίπεδα (`pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`, `PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`)."
+            f"Σύστημα **Meir Barak LONG** για το **Gap {gap_pct:+.1f}%**: "
+            f"Αγορά (**{spy_lbl}**), Daily (**{dctx.get('label', 'N/A')}**), Inspector (**{inspector_score}/100**) "
+            f"και επίπεδα (`PM High ${pm_hi:.2f}`, `PM Low ${pm_lo:.2f}`, `pVAH ${pvah:.2f}`, `pVAL ${pval:.2f}`)."
         )
 
     return {
@@ -8986,6 +9123,7 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         "single_play_summary": single_play_summary,
         "tf_guide": tf_guide,
         "scored_news": scored_news,
+        "daily_ctx": dctx,
         "entry": entry_px,
         "sl": sl_px,
         "tp1": tp1_px,
@@ -8994,7 +9132,7 @@ def decide_smart_gap_play(gap_pct: float, news_items: list, inspector_score: int
         "tp2": tp2_px,
         "tp2_lbl": tp2_lbl,
         "tp2_r": tp2_r,
-        "open_expectation": f"{direction} — Entry <code>${entry_px:.2f}</code> | Stop <code>${sl_px:.2f}</code> | TP1 <code>${tp1_px:.2f}</code> ({tp1_lbl}) | TP2 <code>${tp2_px:.2f}</code> ({tp2_lbl})",
+        "open_expectation": f"{direction} — Trigger <code>${entry_px:.2f}</code> | SL <code>${sl_px:.2f}</code> | TP1 1:1 <code>${tp1_px:.2f}</code> (75% Partial) | TP2 <code>${tp2_px:.2f}</code> (25% Runner)",
     }
 
 
@@ -9177,8 +9315,12 @@ def evaluate_intraday_r_outcome(
     eff_tp1 = float(tp1_px)
     eff_tp2 = float(tp2_px)
 
-    # Exit mode weights & BE shield
-    if exit_mode == "50_50_TRAIL":
+    # Exit mode weights & BE shield (including authentic Meir Barak 75/25 1:1 NO-TRAIL!)
+    if exit_mode == "MEIR_75_25_1R":
+        w1, w2, use_trail, be_shield_r = 0.75, 0.25, False, None
+    elif exit_mode == "MEIR_80_20_1R":
+        w1, w2, use_trail, be_shield_r = 0.80, 0.20, False, None
+    elif exit_mode == "50_50_TRAIL":
         w1, w2, use_trail, be_shield_r = 0.50, 0.50, True, 1.10
     elif exit_mode == "60_40_TRAIL":
         w1, w2, use_trail, be_shield_r = 0.60, 0.40, True, 1.10
@@ -9198,7 +9340,47 @@ def evaluate_intraday_r_outcome(
         except Exception:
             _first5_n = 1
 
-    if entry_mode in ("ORB_5M", "CLOSE_5M") and len(df_sim) > _first5_n:
+    # AUTHENTIC MEIR BARAK 1m/5m PULLBACK REVERSAL ENTRY MODE:
+    # Waits after 09:30 ET for the 1st counter-trend pullback bar (green bounce for SHORT, red dip for LONG)
+    # within the first ~30 minutes, then sets Pending Trigger on the reversal break + round-number-safe SL + 1:1 TP1!
+    if entry_mode == "MEIR_PULLBACK_1M" and (not is_single_daily) and len(df_sim) >= 4:
+        _max_pb_bars = min(len(df_sim) - 2, 25 if _first5_n == 5 else 6)
+        _pb_idx = None
+        for _k in range(0, max(1, _max_pb_bars)):
+            _r_k = df_sim.iloc[_k]
+            _op_k = float(_r_k["Open"]) if ("Open" in _r_k and pd.notna(_r_k["Open"])) else float(_r_k["Close"])
+            _cl_k = float(_r_k["Close"])
+            if side_u == "SHORT" and _cl_k > _op_k:
+                _pb_idx = _k
+                break
+            elif side_u == "LONG" and _cl_k < _op_k:
+                _pb_idx = _k
+                break
+        if _pb_idx is None:
+            _pb_idx = 0
+        _pb_bar = df_sim.iloc[_pb_idx]
+        _pb_hi = float(_pb_bar["High"])
+        _pb_lo = float(_pb_bar["Low"])
+        _min_rk_mb = max(0.12, round(float(_pb_bar["Close"]) * 0.006, 2))
+        _max_rk_mb = max(0.30, round(float(_pb_bar["Close"]) * 0.022, 2))
+        if side_u == "SHORT":
+            eff_entry = round(_pb_lo - 0.02, 2)
+            _raw_sl_mb = _meir_round_number_stop(_pb_hi + 0.02, "SHORT")
+            _rk_mb = max(_min_rk_mb, min(_max_rk_mb, _raw_sl_mb - eff_entry))
+            eff_sl = _meir_round_number_stop(eff_entry + _rk_mb, "SHORT")
+            _rk_mb = max(0.08, round(eff_sl - eff_entry, 2))
+            eff_tp1 = _meir_round_number_target(max(0.10, eff_entry - 1.00 * _rk_mb), "SHORT")
+            eff_tp2 = _meir_round_number_target(max(0.05, eff_entry - 2.20 * _rk_mb), "SHORT")
+        else:
+            eff_entry = round(_pb_hi + 0.02, 2)
+            _raw_sl_mb = _meir_round_number_stop(_pb_lo - 0.02, "LONG")
+            _rk_mb = max(_min_rk_mb, min(_max_rk_mb, eff_entry - _raw_sl_mb))
+            eff_sl = _meir_round_number_stop(max(0.05, eff_entry - _rk_mb), "LONG")
+            _rk_mb = max(0.08, round(eff_entry - eff_sl, 2))
+            eff_tp1 = _meir_round_number_target(eff_entry + 1.00 * _rk_mb, "LONG")
+            eff_tp2 = _meir_round_number_target(eff_entry + 2.20 * _rk_mb, "LONG")
+        start_bar_idx = _pb_idx + 1
+    elif entry_mode in ("ORB_5M", "CLOSE_5M") and len(df_sim) > _first5_n:
         b5_win = df_sim.iloc[:_first5_n]
         b0_hi = float(b5_win["High"].max())
         b0_lo = float(b5_win["Low"].min())
@@ -11091,55 +11273,317 @@ def _is_tier1_heavy_catalyst(news_items: list) -> tuple:
 
 def _apply_sniper_spy_filter(gap_ups: list, gap_downs: list, spy_bullish: bool, sniper_mode: bool = True, max_primary: int = 5) -> tuple:
     """
-    Unified Market-Aligned Gap Selector v7.7 (100% identical in Live & Backtest):
-      - Ranks strictly by deterministic `(strength_score, pm_volume)` so Live Scan and Backtest
-        for the same session ALWAYS return the EXACT same stocks in the EXACT same order.
-      - Respects `max_primary` (3 or 5).
-      - When market climate is SHORT / weak (`not spy_bullish`):
-          * Prioritizes SHORT setups (both Gap Downs & Gap Ups that reject/fade) up to `max_primary`,
-          * Plus any standout bullish LONG gapper with Tier-1 catalyst.
-      - When market climate is BULLISH (`spy_bullish`):
-          * Prioritizes LONG setups up to `max_primary` + top SHORT setups (up to 3).
+    Meir Barak Gap Selector (v17.0 — 100% identical in Live & Backtest):
+      - Prioritizes Meir's #1 Bread & Butter: Gap Downs (-5% to -35%+, especially -10%+) for SHORT Reversals,
+        while also surfacing clean Gap Ups (Longs with Daily trend/ATH breakout) up to `max_primary`!
+      - Deterministic ranking by `(is_tier1, meir_gap_bonus, strength_score, pm_volume)`.
     """
     cap_n = max(1, int(max_primary))
-    all_cands = sorted(list(gap_ups) + list(gap_downs), key=lambda x: (x.get("strength_score", 0), x.get("pm_volume", 0)), reverse=True)
+
+    def _mb_rank(x: dict):
+        gp = float(x.get("gap_pct") or 0.0)
+        # Meir Barak loves -8%..-35% Gap Downs & clean +4%..+18% Gap Ups
+        sweet = 1 if (gp <= -5.0 or (3.5 <= gp <= 18.0)) else 0
+        return (1 if x.get("is_tier1") else 0, sweet, int(x.get("strength_score") or 0), int(x.get("pm_volume") or 0))
+
+    dns_sorted = sorted(list(gap_downs), key=_mb_rank, reverse=True)
+    ups_sorted = sorted(list(gap_ups), key=_mb_rank, reverse=True)
 
     if not spy_bullish:
-        short_picks = [g for g in all_cands if g.get("side_code") == "SHORT"][:cap_n]
-        super_long_picks = [g for g in all_cands if g.get("side_code") == "LONG" and g.get("is_tier1")][:3]
-        sel_ups = [g for g in super_long_picks if g.get("gap_pct", 0) >= 0] + [g for g in short_picks if g.get("gap_pct", 0) >= 0]
-        sel_dns = [g for g in short_picks if g.get("gap_pct", 0) < 0] + [g for g in super_long_picks if g.get("gap_pct", 0) < 0]
-        if not sel_ups and not sel_dns and all_cands:
-            sel_ups = [g for g in all_cands if g.get("gap_pct", 0) >= 0][:cap_n]
-            sel_dns = [g for g in all_cands if g.get("gap_pct", 0) < 0][:cap_n]
+        # Bearish/weak market = pure Meir Barak back-wind for Gap Downs + only Tier-1 Gap Ups
+        sel_dns = dns_sorted[:cap_n]
+        sel_ups = [g for g in ups_sorted if g.get("is_tier1") or g.get("side_code") == "SHORT"][:max(2, cap_n - 1)]
+        if not sel_ups and ups_sorted:
+            sel_ups = ups_sorted[:2]
         return sel_ups[:cap_n], sel_dns[:cap_n]
     else:
-        long_picks = [g for g in all_cands if g.get("side_code") == "LONG"][:cap_n]
-        short_picks = [g for g in all_cands if g.get("side_code") == "SHORT"][:3]
-        sel_ups = [g for g in long_picks if g.get("gap_pct", 0) >= 0] + [g for g in short_picks if g.get("gap_pct", 0) >= 0]
-        sel_dns = [g for g in short_picks if g.get("gap_pct", 0) < 0] + [g for g in long_picks if g.get("gap_pct", 0) < 0]
-        if not sel_ups and not sel_dns and all_cands:
-            sel_ups = [g for g in all_cands if g.get("gap_pct", 0) >= 0][:cap_n]
-            sel_dns = [g for g in all_cands if g.get("gap_pct", 0) < 0][:cap_n]
+        # Bullish market = keep top Gap Downs (Meir ALWAYS trades -8%..-35% Gap Downs even on green SPY!) + top Gap Ups
+        sel_ups = ups_sorted[:cap_n]
+        sel_dns = dns_sorted[:cap_n]
         return sel_ups[:cap_n], sel_dns[:cap_n]
+
+
+def _check_earnings_soon_live(t_obj) -> tuple:
+    """Meir Barak 3x3 Rule: NEVER enter a fresh swing trade right before quarterly earnings (1-5 trading days)."""
+    try:
+        cal = getattr(t_obj, "calendar", None)
+        ed = None
+        if isinstance(cal, dict):
+            ev = cal.get("Earnings Date")
+            if isinstance(ev, (list, tuple)) and ev:
+                ed = ev[0]
+            elif ev is not None:
+                ed = ev
+        if ed is not None:
+            if hasattr(ed, "date"):
+                ed_dt = ed.date()
+            else:
+                ed_dt = pd.Timestamp(ed).date()
+            days_left = (ed_dt - date.today()).days
+            if 0 <= days_left <= 7:
+                return True, f"⚠️ Earnings στις {ed_dt.strftime('%Y-%m-%d')} ({days_left}μ — Κανόνας Barak: ΠΑΣΟ πριν τα αποτελέσματα!)"
+            elif days_left > 7:
+                return False, f"✅ Καθαρό από Earnings (επόμενα: {ed_dt.strftime('%Y-%m-%d')})"
+    except Exception:
+        pass
+    return False, "✅ Χωρίς άμεσα Earnings (έλεγξε Yahoo Finance)"
+
+
+def _simulate_meir_3x3_swing(
+    fut_df: pd.DataFrame,
+    side_code: str,
+    entry_px: float,
+    sl_px: float,
+    tp1_px: float,
+    tp2_px: float,
+    max_trigger_days: int = 10,
+    weekend_guard: bool = True,
+) -> dict:
+    """
+    Authentic Meir Barak 3x3 Swing Trading Simulator (Zero Look-Ahead on Daily OHLC):
+      - GTC Stop-Limit expires if NOT triggered within 10 trading days (2 weeks).
+      - Hard Stop-Loss at -3% (100% SL = -1.00R) checked conservatively first.
+      - TP1 at +3% (+1.00R): closes 75% (3/4 shares) -> moves SL IMMEDIATELY to Entry (Breakeven = Free Trade!).
+      - Optional Friday Weekend Rule: if up +2.5%..+2.99% by Friday close without hitting TP1, locks 75% partial.
+      - Remaining 25% (1/4 Runner) rides to TP2 (+12% = +4.00R) or end of window — NO mechanical trailing stop!
+    """
+    _empty = {
+        "triggered": False, "r_val": 0.0, "pct_val": 0.0,
+        "status": "⚪ ΔΕΝ ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ ΣΕ 2 ΕΒΔΟΜΑΔΕΣ (0.00R — ΑΚΥΡΩΣΗ ΕΝΤΟΛΗΣ)",
+        "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False,
+        "mae_r": 0.0, "mfe_r": 0.0, "mae_mfe_coach": "Η εκκρεμής Stop-Limit εντολή δεν ενεργοποιήθηκε μέσα σε 10 εργάσιμες (2 εβδ.) — 0 ρίσκο.",
+        "mae_mfe_badge": "🛡️ 0R (Ακυρώθηκε στις 2 εβδ.)",
+        "actual_entry_px": entry_px, "actual_sl_px": sl_px, "actual_tp1_px": tp1_px, "actual_tp2_px": tp2_px,
+        "blended_exit_px": None, "trig_time": None, "days_to_tp1": None,
+    }
+    if fut_df is None or fut_df.empty:
+        return _empty
+
+    df = fut_df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    if df.empty:
+        return _empty
+
+    side_u = str(side_code or "LONG").upper()
+    risk = max(0.05, abs(entry_px - sl_px))
+    r_tp1 = abs(tp1_px - entry_px) / risk
+    r_tp2 = abs(tp2_px - entry_px) / risk
+
+    triggered = False
+    trig_bar_i = -1
+    trig_date = None
+    hit_tp1, hit_tp2, be_stopped, hit_sl_100 = False, False, False, False
+    tp1_date, days_to_tp1 = None, None
+    done = False
+    r_val = 0.0
+    blended_exit = None
+    status = _empty["status"]
+    mae_r, mfe_r = 0.0, 0.0
+    tp1_fill_px = tp1_px
+
+    rows_l = list(df.iterrows())
+    for i_b, (ts, row) in enumerate(rows_l):
+        op, hi, lo, cl = float(row["Open"]), float(row["High"]), float(row["Low"]), float(row["Close"])
+        d_s = ts.strftime("%Y-%m-%d")
+
+        if not triggered:
+            if i_b >= max_trigger_days:
+                break
+            # Stop-Limit rule: trigger only if regular session crosses entry_px
+            if side_u == "LONG" and hi >= entry_px:
+                # If gapped >2.5% above entry, Stop-Limit protects from bad fill (skips runaway gap)
+                if op > entry_px * 1.025:
+                    continue
+                triggered, trig_bar_i, trig_date = True, i_b, d_s
+            elif side_u == "SHORT" and lo <= entry_px:
+                if op < entry_px * 0.975:
+                    continue
+                triggered, trig_bar_i, trig_date = True, i_b, d_s
+            else:
+                continue
+
+        # Track MFE / MAE
+        fav_r = ((hi - entry_px) / risk) if side_u == "LONG" else ((entry_px - lo) / risk)
+        adv_r = ((lo - entry_px) / risk) if side_u == "LONG" else ((entry_px - hi) / risk)
+        mfe_r = max(mfe_r, min(25.0, fav_r))
+        if not done:
+            mae_r = min(mae_r, max(-1.0, adv_r))
+
+            if not hit_tp1:
+                # Conservative: check 100% SL first
+                if (side_u == "LONG" and lo <= sl_px) or (side_u == "SHORT" and hi >= sl_px):
+                    hit_sl_100 = True
+                    mae_r = -1.0
+                    r_val = -1.00
+                    blended_exit = round(sl_px, 2)
+                    status = f"🛑 3×3 STOP-LOSS (-3%) στις {d_s} (-1.00R)"
+                    done = True
+                elif (side_u == "LONG" and hi >= tp1_px) or (side_u == "SHORT" and lo <= tp1_px):
+                    hit_tp1 = True
+                    tp1_date = d_s
+                    tp1_fill_px = tp1_px
+                    days_to_tp1 = max(1, i_b - trig_bar_i + 1)
+                    if (side_u == "LONG" and hi >= tp2_px) or (side_u == "SHORT" and lo <= tp2_px):
+                        hit_tp2 = True
+                        r_val = round(0.75 * r_tp1 + 0.25 * r_tp2, 2)
+                        blended_exit = round(0.75 * tp1_fill_px + 0.25 * tp2_px, 2)
+                        status = f"🏆 3×3 FULL HIT: 75% TP1 (+3%) + 25% TP2 (+12%) στις {d_s} ({r_val:+.2f}R)"
+                        done = True
+                elif weekend_guard and ts.weekday() == 4:
+                    # Meir Barak Friday Rule: if +2.5%..+2.99% by Friday close, take 75% partial before weekend!
+                    cl_pct = ((cl / entry_px - 1.0) * 100.0) if side_u == "LONG" else ((1.0 - cl / entry_px) * 100.0)
+                    if cl_pct >= 2.50:
+                        hit_tp1 = True
+                        tp1_date = d_s
+                        tp1_fill_px = cl
+                        r_tp1 = abs(tp1_fill_px - entry_px) / risk
+                        days_to_tp1 = max(1, i_b - trig_bar_i + 1)
+            else:
+                # Runner phase (25% Free Trade — SL at Entry, TP2 at +12%!)
+                if (side_u == "LONG" and lo <= entry_px) or (side_u == "SHORT" and hi >= entry_px):
+                    be_stopped = True
+                    r_val = round(0.75 * r_tp1, 2)
+                    blended_exit = round(0.75 * tp1_fill_px + 0.25 * entry_px, 2)
+                    status = f"🛡️ 3×3 FREE TRADE: 75% TP1 ({tp1_date}, {days_to_tp1}μ) → 25% BE ({d_s}): {r_val:+.2f}R"
+                    done = True
+                elif (side_u == "LONG" and hi >= tp2_px) or (side_u == "SHORT" and lo <= tp2_px):
+                    hit_tp2 = True
+                    r_val = round(0.75 * r_tp1 + 0.25 * r_tp2, 2)
+                    blended_exit = round(0.75 * tp1_fill_px + 0.25 * tp2_px, 2)
+                    status = f"🏆 3×3 JACKPOT: 75% TP1 ({tp1_date}) + 25% Runner +12% ({d_s}): {r_val:+.2f}R"
+                    done = True
+
+    if triggered and not done:
+        last_cl = float(df["Close"].iloc[-1])
+        last_d = df.index[-1].strftime("%Y-%m-%d")
+        r_cl = ((last_cl - entry_px) / risk) if side_u == "LONG" else ((entry_px - last_cl) / risk)
+        if hit_tp1:
+            r_val = round(0.75 * r_tp1 + 0.25 * r_cl, 2)
+            blended_exit = round(0.75 * tp1_fill_px + 0.25 * last_cl, 2)
+            status = f"🎯 3×3 FREE TRADE: 75% TP1 ({tp1_date}) + 25% Runner @ ${last_cl:.2f} ({last_d}): {r_val:+.2f}R"
+        else:
+            r_val = round(r_cl, 2)
+            blended_exit = round(last_cl, 2)
+            status = f"⏱️ ΚΛΕΙΣΙΜΟ ΠΑΡΑΘΥΡΟΥ ({last_d} @ ${last_cl:.2f}): {r_val:+.2f}R"
+
+    pct_val = round(r_val * 3.0, 2)
+    mm_info = evaluate_mae_mfe_coaching(r_val, round(mae_r, 2), round(mfe_r, 2), side_u, hit_tp1=hit_tp1) if triggered else {"badge": _empty["mae_mfe_badge"], "coach": _empty["mae_mfe_coach"]}
+    return {
+        "triggered": triggered, "trig_time": trig_date, "r_val": r_val, "pct_val": pct_val,
+        "status": status, "hit_tp1": hit_tp1, "hit_tp2": hit_tp2, "be_stopped": be_stopped, "hit_sl_100": hit_sl_100,
+        "mae_r": round(mae_r, 2) if triggered else None, "mfe_r": round(mfe_r, 2) if triggered else None,
+        "mae_mfe_badge": mm_info.get("badge", ""), "mae_mfe_coach": mm_info.get("coach", ""),
+        "actual_entry_px": entry_px, "actual_sl_px": sl_px, "actual_tp1_px": tp1_px, "actual_tp2_px": tp2_px,
+        "blended_exit_px": blended_exit, "days_to_tp1": days_to_tp1,
+    }
+
+
+def _evaluate_meir_3x3_daily_setup(hist: pd.DataFrame, side_code: str) -> dict:
+    """
+    Meir Barak 3x3 Technical Structure Evaluator (Daily + Weekly + SMA200 + Low-Vol Consolidation + Multi-Touch Wall):
+      - Checks Daily Trend (EMA20, EMA50, SMA200), Weekly Trend (W-FRI EMA10), Higher Lows / Lower Highs.
+      - Counts institutional wall touches (Resistance for LONG, Support for SHORT) within 1.5%.
+      - Measures Consolidation Volume Ratio (Meir wants LOW volume during consolidation = old strong hands!).
+      - Calculates Exact 1-Cent Stop-Limit Entry, 3% Round-Number-Protected SL, 3% TP1 (75%), 12% TP2 (25%), & Retest Price (50% size)!
+    """
+    side_u = str(side_code or "LONG").upper()
+    c = hist["Close"].astype(float)
+    h = hist["High"].astype(float)
+    l = hist["Low"].astype(float)
+    v = hist["Volume"].astype(float)
+
+    px = float(c.iloc[-1])
+    avg_v20 = float(v.tail(20).mean())
+    vol_5 = float(v.tail(5).mean())
+    consol_vol_ratio = vol_5 / max(1.0, avg_v20)
+    low_vol_consol = (consol_vol_ratio <= 0.96)
+
+    ema20 = float(c.ewm(span=20, adjust=False).mean().iloc[-1])
+    ema50 = float(c.ewm(span=50, adjust=False).mean().iloc[-1])
+    sma200 = float(c.tail(200).mean()) if len(c) >= 120 else None
+
+    # Weekly trend confirmation (Meir ALWAYS checks Weekly chart!)
+    wk_aligned = True
+    wk_lbl = "Weekly OK"
+    try:
+        wk_c = c.resample("W-FRI").last().dropna()
+        if len(wk_c) >= 10:
+            wk_ema10 = float(wk_c.ewm(span=10, adjust=False).mean().iloc[-1])
+            wk_aligned = (px >= wk_ema10) if side_u == "LONG" else (px <= wk_ema10)
+            wk_lbl = f"{'🟢' if wk_aligned else '⚠️'} Weekly {'UP' if px >= wk_ema10 else 'DOWN'} (vs W-EMA10 ${wk_ema10:.2f})"
+    except Exception:
+        pass
+
+    hi_252 = float(h.tail(252).max()) if len(h) >= 40 else float(h.max())
+    near_ath = (px >= hi_252 * 0.965)
+
+    # Check Higher Lows (LONG) or Lower Highs (SHORT) — "Buyers/Sellers getting more aggressive!"
+    win20 = hist.iloc[-21:-1] if len(hist) >= 22 else hist.iloc[:-1]
+    if side_u == "LONG":
+        key_lvl = round(float(win20["High"].max()), 2)
+        touches = int((win20["High"] >= key_lvl * 0.985).sum())
+        higher_lows = bool(float(l.tail(8).min()) > float(l.iloc[-20:-8].min()) * 0.995) if len(l) >= 20 else True
+        # Exact Meir Barak 1-Cent Rule: Buy $0.01 OVER Resistance!
+        entry_px = round(key_lvl + 0.01, 2)
+        limit_cap = round(entry_px + max(0.05, round(entry_px * 0.004, 2)), 2)
+        # Exact 3x3 Stop-Loss: 3.0% below Entry, protected 1-3c past .00/.50!
+        sl_px = _meir_round_number_stop(entry_px * 0.97, "LONG")
+        tp1_px = _meir_round_number_target(entry_px * 1.03, "LONG")
+        tp2_px = _meir_round_number_target(entry_px * 1.12, "LONG")
+        retest_px = key_lvl
+        dist_pct = (key_lvl - px) / max(0.01, px) * 100.0
+        pattern_lbl = (
+            f"Cup & Handle / Flat Resistance ({touches} επαφές @ ${key_lvl:.2f})" if (touches >= 2 and higher_lows)
+            else (f"Bull Flag / Rising Lows @ ${key_lvl:.2f}" if higher_lows else f"Αντίσταση 20ημ @ ${key_lvl:.2f}")
+        )
+    else:
+        key_lvl = round(float(win20["Low"].min()), 2)
+        touches = int((win20["Low"] <= key_lvl * 1.015).sum())
+        higher_lows = bool(float(h.tail(8).max()) < float(h.iloc[-20:-8].max()) * 1.005) if len(h) >= 20 else True  # lower_highs
+        # Exact Meir Barak 1-Cent Rule: Short $0.01 UNDER Support!
+        entry_px = round(max(0.10, key_lvl - 0.01), 2)
+        limit_cap = round(max(0.05, entry_px - max(0.05, round(entry_px * 0.004, 2))), 2)
+        # Exact 3x3 Stop-Loss: 3.0% above Entry, protected 1-3c past .00/.50!
+        sl_px = _meir_round_number_stop(entry_px * 1.03, "SHORT")
+        tp1_px = _meir_round_number_target(max(0.10, entry_px * 0.97), "SHORT")
+        tp2_px = _meir_round_number_target(max(0.05, entry_px * 0.88), "SHORT")
+        retest_px = key_lvl
+        dist_pct = (px - key_lvl) / max(0.01, key_lvl) * 100.0
+        pattern_lbl = (
+            f"Inverted Cup / Flat Support ({touches} επαφές @ ${key_lvl:.2f})" if (touches >= 2 and higher_lows)
+            else (f"Bear Flag / Lower Highs @ ${key_lvl:.2f}" if higher_lows else f"Στήριξη 20ημ @ ${key_lvl:.2f}")
+        )
+
+    risk_d = max(0.05, abs(entry_px - sl_px))
+    tp1_r = round(abs(tp1_px - entry_px) / risk_d, 2)
+    tp2_r = round(abs(tp2_px - entry_px) / risk_d, 2)
+
+    return {
+        "key_lvl": key_lvl, "dist_pct": round(dist_pct, 2), "touches": touches,
+        "progressive_sr": higher_lows, "low_vol_consol": low_vol_consol, "consol_vol_ratio": round(consol_vol_ratio, 2),
+        "ema20": round(ema20, 2), "ema50": round(ema50, 2), "sma200": round(sma200, 2) if sma200 else None,
+        "wk_aligned": wk_aligned, "wk_lbl": wk_lbl, "near_ath": near_ath, "pattern_lbl": pattern_lbl,
+        "entry": entry_px, "limit_cap": limit_cap, "sl": sl_px, "tp1": tp1_px, "tp2": tp2_px,
+        "tp1_r": tp1_r, "tp2_r": tp2_r, "retest_px": retest_px,
+    }
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> list:
+def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> list:
     """
-    ELITE SNIPER BREAKOUT (BREAK-UP) ENGINE v12.2 ("Θυσιάζει τα πάντα για ποιότητα — με Λόγο!"):
-      1. Institutional Liquidity Gate: Price >= $10 & 20d Avg Volume >= 2M (καθαρά spreads, καμία παγίδα).
-      2. Structural Coil / Squeeze Gate: Price > EMA20 & EMA50, approaching/testing 15d-20d Resistance (-1.5%..+4.5%), NOT overextended!
-      3. Order-Flow Confirmation: Checks CVD / POC / Buy Imbalances (`compute_orderflow_and_liquidity`).
-      4. Real Reason (News/Catalyst decoded in Greek + Inspector Score >= 55 + SPY Alignment).
-      5. Pending BUY STOP ONLY above Resistance + 100% SL + Structural TP1/TP2 (75% TP1 -> BE -> 25% TP2)!
+    MEIR BARAK 3x3 SWING BREAKOUT (BREAK-UP LONG) ENGINE v17.0 (LIVE & BACKTEST — ZERO LOOK-AHEAD!):
+      1. Institutional Liquidity Gate: Price >= $10, 20d Avg Vol >= 1M (min 700K), NO Dual-Traded ADRs!
+      2. Trend is King: Daily Price > EMA20 > EMA50 (+ Weekly & SMA200 confirmation), Higher Lows & Multi-Touch Resistance Wall!
+      3. Low-Volume Consolidation Bonus (Strong Old Hands holding before breakout).
+      4. EXACT 1-Cent Stop-Limit GTC Entry ($0.01 OVER Resistance, RTH ONLY — NEVER Pre/After-Market!).
+      5. EXACT 3x3 Plan: -3% SL (.00/.50 protected) | +3% TP1 (75% Partial -> SL to Entry = Free Trade!) | +12% TP2 (25% Runner, NO Trail!).
+      6. Includes Retest Plan (50% size if missed), 2-5 Pullback Bars intraday cue, Earnings Check & 2-Week Order Expiry!
     """
-    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + ([] if as_of_date else fetch_live_movers())))[:55]
+    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + ([] if as_of_date else fetch_live_movers())))[:60]
     spy_ctx = fetch_spy_day_context() if as_of_date is None else {"label": f"SPY @ {as_of_date}", "bullish": True}
     if as_of_date:
         try:
             dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=2)
-            dt_s = dt_e - timedelta(days=100)
+            dt_s = dt_e - timedelta(days=120)
             sh = yf.Ticker("SPY").history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
             if sh is not None and not sh.empty:
                 sh = sh.dropna(subset=["Close"])
@@ -11155,7 +11599,8 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_
         except Exception:
             pass
 
-    eff_vol = max(1_000_000, int(min_vol))
+    eff_vol = max(700_000, int(min_vol))
+    eff_min_px = max(10.0, float(min_px)) if float(min_px) >= 10.0 else float(min_px)
     ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
     bus = []
 
@@ -11163,8 +11608,8 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_
         try:
             t_obj = yf.Ticker(tk)
             if as_of_date:
-                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=25)
-                dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=130)
+                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=36)
+                dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=320)
                 full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
                 if full_h is None or full_h.empty:
                     continue
@@ -11172,50 +11617,38 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_
                 f_idx = pd.to_datetime(full_h.index)
                 full_h.index = (f_idx.tz_convert(None) if getattr(f_idx, "tz", None) is not None else f_idx).normalize()
                 hist = full_h[full_h.index <= ref_ts]
-                fut_h = full_h[full_h.index > ref_ts].head(10)
+                fut_h = full_h[full_h.index > ref_ts].head(20)
             else:
-                hist = t_obj.history(period="4mo", interval="1d", auto_adjust=False)
+                hist = t_obj.history(period="1y", interval="1d", auto_adjust=False)
                 fut_h = pd.DataFrame()
             if hist is None or len(hist) < 35:
                 continue
             hist = hist.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            if _is_dual_traded_adr_gaps(hist):
+                continue  # Meir Barak Rule: NO Dual-Traded / ADR daily gappers!
 
             last = hist.iloc[-1]
             px = float(last["Close"])
             avg_v = float(hist["Volume"].tail(20).mean())
-            if px < min_px or avg_v < eff_vol:
+            if px < eff_min_px or avg_v < eff_vol:
                 continue
 
-            ema20 = float(hist["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
-            ema50 = float(hist["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
-            if px < ema50 or px < ema20 * 0.99:
-                continue  # Ruthless Gate: NO Breakouts in downtrends!
-
-            res_15 = float(hist["High"].iloc[-16:-1].max())
-            dist_res_pct = (res_15 - px) / max(0.01, px) * 100.0
-            if not (-1.8 <= dist_res_pct <= 4.5):
-                continue  # Ruthless Gate: Must be coiled tightly right under resistance!
-
-            # Compression / Squeeze check
-            sma20 = hist["Close"].rolling(20).mean()
-            std20 = hist["Close"].rolling(20).std()
-            bb_w = ((sma20 + 2 * std20) - (sma20 - 2 * std20)) / sma20.replace(0, np.nan) * 100.0
-            is_sq = bool(pd.notna(bb_w.iloc[-1]) and float(bb_w.iloc[-1]) < float(bb_w.tail(45).median()) * 1.05)
+            mb3 = _evaluate_meir_3x3_daily_setup(hist, "LONG")
+            # Meir Trend is King: Daily uptrend (Price > EMA50 & > EMA20*0.99)
+            if px < mb3["ema50"] or px < mb3["ema20"] * 0.99:
+                continue
+            # Must be coiled cleanly just below horizontal resistance (within -1.5%..+4.8%)
+            if not (-1.5 <= mb3["dist_pct"] <= 4.8):
+                continue
 
             of_d = compute_orderflow_and_liquidity(hist.tail(55))
             of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
             if of_bias == "BEARISH_OF":
-                continue  # Ruthless Gate: Skip Breakouts with Bearish Distribution!
+                continue
 
-            tr = pd.concat([
-                hist["High"] - hist["Low"],
-                (hist["High"] - hist["Close"].shift(1)).abs(),
-                (hist["Low"] - hist["Close"].shift(1)).abs()
-            ], axis=1).max(axis=1)
-            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (px * 0.035)
             rvol = float(last["Volume"]) / max(1.0, avg_v)
 
-            # News/Catalyst + Inspector Fundamental Gate!
+            # News & Earnings Check
             news_raw = fetch_historical_news_rss(tk, as_of_date, lookback_days=25) if as_of_date else [
                 {"title": (it.get("content", it).get("title") or it.get("title") or "").strip(), "date": ""}
                 for it in (t_obj.news or [])[:5]
@@ -11228,54 +11661,68 @@ def run_best_breakouts_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_
             is_t1, _ = _is_tier1_heavy_catalyst(news_raw)
             has_bear_t1 = any("TIER-1" in sn["tag"] and sn["score"] < 0 for sn in scored_news)
             if has_bear_t1:
-                continue  # Ruthless Gate: Never buy a Breakout with negative Tier-1 news (offering/miss)!
+                continue
+
+            earn_soon, earn_note = (False, "Έλεγχος Earnings (Backtest)") if as_of_date else _check_earnings_soon_live(t_obj)
 
             mkt_s = fetch_market_snapshot(tk, as_of_date=as_of_date)
             sec_s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
             ev_s = score_company(mkt_s, sec_s, ism_mfg, ism_srv) if mkt_s.get("ok") else {"score": 55, "action_grade": "🕶️ HOLD"}
-            if ev_s["score"] < 54 or ev_s.get("dilution_risk") == "HIGH - OFFERING DANGER":
-                continue  # Ruthless Gate: Only quality Inspector companies (no dilution traps)!
+            if ev_s["score"] < 50 or ev_s.get("dilution_risk") == "HIGH - OFFERING DANGER":
+                continue
 
-            bo_trigger = round(res_15 * 1.003, 2)
-            bo_sl = round(max(0.05, max(ema20 * 0.985, bo_trigger - 1.25 * atr)), 2)
-            r_d = max(0.08, bo_trigger - bo_sl)
             lvls = compute_key_levels(hist, px, float(hist["Close"].iloc[-2]))
-            tp1, tp1_lbl, tp1_r, tp2, tp2_lbl, tp2_r = _pick_structural_targets("LONG", bo_trigger, r_d, lvls)
+            bo_score = (
+                46
+                + (12 if mb3["wk_aligned"] else -6)
+                + (10 if mb3["low_vol_consol"] else 0)
+                + (10 if mb3["touches"] >= 2 else 3)
+                + (8 if mb3["progressive_sr"] else 0)
+                + (6 if mb3["near_ath"] else 0)
+                + (8 if of_bias == "BULLISH_OF" else 3)
+                + (8 if spy_ctx["bullish"] else -5)
+                + (6 if is_t1 else 0)
+                - (14 if earn_soon else 0)
+            )
+            bo_score = int(max(50, min(98, bo_score)))
 
-            bo_score = 45 + (14 if is_sq else 4) + (14 if of_bias == "BULLISH_OF" else 5) + (12 if is_t1 else 0) + (10 if spy_ctx["bullish"] else -5) + (8 if rvol >= 1.25 else 0)
-            bo_score = int(max(55, min(98, bo_score)))
+            s200_str = f" | SMA200 ${mb3['sma200']:.2f}" if mb3["sma200"] else ""
+            vol_con_str = f"🟢 Χαμηλός όγκος στο consolidation ({mb3['consol_vol_ratio']:.2f}x — παλιά δυνατά χέρια!)" if mb3["low_vol_consol"] else f"Όγκος consolidation {mb3['consol_vol_ratio']:.2f}x"
+            ath_str = " • 🚀 Uncharted Highs (0 παγιδευμένοι πωλητές!)" if mb3["near_ath"] else ""
 
             why_parts = [
-                f"Σφιχτή συσσώρευση ({'Bollinger Squeeze' if is_sq else 'βάση'}) {dist_res_pct:+.1f}% κάτω από την αντίσταση 15ημ (${res_15:.2f}) πάνω από EMA20/EMA50",
-                f"Order Flow: {of_d['signal_lbl']}" if of_d.get("ok") else "Θετική δομή όγκου",
-                f"Inspector {ev_s['score']}/100 ({ev_s['action_grade']}) | {spy_ctx['label']}",
+                f"**Meir 3×3:** {mb3['pattern_lbl']} ({mb3['dist_pct']:+.1f}% από το σπάσιμο) • {mb3['wk_lbl']}{s200_str}{ath_str}",
+                f"{vol_con_str} • {earn_note}",
+                f"**Εντολή Barak (2 Automated Orders GTC / RTH only):** Buy Stop-Limit 1c πάνω @ `${mb3['entry']:.2f}` (Limit `${mb3['limit_cap']:.2f}`): **75% @ +3% (`${mb3['tp1']:.2f}`)** → SL στο Entry (Free Trade!) + **25% Runner @ +12% (`${mb3['tp2']:.2f}`)** | Retest (50% size): `${mb3['retest_px']:.2f}`",
             ]
-            if scored_news:
-                why_parts.insert(0, f"{scored_news[0]['tag']}: {scored_news[0]['explain']}")
 
-            # Backtest forward simulation (strictly for historical Backtest display — 75%/BE/25% + 100% SL + MAE/MFE!)
             bt_outcome = None
             if as_of_date and not fut_h.empty:
-                bt_outcome = evaluate_intraday_r_outcome(fut_h, "LONG", bo_trigger, bo_sl, tp1, tp2, tp1_weight=0.75)
+                bt_outcome = _simulate_meir_3x3_swing(fut_h, "LONG", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"])
 
             bus.append({
                 "ticker": tk, "date": str(hist.index[-1])[:10], "side_code": "LONG",
-                "price": round(px, 2), "prev_close": round(float(hist["Close"].iloc[-2]), 2), "gap_pct": round(dist_res_pct, 2),
+                "price": round(px, 2), "prev_close": round(float(hist["Close"].iloc[-2]), 2), "gap_pct": round(mb3["dist_pct"], 2),
                 "pm_volume": int(last["Volume"]), "avg_vol_20": int(avg_v),
-                "resistance": round(res_15, 2), "dist_res_pct": round(dist_res_pct, 2),
-                "bo_trigger": bo_trigger, "entry": bo_trigger, "long_sl": bo_sl, "sl": bo_sl,
-                "tp1": tp1, "tp1_lbl": tp1_lbl, "tp1_r": tp1_r, "tp2": tp2, "tp2_lbl": tp2_lbl, "tp2_r": tp2_r,
-                "rvol": round(rvol, 2), "ema50": round(ema50, 2), "bo_score": bo_score,
+                "resistance": mb3["key_lvl"], "dist_res_pct": mb3["dist_pct"],
+                "bo_trigger": mb3["entry"], "entry": mb3["entry"], "limit_cap": mb3["limit_cap"],
+                "long_sl": mb3["sl"], "sl": mb3["sl"],
+                "tp1": mb3["tp1"], "tp1_lbl": "Meir 3×3 (+3% • 75% → BE)", "tp1_r": mb3["tp1_r"],
+                "tp2": mb3["tp2"], "tp2_lbl": "Meir 3×3 Runner (+12% • 25%)", "tp2_r": mb3["tp2_r"],
+                "retest_px": mb3["retest_px"], "touches": mb3["touches"], "low_vol_consol": mb3["low_vol_consol"],
+                "wk_lbl": mb3["wk_lbl"], "sma200": mb3["sma200"], "near_ath": mb3["near_ath"],
+                "earn_soon": earn_soon, "earn_note": earn_note, "pattern_lbl": mb3["pattern_lbl"],
+                "rvol": round(rvol, 2), "ema50": mb3["ema50"], "bo_score": bo_score,
                 "is_tier1": is_t1, "inspector_score": ev_s["score"], "inspector_grade": ev_s["action_grade"],
                 "spy_label": spy_ctx["label"], "levels": lvls, "scored_news": scored_news,
                 "of_signal": of_d.get("signal_lbl", "") if of_d.get("ok") else "",
-                "why_reason": " • ".join(why_parts[:3]),
+                "why_reason": " • ".join(why_parts),
                 "bt_outcome": bt_outcome,
             })
         except Exception:
             continue
 
-    bus.sort(key=lambda x: (x["is_tier1"], x["bo_score"], x["inspector_score"]), reverse=True)
+    bus.sort(key=lambda x: (not x.get("earn_soon", False), x["bo_score"], x["touches"], x["inspector_score"]), reverse=True)
     return bus[:5]
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -11444,38 +11891,48 @@ def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: in
                 tp_p = None
                 max_hold = 10
 
-                # 1) Gap Signal
-                if px_o >= 10.0 and vol >= 1_000_000 and (3.0 <= abs(gap_p) <= 20.0):
+                # Meir Barak Institutional Filter: Price >= $10 & Skip Fridays for fresh 3x3 swings!
+                if px_c < 10.0:
+                    continue
+                is_friday_bar = (dt_bar.weekday() == 4)
+                avg_v_bar = float(df["Volume"].iloc[max(0, i-20):i].mean()) if i >= 20 else vol
+
+                # 1) Meir Barak Gap Signal (1:1 TP1 75% -> BE -> 2.2R Runner 25%)
+                if px_o >= 10.0 and avg_v_bar >= 750_000 and (3.5 <= abs(gap_p) <= 35.0):
                     strat = "⚡ GAPPERS"
-                    side = "LONG" if (gap_p > 0 and px_o > float(row["EMA50"])) else "SHORT"
+                    side = "SHORT" if gap_p <= -3.5 else "LONG"
                     entry_p = px_o
-                    r_u = max(0.10, px_o * 0.015)
-                    sl_p = (entry_p - r_u) if side == "LONG" else (entry_p + r_u)
-                    tp_p = (entry_p + 2.0 * r_u) if side == "LONG" else (entry_p - 2.0 * r_u)
-                    max_hold = 3
-                # 2) Breakout (Break-Up) Signal
-                elif pd.notna(row["H15"]) and px_c > float(row["H15"]) and px_c > float(row["EMA50"]):
+                    r_u = max(0.15, px_o * 0.015)
+                    sl_p = _meir_round_number_stop((entry_p - r_u) if side == "LONG" else (entry_p + r_u), side)
+                    r_u = max(0.08, abs(entry_p - sl_p))
+                    tp_p = _meir_round_number_target((entry_p + 1.0 * r_u) if side == "LONG" else max(0.10, entry_p - 1.0 * r_u), side)
+                    tp2_custom = _meir_round_number_target((entry_p + 2.2 * r_u) if side == "LONG" else max(0.05, entry_p - 2.2 * r_u), side)
+                    max_hold = 2
+                # 2) Meir Barak 3x3 Swing Breakout (UP): $0.01 over 15d Resistance, Trend UP (EMA20 > EMA50), -3% SL, +3% TP1 (75% -> BE), +12% TP2 (25%)
+                elif (not is_friday_bar) and avg_v_bar >= 700_000 and pd.notna(row["H15"]) and float(row["High"]) >= float(row["H15"]) + 0.01 and px_c > float(row["EMA50"]) and float(row["EMA20"]) >= float(row["EMA50"]):
                     strat = "📈 BREAKOUT (UP)"
                     side = "LONG"
-                    entry_p = px_c
-                    r_u = max(0.10, 1.2 * atr)
-                    sl_p = entry_p - r_u
-                    tp_p = entry_p + 2.5 * r_u
-                # 3) Breakdown (Down) Signal
-                elif pd.notna(row["L15"]) and px_c < float(row["L15"]) and px_c < float(row["EMA50"]):
+                    entry_p = round(float(row["H15"]) + 0.01, 2)
+                    sl_p = _meir_round_number_stop(entry_p * 0.97, "LONG")
+                    tp_p = _meir_round_number_target(entry_p * 1.03, "LONG")
+                    tp2_custom = _meir_round_number_target(entry_p * 1.12, "LONG")
+                    max_hold = 15
+                # 3) Meir Barak 3x3 Swing Breakdown (DOWN): $0.01 under 15d Support, Trend DOWN (EMA20 < EMA50), +3% SL, -3% TP1 (75% -> BE), -12% TP2 (25%)
+                elif (not is_friday_bar) and avg_v_bar >= 700_000 and pd.notna(row["L15"]) and float(row["Low"]) <= float(row["L15"]) - 0.01 and px_c < float(row["EMA50"]) and float(row["EMA20"]) <= float(row["EMA50"]):
                     strat = "📉 BREAKDOWN (DOWN)"
                     side = "SHORT"
-                    entry_p = px_c
-                    r_u = max(0.10, 1.2 * atr)
-                    sl_p = entry_p + r_u
-                    tp_p = entry_p - 2.5 * r_u
+                    entry_p = round(max(0.10, float(row["L15"]) - 0.01), 2)
+                    sl_p = _meir_round_number_stop(entry_p * 1.03, "SHORT")
+                    tp_p = _meir_round_number_target(max(0.10, entry_p * 0.97), "SHORT")
+                    tp2_custom = _meir_round_number_target(max(0.05, entry_p * 0.88), "SHORT")
+                    max_hold = 15
 
                 if strat is None:
                     continue
 
-                # Simulate forward with 100% SL & 75% TP1 -> BE -> 25% TP2 + exact MAE/MFE!
-                risk = abs(entry_p - sl_p)
-                tp2_p = (entry_p + 3.5 * risk) if side == "LONG" else max(0.10, entry_p - 3.5 * risk)
+                # Simulate forward with Meir Barak 3x3 (100% SL -3% & 75% TP1 +3% -> BE -> 25% Runner +12%!)
+                risk = max(0.05, abs(entry_p - sl_p))
+                tp2_p = tp2_custom
                 fut_slice = df.iloc[i + 1 : min(len(df), i + 1 + max_hold)]
                 mae_p, mfe_p = 0.0, 0.0
                 r_out, exit_reason, hit_t1, done_p = 0.0, "⏱️ Time Exit", False, False
@@ -11493,12 +11950,12 @@ def run_period_r_backtest(start_date_str: str, end_date_str: str, pool_limit: in
                             elif (side == "LONG" and hi >= tp_p) or (side == "SHORT" and lo <= tp_p):
                                 hit_t1 = True
                                 if (side == "LONG" and hi >= tp2_p) or (side == "SHORT" and lo <= tp2_p):
-                                    r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * 3.5, 2), "🏆 75% TP1 + 25% TP2", True
+                                    r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * (abs(tp2_p - entry_p) / max(0.01, risk)), 2), "🏆 75% TP1 + 25% TP2", True
                         else:
                             if (side == "LONG" and lo <= entry_p) or (side == "SHORT" and hi >= entry_p):
                                 r_out, exit_reason, done_p = round(0.75 * r_tp1_p, 2), "🛡️ 75% TP1 → 25% BE", True
                             elif (side == "LONG" and hi >= tp2_p) or (side == "SHORT" and lo <= tp2_p):
-                                r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * 3.5, 2), "🏆 75% TP1 + 25% TP2", True
+                                r_out, exit_reason, done_p = round(0.75 * r_tp1_p + 0.25 * (abs(tp2_p - entry_p) / max(0.01, risk)), 2), "🏆 75% TP1 + 25% TP2", True
                 if not done_p and not fut_slice.empty:
                     last_cl = float(fut_slice["Close"].iloc[-1])
                     r_cl = ((last_cl - entry_p) / risk) if side == "LONG" else ((entry_p - last_cl) / risk)
@@ -11838,10 +12295,10 @@ def _fetch_live_premarket_snapshot_yf(t_obj, today_ny: str, prev_close_fallback:
 @st.cache_data(ttl=60, show_spinner=False)
 def run_premarket_news_gapper_scan(
     min_px: float = 10.0,
-    min_pm_vol: int = 1_000_000,
-    min_avg_vol: int = 2_000_000,
-    gap_min: float = 3.0,
-    gap_max: float = 20.0,
+    min_pm_vol: int = 500_000,
+    min_avg_vol: int = 750_000,
+    gap_min: float = 3.5,
+    gap_max: float = 35.0,
     ism_mfg: float = 55.5,
     ism_srv: float = 54.5,
     sniper_mode: bool = True,
@@ -11884,10 +12341,13 @@ def run_premarket_news_gapper_scan(
     for tk in pool:
         try:
             t_obj = yf.Ticker(tk)
-            hist = t_obj.history(period="3mo", interval="1d", auto_adjust=False)
+            hist = t_obj.history(period="1y", interval="1d", auto_adjust=False)
             if hist is None or len(hist) < 22:
                 continue
             hist = hist.dropna(subset=["Close", "Volume"])
+            # Meir Barak Rule: Skip Dual-Traded / Foreign ADRs that gap artificially every day (e.g. LOGI)!
+            if _is_dual_traded_adr_gaps(hist):
+                continue
             idx_h = pd.to_datetime(hist.index)
             if getattr(idx_h, "tz", None) is not None:
                 idx_h = idx_h.tz_convert("America/New_York")
@@ -11980,7 +12440,8 @@ def run_premarket_news_gapper_scan(
             sec_light = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False)
             ev_light = score_company(mkt_light, sec_light, ism_mfg, ism_srv) if mkt_light.get("ok") else {"score": 50, "action_grade": "🕶️ HOLD / WATCH"}
 
-            plan = decide_smart_gap_play(gap_pct, news_items, ev_light["score"], ev_light["action_grade"], spy_ctx, lvls, cur_px)
+            dctx_live = _compute_meir_daily_context(hist, cur_px)
+            plan = decide_smart_gap_play(gap_pct, news_items, ev_light["score"], ev_light["action_grade"], spy_ctx, lvls, cur_px, daily_ctx=dctx_live)
             is_t1, t1_cnt = _is_tier1_heavy_catalyst(news_items)
             strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (pm_vol / 500_000.0) * 4.0) + max(0, (ev_light["score"] - 40) * 0.5)))
 
@@ -12039,21 +12500,21 @@ def run_premarket_news_gapper_scan(
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> list:
+def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism_mfg: float = 55.5, ism_srv: float = 54.5, as_of_date: str = None) -> list:
     """
-    ELITE SNIPER BREAKDOWN (SHORT) ENGINE v12.2 ("Θυσιάζει τα πάντα για ποιότητα — με Λόγο!"):
-      1. Institutional Liquidity Gate: Price >= $10 & 20d Avg Volume >= 2M (εύκολο borrow, χαμηλός κίνδυνος squeeze).
-      2. Structural Breakdown Gate: Price < EMA50 & EMA20, pressing right against 15d Support (-2.5%..+4.5%).
-      3. Order-Flow Confirmation: Excludes strong Bullish Absorption (μόνο διανομή / αρνητικό CVD / πίεση).
-      4. Real Reason (Αρνητικός Καταλύτης / Αδύναμος Inspector / Dilution / Πίεση SPY).
-      5. Pending SELL SHORT STOP ONLY below Support + 100% SL + Structural TP1/TP2 (75% TP1 -> BE -> 25% TP2)!
+    MEIR BARAK 3x3 SWING BREAKDOWN (SHORT) ENGINE v17.0 (LIVE & BACKTEST — ZERO LOOK-AHEAD!):
+      1. Institutional Liquidity Gate: Price >= $10, 20d Avg Vol >= 1M (min 700K), NO Dual-Traded ADRs!
+      2. Trend is King: Daily Price < EMA20 < EMA50 (+ Weekly & SMA200 confirmation), Lower Highs & Multi-Touch Support Floor!
+      3. Short Advantage: Stocks fall 68%-80% faster than they rise (fear + cascading stop-losses!).
+      4. EXACT 1-Cent Stop-Limit GTC Entry ($0.01 UNDER Support, RTH ONLY — NEVER Pre/After-Market!).
+      5. EXACT 3x3 Plan: +3% SL (.00/.50 protected) | -3% TP1 (75% Partial -> SL to Entry = Free Trade!) | -12% TP2 (25% Runner, NO Trail!).
     """
-    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + ([] if as_of_date else fetch_live_movers())))[:55]
+    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + ([] if as_of_date else fetch_live_movers())))[:60]
     spy_ctx = fetch_spy_day_context() if as_of_date is None else {"label": f"SPY @ {as_of_date}", "bullish": True}
     if as_of_date:
         try:
             dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=2)
-            dt_s = dt_e - timedelta(days=100)
+            dt_s = dt_e - timedelta(days=120)
             sh = yf.Ticker("SPY").history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
             if sh is not None and not sh.empty:
                 sh = sh.dropna(subset=["Close"])
@@ -12069,7 +12530,8 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism
         except Exception:
             pass
 
-    eff_vol = max(1_000_000, int(min_vol))
+    eff_vol = max(700_000, int(min_vol))
+    eff_min_px = max(10.0, float(min_px)) if float(min_px) >= 10.0 else float(min_px)
     ref_ts = pd.Timestamp(as_of_date) if as_of_date else None
     bds = []
 
@@ -12077,8 +12539,8 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism
         try:
             t_obj = yf.Ticker(tk)
             if as_of_date:
-                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=25)
-                dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=130)
+                dt_e = datetime.strptime(as_of_date, "%Y-%m-%d") + timedelta(days=36)
+                dt_s = datetime.strptime(as_of_date, "%Y-%m-%d") - timedelta(days=320)
                 full_h = t_obj.history(start=dt_s.strftime("%Y-%m-%d"), end=dt_e.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False)
                 if full_h is None or full_h.empty:
                     continue
@@ -12086,41 +12548,35 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism
                 f_idx = pd.to_datetime(full_h.index)
                 full_h.index = (f_idx.tz_convert(None) if getattr(f_idx, "tz", None) is not None else f_idx).normalize()
                 hist = full_h[full_h.index <= ref_ts]
-                fut_h = full_h[full_h.index > ref_ts].head(10)
+                fut_h = full_h[full_h.index > ref_ts].head(20)
             else:
-                hist = t_obj.history(period="4mo", interval="1d", auto_adjust=False)
+                hist = t_obj.history(period="1y", interval="1d", auto_adjust=False)
                 fut_h = pd.DataFrame()
             if hist is None or len(hist) < 35:
                 continue
             hist = hist.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+            if _is_dual_traded_adr_gaps(hist):
+                continue  # Meir Barak Rule: NO Dual-Traded / ADR stocks!
 
             last = hist.iloc[-1]
             px = float(last["Close"])
             avg_v = float(hist["Volume"].tail(20).mean())
-            if px < min_px or avg_v < eff_vol:
+            if px < eff_min_px or avg_v < eff_vol:
                 continue
 
-            ema20 = float(hist["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
-            ema50 = float(hist["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
-            if px > ema50 or px > ema20 * 1.01:
-                continue  # Ruthless Gate: NO Shorts in confirmed uptrends!
-
-            sup_15 = float(hist["Low"].iloc[-16:-1].min())
-            dist_sup_pct = (px - sup_15) / max(0.01, sup_15) * 100.0
-            if not (-2.5 <= dist_sup_pct <= 4.5):
-                continue  # Ruthless Gate: Must be pressing tightly on 15d support!
+            mb3 = _evaluate_meir_3x3_daily_setup(hist, "SHORT")
+            # Meir Trend is King: Daily downtrend (Price < EMA50 & < EMA20*1.01)
+            if px > mb3["ema50"] or px > mb3["ema20"] * 1.01:
+                continue
+            # Must be pressing tightly on horizontal support (within -2.0%..+4.8%)
+            if not (-2.0 <= mb3["dist_pct"] <= 4.8):
+                continue
 
             of_d = compute_orderflow_and_liquidity(hist.tail(55))
             of_bias = of_d.get("bias", "NEUTRAL_OF") if of_d.get("ok") else "NEUTRAL_OF"
             if of_bias == "BULLISH_OF":
-                continue  # Ruthless Gate: Never short into Bullish Absorption!
+                continue
 
-            tr = pd.concat([
-                hist["High"] - hist["Low"],
-                (hist["High"] - hist["Close"].shift(1)).abs(),
-                (hist["Low"] - hist["Close"].shift(1)).abs()
-            ], axis=1).max(axis=1)
-            atr = float(tr.rolling(14).mean().iloc[-1]) if len(tr) >= 14 else (px * 0.035)
             rvol = float(last["Volume"]) / max(1.0, avg_v)
 
             news_raw = fetch_historical_news_rss(tk, as_of_date, lookback_days=25) if as_of_date else [
@@ -12135,58 +12591,71 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 2_000_000, ism
             is_t1, _ = _is_tier1_heavy_catalyst(news_raw)
             has_bull_t1 = any("TIER-1" in sn["tag"] and sn["score"] > 0 for sn in scored_news)
             if has_bull_t1:
-                continue  # Ruthless Gate: Never short a stock with a fresh positive Tier-1 catalyst (beat/buyout)!
+                continue
+
+            earn_soon, earn_note = (False, "Έλεγχος Earnings (Backtest)") if as_of_date else _check_earnings_soon_live(t_obj)
 
             mkt_s = fetch_market_snapshot(tk, as_of_date=as_of_date)
             sec_s = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_date)
             ev_s = score_company(mkt_s, sec_s, ism_mfg, ism_srv) if mkt_s.get("ok") else {"score": 48, "action_grade": "⚠️ WEAK"}
-            if ev_s["score"] >= 70:
-                continue  # Ruthless Gate: Don't short fundamentally elite companies!
+            if ev_s["score"] >= 72:
+                continue
 
-            bd_trigger = round(sup_15 * 0.996, 2)
-            bd_sl = round(min(px * 1.12, max(ema20 * 1.015, bd_trigger + 1.25 * atr)), 2)
-            r_d = max(0.08, bd_sl - bd_trigger)
             lvls = compute_key_levels(hist, px, float(hist["Close"].iloc[-2]))
-            tp1, tp1_lbl, tp1_r, tp2, tp2_lbl, tp2_r = _pick_structural_targets("SHORT", bd_trigger, r_d, lvls)
+            bd_score = (
+                48
+                + (12 if mb3["wk_aligned"] else -6)
+                + (10 if mb3["low_vol_consol"] else 0)
+                + (10 if mb3["touches"] >= 2 else 3)
+                + (8 if mb3["progressive_sr"] else 0)
+                + (10 if of_bias == "BEARISH_OF" else 3)
+                + (10 if (not spy_ctx["bullish"]) else -4)
+                + (6 if ev_s["score"] <= 48 else 0)
+                - (14 if earn_soon else 0)
+            )
+            bd_score = int(max(50, min(98, bd_score)))
 
-            bd_score = 48 + (16 if of_bias == "BEARISH_OF" else 5) + (12 if is_t1 else 0) + (12 if (not spy_ctx["bullish"]) else -4) + (10 if ev_s["score"] <= 48 else 0) + (6 if rvol >= 1.25 else 0)
-            bd_score = int(max(55, min(98, bd_score)))
+            s200_str = f" | SMA200 ${mb3['sma200']:.2f}" if mb3["sma200"] else ""
+            vol_con_str = f"🟢 Χαμηλός όγκος στο consolidation ({mb3['consol_vol_ratio']:.2f}x — ελατήριο έτοιμο να σπάσει κάτω!)" if mb3["low_vol_consol"] else f"Όγκος consolidation {mb3['consol_vol_ratio']:.2f}x"
 
             why_parts = [
-                f"Κάτω από EMA20/EMA50 — πιέζει τη στήριξη 15ημ (${sup_15:.2f}, απόσταση {dist_sup_pct:+.1f}%)",
-                f"Order Flow: {of_d['signal_lbl']}" if of_d.get("ok") else "Πτωτική δομή",
-                f"Inspector {ev_s['score']}/100 ({ev_s['action_grade']}) | {spy_ctx['label']}",
+                f"**Meir 3×3 SHORT:** {mb3['pattern_lbl']} ({mb3['dist_pct']:+.1f}% από σπάσιμο) • {mb3['wk_lbl']}{s200_str}",
+                f"{vol_con_str} • {earn_note}",
+                f"**Εντολή Barak (2 Automated Orders GTC / RTH only):** Sell Short Stop-Limit 1c κάτω @ `${mb3['entry']:.2f}` (Limit `${mb3['limit_cap']:.2f}`): **75% @ -3% (`${mb3['tp1']:.2f}`)** → SL στο Entry (Free Trade!) + **25% Runner @ -12% (`${mb3['tp2']:.2f}`)** | Retest (50% size): `${mb3['retest_px']:.2f}`",
             ]
-            if scored_news:
-                why_parts.insert(0, f"{scored_news[0]['tag']}: {scored_news[0]['explain']}")
 
             bt_outcome = None
             if as_of_date and not fut_h.empty:
-                bt_outcome = evaluate_intraday_r_outcome(fut_h, "SHORT", bd_trigger, bd_sl, tp1, tp2, tp1_weight=0.75)
+                bt_outcome = _simulate_meir_3x3_swing(fut_h, "SHORT", mb3["entry"], mb3["sl"], mb3["tp1"], mb3["tp2"])
 
             bds.append({
                 "ticker": tk, "date": str(hist.index[-1])[:10], "side_code": "SHORT",
-                "price": round(px, 2), "prev_close": round(float(hist["Close"].iloc[-2]), 2), "gap_pct": round(-abs(dist_sup_pct), 2),
+                "price": round(px, 2), "prev_close": round(float(hist["Close"].iloc[-2]), 2), "gap_pct": round(-abs(mb3["dist_pct"]), 2),
                 "pm_volume": int(last["Volume"]), "avg_vol_20": int(avg_v),
-                "support": round(sup_15, 2), "dist_sup_pct": round(dist_sup_pct, 2),
-                "bd_trigger": bd_trigger, "entry": bd_trigger, "short_sl": bd_sl, "sl": bd_sl,
-                "tp1": tp1, "tp1_lbl": tp1_lbl, "tp1_r": tp1_r, "tp2": tp2, "tp2_lbl": tp2_lbl, "tp2_r": tp2_r,
-                "rvol": round(rvol, 2), "ema50": round(ema50, 2), "bd_score": bd_score,
+                "support": mb3["key_lvl"], "dist_sup_pct": mb3["dist_pct"],
+                "bd_trigger": mb3["entry"], "entry": mb3["entry"], "limit_cap": mb3["limit_cap"],
+                "short_sl": mb3["sl"], "sl": mb3["sl"],
+                "tp1": mb3["tp1"], "tp1_lbl": "Meir 3×3 (-3% • 75% → BE)", "tp1_r": mb3["tp1_r"],
+                "tp2": mb3["tp2"], "tp2_lbl": "Meir 3×3 Runner (-12% • 25%)", "tp2_r": mb3["tp2_r"],
+                "retest_px": mb3["retest_px"], "touches": mb3["touches"], "low_vol_consol": mb3["low_vol_consol"],
+                "wk_lbl": mb3["wk_lbl"], "sma200": mb3["sma200"], "near_ath": False,
+                "earn_soon": earn_soon, "earn_note": earn_note, "pattern_lbl": mb3["pattern_lbl"],
+                "rvol": round(rvol, 2), "ema50": mb3["ema50"], "bd_score": bd_score,
                 "is_tier1": is_t1, "inspector_score": ev_s["score"], "inspector_grade": ev_s["action_grade"],
                 "spy_label": spy_ctx["label"], "levels": lvls, "scored_news": scored_news,
                 "of_signal": of_d.get("signal_lbl", "") if of_d.get("ok") else "",
-                "why_reason": " • ".join(why_parts[:3]),
+                "why_reason": " • ".join(why_parts),
                 "bt_outcome": bt_outcome,
             })
         except Exception:
             continue
 
-    bds.sort(key=lambda x: (x["is_tier1"], x["bd_score"], -x["inspector_score"]), reverse=True)
+    bds.sort(key=lambda x: (not x.get("earn_soon", False), x["bd_score"], x["touches"], -x["inspector_score"]), reverse=True)
     return bds[:5]
 
 @st.cache_data(ttl=1800, show_spinner=False)
 
-def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 1_000_000, min_avg_vol: int = 2_000_000, gap_min: float = 3.0, gap_max: float = 20.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, max_primary: int = 5) -> dict:
+def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 500_000, min_avg_vol: int = 750_000, gap_min: float = 3.5, gap_max: float = 35.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, max_primary: int = 5) -> dict:
     """
     Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 2M, Gap 3%-20% with news) STRICTLY AS OF as_of_str.
     If `as_of_str` matches the latest completed trading session (e.g. Friday when today is Saturday),
@@ -12213,9 +12682,9 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
     pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
     ref_ts = pd.Timestamp(as_of_str)
     end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
-    start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=110)).strftime("%Y-%m-%d")
+    start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=320)).strftime("%Y-%m-%d")
     eff_pm_vol = max(50_000, int(min_pm_vol))
-    eff_avg_vol = max(500_000, int(min_avg_vol))
+    eff_avg_vol = max(300_000, int(min_avg_vol))
 
     # Historical SPY context strictly <= as_of_str
     spy_ctx = {"label": "SPY N/A", "bullish": True}
@@ -12252,6 +12721,9 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
 
             past_h = full_h[full_h.index <= ref_ts]
             if len(past_h) < 22:
+                continue
+            # Meir Barak Rule: Skip Dual-Traded / ADR stocks that gap artificially every day!
+            if _is_dual_traded_adr_gaps(past_h.iloc[:-1]):
                 continue
 
             avg_vol_20 = float(past_h["Volume"].iloc[-21:-1].mean())
@@ -12291,7 +12763,8 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
             sec_p = fetch_sec_company_data(tk, parse_form4_xml=False, scan_latest_filings=False, as_of_date=as_of_str)
             ev_p = score_company(mkt_p, sec_p, ism_mfg, ism_srv) if mkt_p.get("ok") else {"score": 50, "action_grade": "🕶️ HOLD / WATCH"}
 
-            plan = decide_smart_gap_play(gap_pct, h_news, ev_p["score"], ev_p["action_grade"], spy_ctx, lvls, px)
+            dctx_bt = _compute_meir_daily_context(past_h.iloc[:-1], px)
+            plan = decide_smart_gap_play(gap_pct, h_news, ev_p["score"], ev_p["action_grade"], spy_ctx, lvls, px, daily_ctx=dctx_bt)
             strength_score = min(100, int(abs(gap_pct) * 3.0 + min(25, (vol / 1_000_000.0) * 4.0) + max(0, (ev_p["score"] - 40) * 0.5)))
 
             fut_h = full_h[full_h.index > ref_ts]
@@ -17466,16 +17939,14 @@ def build_inspector_premarket_malatesta_brief(g: dict, pm_stats: dict = None) ->
     if side == "SHORT":
         ord_kind = "Sell Limit" if ent >= px else "Sell Stop Limit"
         malatesta_play = (
-            f"**Φιλοσοφία Malatesta & Meir Barak (SHORT):** Ποτέ Market στο 16:30! Στήνουμε εκκρεμή **`{ord_kind} @ ${ent:.2f}`** "
-            f"(Validity: `Day`, `Overnight: OFF`) με **100% SL `${sl:.2f}`** πάνω από το PM High/rejection zone. "
-            f"Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → σέρνουμε αμέσως το SL στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**."
+            f"**Playbook Meir Barak (SHORT — Πρώτα 30λ σε 1m):** Ποτέ Market στο 1ο κόκκινο κερί! Περιμένουμε **1ο πράσινο pullback** → σορτάρουμε το reversal γύρω στα **`${ent:.2f}`** "
+            f"(SL `${sl:.2f}` 2c πάνω από `.00`/`.50`, Spread ≤ 5c ιδανικά). **75%–80% partial στο 1:1 TP1 (`${tp1:.2f}`)** → SL στο **Entry** → **20%–25% Runner στο `${tp2:.2f}`** (ΟΧΙ Trailing Stop — αν κολλήσει 20λ κόψε 50%!)."
         )
     else:
         ord_kind = "Buy Limit" if ent <= px else "Buy Stop Limit"
         malatesta_play = (
-            f"**Φιλοσοφία Malatesta & Meir Barak (LONG):** Ποτέ κυνηγητό με Market! Στήνουμε εκκρεμή **`{ord_kind} @ ${ent:.2f}`** "
-            f"(Validity: `Day`, `Overnight: OFF`) με **100% SL `${sl:.2f}`** κάτω από το PM Low/βάση. "
-            f"Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → σέρνουμε αμέσως το SL στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**."
+            f"**Playbook Meir Barak (LONG — Πρώτα 30λ σε 1m):** Ποτέ κυνηγητό σε κάθετο πράσινο κερί! Περιμένουμε **1ο κόκκινο pullback** → αγοράζουμε το γύρισμα πάνω από **`${ent:.2f}`** "
+            f"(SL `${sl:.2f}` 2c κάτω από `.00`/`.50`, Spread ≤ 5c ιδανικά). **75%–80% partial στο 1:1 TP1 (`${tp1:.2f}`)** → SL στο **Entry** → **20%–25% Runner στο `${tp2:.2f}`** (ΟΧΙ Trailing Stop!)."
         )
 
     return {
@@ -17564,11 +18035,14 @@ def _local_meir_barak_gap_brain(g: dict) -> dict:
         mb_sc -= 8
         reasons.append(f"Ο Inspector ({insp_sc}/100) δείχνει αντίθετα θεμελιώδη — κλείσε 75% γρήγορα στο TP1 & τράβα SL στο BE.")
 
-    # 5. RISK / REWARD CHECK
-    if rr1 >= 1.5:
+    # 5. MEIR BARAK 1:1 RISK / REWARD & GAP DOWN BONUS
+    if rr1 >= 0.92:
         mb_sc += 6
-    elif rr1 < 1.15:
+    else:
         mb_sc -= 8
+    if side == "SHORT" and gap_p <= -8.0:
+        mb_sc += 8
+        reasons.append(f"🔥 **Meir Barak Gap Down ({gap_p:.1f}%):** Στα -8%+ οι θεσμικοί κάθονται στην άκρη — περιμένουμε 1ο πράσινο pullback και σορτάρουμε το reversal!")
 
     mb_sc = int(max(12, min(98, mb_sc)))
     # Calibrated thresholds: VETO ONLY on true traps/contradictions (< 42 or opposed Tier-1)!
@@ -17587,8 +18061,8 @@ def _local_meir_barak_gap_brain(g: dict) -> dict:
 
     ord_nm = "BUY STOP" if side == "LONG" else "SELL SHORT STOP"
     mgmt = (
-        f"ΜΟΝΟ Pending Εντολή (ΟΧΙ Market!): `{ord_nm} @ ${ent:.2f}` με **DAY (16:30+ GR)** & Bracket SL **100% της θέσης** @ `${sl:.2f}`. "
-        f"Διαχείριση: Κλείνουμε **75% στο TP1 (`${tp1:.2f}`)** → τραβάμε αμέσως το Stop στο **Breakeven (`${ent:.2f}`)** → αφήνουμε **25% Runner για TP2 (`${tp2:.2f}`)**!"
+        f"**Στυλ Meir Barak (Ποτέ Chasing!):** Πρώτα 30 λεπτά κοιτάμε **1m κεριά** → περιμένουμε 1ο pullback ({'πράσινο bounce' if side == 'SHORT' else 'κόκκινη βουτιά'}) & μπαίνουμε στο reversal γύρω από `${ent:.2f}` "
+        f"(SL `${sl:.2f}` — ποτέ σε `.00`/`.50`). Κλείνουμε **75%–80% στο 1:1 TP1 (`${tp1:.2f}`)** → SL στο **Breakeven** → **20%–25% Runner στο `${tp2:.2f}`** (ΧΩΡΙΣ Trailing Stop!). Αν κολλήσει 20 λεπτά → κόβουμε 50%!"
     )
     return {
         "decision": decision,
@@ -19407,7 +19881,7 @@ if _active_section == "scan":
 # TAB 3: 🎯 SCREENER (PRE-MARKET NEWS GAPPERS $10+, VOL > 1M, GAP 3-20% + BREAKDOWNS)
 # ==============================================================================
 if _active_section == "scr":
-    st.markdown("<div class='sec-hdr'>🎯 SMART GAP SCREENER ($10+, PM VOL ≥ 1M, AVG VOL ≥ 2M, GAP 3%–20% + MEIR BARAK AI BRAIN)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>🎯 MEIR BARAK GAP SCREENER ($10+, AVG VOL ≥ 750K, GAP 3.5%–35%, ΧΩΡΙΣ ADRs • 1m PULLBACK REVERSAL • 1:1 TP1 / 75% PARTIAL)</div>", unsafe_allow_html=True)
     render_market_day_alert_banner(date.today(), prefix_title="ΗΜΕΡΑ ΣΥΝΕΔΡΙΑΣΗΣ")
 
     # UNIVERSAL ACCOUNT SELECTOR & DYNAMIC RISK SHIELD BAR (LIVE!)
@@ -19476,17 +19950,17 @@ if _active_section == "scr":
     with sc1:
         scr_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
     with sc2:
-        _pm_preset_lbl = st.selectbox("Min PM Όγκος:", list(_pm_vol_presets.keys()), index=0, key="scr_min_vol_preset")
+        _pm_preset_lbl = st.selectbox("Min PM Όγκος:", list(_pm_vol_presets.keys()), index=2, key="scr_min_vol_preset")
         if _pm_vol_presets[_pm_preset_lbl] == -1:
-            scr_min_vol = st.number_input("Προσαρμοσμένος PM Όγκος:", min_value=50_000, value=800_000, step=50_000, key="scr_min_vol_custom")
+            scr_min_vol = st.number_input("Προσαρμοσμένος PM Όγκος:", min_value=50_000, value=500_000, step=50_000, key="scr_min_vol_custom")
         else:
             scr_min_vol = _pm_vol_presets[_pm_preset_lbl]
     with sc3:
-        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ:", min_value=300_000, value=2_000_000, step=500_000, key="scr_avg_vol_in")
+        scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ (Barak ≥750K):", min_value=300_000, value=750_000, step=250_000, key="scr_avg_vol_in")
     with sc4:
-        scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="scr_gap_min_in")
+        scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.5, step=0.5, key="scr_gap_min_in")
     with sc5:
-        scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=20.0, step=1.0, key="scr_gap_max_in")
+        scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=35.0, step=1.0, key="scr_gap_max_in")
 
     sn1, sn2, sn3 = st.columns([1.9, 1.1, 1.1])
     with sn1:
@@ -19526,12 +20000,12 @@ if _active_section == "scr":
 
     # 🤖 1-CLICK EXPORT FOR MT5 EXPERT ADVISOR (LibeFund_GapExecutor_v1.mq5 -> libe_signals.csv)
     if g_ups or g_dns:
-        with st.expander("🤖 Εξαγωγή Σημάτων για MT5 EA (`LibeFund_GapExecutor_v1.mq5` → `libe_signals.csv`)", expanded=False):
+        with st.expander("🤖 Εξαγωγή Σημάτων για MT5 EA (`MeirBarak_GapReversal_v1.mq5` → `libe_signals.csv`)", expanded=False):
             m_c1, m_c2, m_c3 = st.columns([1.2, 1.2, 1.4])
             with m_c1:
-                _mt5_em = st.selectbox("MT5 Τρόπος Εισόδου:", ["PENDING_STOP", "CLOSE_5M", "ORB_5M", "MOO_OPEN"], index=1, key="live_mt5_em")
+                _mt5_em = st.selectbox("MT5 Τρόπος Εισόδου:", ["MEIR_PULLBACK_1M", "PENDING_STOP", "CLOSE_5M", "ORB_5M", "MOO_OPEN"], index=0, key="live_mt5_em")
             with m_c2:
-                _mt5_ex = st.selectbox("MT5 Πλάνο Εξόδου:", ["50_50_TRAIL", "60_40_TRAIL", "75_25"], index=0, key="live_mt5_ex")
+                _mt5_ex = st.selectbox("MT5 Πλάνο Εξόδου:", ["MEIR_75_25_1R", "MEIR_80_20_1R", "50_50_TRAIL", "60_40_TRAIL", "75_25"], index=0, key="live_mt5_ex")
             with m_c3:
                 _mt5_csv = build_mt5_signals_csv_bytes(g_ups + g_dns, risk_pct=float(live_risk_pct), entry_mode=_mt5_em, exit_mode=_mt5_ex)
                 st.write("")
@@ -19697,10 +20171,10 @@ if _active_section == "scr":
         with st.expander(f"{tag_i} #{idx_i+1} {item['ticker']} | ${item['price']:.2f} vs {lvl_nm} ${item[lvl_k]:.2f} ({item[dist_k]:+.1f}%) | {ai_tag_b} | Insp {item.get('inspector_score', 50)}/100", expanded=(idx_i == 0)):
             st.markdown(f"""
             <div class="{card_cls} mono" style="font-size:0.84rem;">
-                <b>{tag_i} {item['ticker']} — ELITE {side_lbl} (SCORE: {item[sc_k]}/100 | INSPECTOR: {item.get('inspector_score', 50)}/100)</b><br>
-                • <b>Τιμή:</b> <code>${item['price']:.2f}</code> | <b>{lvl_nm}:</b> <code>${item[lvl_k]:.2f}</code> ({item[dist_k]:+.1f}%) | <b>EMA50:</b> <code>${item['ema50']:.2f}</code> | <b>RVOL:</b> <code>{item['rvol']:.2f}x</code> | <b>Μ.Ο. 20ημ:</b> <code>{item.get('avg_vol_20', 0):,}</code><br>
-                • <b>🎯 ΠΛΑΝΟ ({item['side_code']} • PENDING ONLY):</b> Entry <code>${item['entry']:.2f}</code> | 🛑 100% SL <code>${item['sl']:.2f}</code> | 🎯 75% TP1 ({item.get('tp1_lbl','')} • +{item.get('tp1_r',2.0):.1f}R) <code>${item['tp1']:.2f}</code> | 🏆 25% TP2 ({item.get('tp2_lbl','')} • +{item.get('tp2_r',3.0):.1f}R) <code>${item['tp2']:.2f}</code><br>
-                • <b>🧠 Λόγος &amp; Δομή:</b> {_md_to_html_bold(item.get('why_reason', ''))}<br>
+                <b>{tag_i} {item['ticker']} — MEIR BARAK 3×3 {side_lbl} (SCORE: {item[sc_k]}/100 | INSPECTOR: {item.get('inspector_score', 50)}/100)</b><br>
+                • <b>Τιμή:</b> <code>${item['price']:.2f}</code> | <b>{lvl_nm}:</b> <code>${item[lvl_k]:.2f}</code> ({item[dist_k]:+.1f}% • {item.get('touches', 1)} επαφές) | <b>{item.get('wk_lbl', '')}</b> | <b>Μ.Ο. 20ημ:</b> <code>{item.get('avg_vol_20', 0):,}</code><br>
+                • <b>🎯 MEIR 3×3 ΠΛΑΝΟ (STOP-LIMIT GTC • RTH ONLY • ΛΗΞΗ 2 ΕΒΔ.):</b> Trigger (+1c) <code>${item['entry']:.2f}</code> (Limit <code>${item.get('limit_cap', item['entry']):.2f}</code>) | 🛑 100% SL (-3%) <code>${item['sl']:.2f}</code> | 🎯 75% TP1 (+3% → BE) <code>${item['tp1']:.2f}</code> | 🏆 25% Runner (+12%) <code>${item['tp2']:.2f}</code> | 🔁 Retest (50% size): <code>${item.get('retest_px', item[lvl_k]):.2f}</code><br>
+                • <b>🧠 Σύστημα Meir Barak (2-Order Automated • Χωρίς Trailing Stop):</b> {_md_to_html_bold(item.get('why_reason', ''))}<br>
                 • <b>📰 Ειδήσεις / Καταλύτης:</b><br>{n_html}
             </div>
             """, unsafe_allow_html=True)
@@ -19753,22 +20227,31 @@ if _active_section == "scr":
                     navigate_to_ticker_context(item["ticker"], as_of_date=None)
 
     st.divider()
-    st.markdown("<div class='sec-hdr'>📈 ELITE BREAKOUT (BREAK-UP) SETUPS — ΜΕ ΛΟΓΟ, ORDER FLOW, INSPECTOR &amp; AI BRAIN</div>", unsafe_allow_html=True)
+    st.markdown("<div class='sec-hdr'>📈 MEIR BARAK 3×3 SWING BREAKOUTS (LONG) — 1c STOP-LIMIT GTC • -3% SL • +3% (75%→BE) • +12% RUNNER</div>", unsafe_allow_html=True)
+    if date.today().weekday() == 4:
+        st.warning("⚠️ **Κανόνας Παρασκευής (Meir Barak 3×3):** Ο Meir αποφεύγει νέες 3×3 εισόδους την Παρασκευή για να μην κρατήσει 100% ρίσκο μέσα στο Σ/Κ. Κλείσε τυχόν ανοιχτές θέσεις που είναι +2.5%–+2.9% (75% partial)!")
     bu_res = st.session_state.get("scr_bus_res") or []
+    bd_res = st.session_state.get("scr_bds_res") or []
+    if bu_res or bd_res:
+        _sw3_csv = build_mt5_signals_csv_bytes(bu_res + bd_res, risk_pct=float(live_risk_pct), entry_mode="PENDING_STOP", exit_mode="MEIR_75_25_1R")
+        st.download_button(
+            label=f"🤖 Εξαγωγή Meir 3×3 Breakouts & Breakdowns σε CSV (`libe_signals.csv` • {len(bu_res)+len(bd_res)} Σήματα)",
+            data=_sw3_csv, file_name="libe_signals.csv", mime="text/csv",
+            use_container_width=True, key="live_3x3_csv_dl",
+        )
     if bu_res:
         for idx_u, u in enumerate(bu_res):
             _render_elite_bo_bd_card(u, idx_u, is_bo=True)
     else:
-        st.caption("Πάτα «🚀 ΣΑΡΩΣΗ» για να φορτώσεις τα Elite Breakout (Break-Up) setups (αυστηρά κριτήρια: $10+, Vol ≥ 2M, Squeeze, Bullish OF, Inspector ≥ 54 & χωρίς αρνητικό Tier-1).")
+        st.caption("Πάτα «🚀 ΣΑΡΩΣΗ» για να φορτώσεις τα **Meir Barak 3×3 Breakouts** ($10+, Vol ≥ 1M, χωρίς ADRs, Daily+Weekly Uptrend, 1c Stop-Limit GTC, -3% SL, +3% TP1 75% → BE, +12% Runner).")
 
     st.divider()
-    st.markdown("<div class='sec-hdr'>📉 ELITE BREAKDOWN (SHORT) SETUPS — ΜΕ ΛΟΓΟ, ORDER FLOW, INSPECTOR &amp; AI BRAIN</div>", unsafe_allow_html=True)
-    bd_res = st.session_state.get("scr_bds_res") or []
+    st.markdown("<div class='sec-hdr'>📉 MEIR BARAK 3×3 SWING BREAKDOWNS (SHORT) — 1c STOP-LIMIT GTC • +3% SL • -3% (75%→BE) • -12% RUNNER</div>", unsafe_allow_html=True)
     if bd_res:
         for idx_b, b in enumerate(bd_res):
             _render_elite_bo_bd_card(b, idx_b, is_bo=False)
     else:
-        st.caption("Πάτα «🚀 ΣΑΡΩΣΗ» για να φορτώσεις τα Elite Breakdown setups (αυστηρά κριτήρια: $10+, Vol ≥ 2M, < EMA50, Bearish OF & χωρίς θετικό Tier-1).")
+        st.caption("Πάτα «🚀 ΣΑΡΩΣΗ» για να φορτώσεις τα **Meir Barak 3×3 Breakdowns** ($10+, Vol ≥ 1M, χωρίς ADRs, Daily+Weekly Downtrend, 1c Stop-Limit GTC, +3% SL, -3% TP1 75% → BE, -12% Runner).")
 
 
 # ==============================================================================
@@ -21706,7 +22189,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
     # BACKTEST TAB 4: ⚡ GAPPERS BACKTEST (GAP UP & GAP DOWN + M5/M1 AUDIT)
     # ==========================================================================
     if _bt_sub_now == "bt_gappers":
-        st.markdown("<div class='sec-hdr'>⚡ BACKTEST GAPPERS — GAP UP &amp; GAP DOWN ($10+, PM VOL ≥ 1M, AVG VOL ≥ 2M, GAP 3%–20% + MEIR BARAK AI BRAIN)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='sec-hdr'>⚡ BACKTEST MEIR BARAK GAPPERS ($10+, AVG VOL ≥ 750K, GAP 3.5%–35%, ΧΩΡΙΣ ADRs • 1m PULLBACK REVERSAL • 1:1 TP1)</div>", unsafe_allow_html=True)
 
         # FULL FILTER PARITY WITH LIVE GAPPERS!
         gb1, gb2, gb3, gb4, gb5, gb6 = st.columns([1.25, 0.9, 1.15, 1.15, 0.85, 0.85])
@@ -21723,17 +22206,17 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 "🟡 500,000 (500K)": 500_000,
                 "⚙️ Άλλο": -1,
             }
-            _bt_pm_lbl = st.selectbox("Min PM Όγκος:", list(_bt_pm_presets.keys()), index=0, key="gb_bt_min_vol_preset")
+            _bt_pm_lbl = st.selectbox("Min PM/Ημ. Όγκος:", list(_bt_pm_presets.keys()), index=2, key="gb_bt_min_vol_preset")
             if _bt_pm_presets[_bt_pm_lbl] == -1:
-                gb_min_vol = st.number_input("Custom PM Όγκος:", min_value=50_000, value=700_000, step=50_000, key="gb_bt_min_vol_custom")
+                gb_min_vol = st.number_input("Custom Όγκος:", min_value=50_000, value=500_000, step=50_000, key="gb_bt_min_vol_custom")
             else:
                 gb_min_vol = _bt_pm_presets[_bt_pm_lbl]
         with gb4:
-            gb_avg_vol = st.number_input("Μ.Ο. 20ημ (≥ 2M):", min_value=500_000, value=2_000_000, step=500_000, key="gb_bt_avg_vol")
+            gb_avg_vol = st.number_input("Μ.Ο. 20ημ (Barak ≥750K):", min_value=300_000, value=750_000, step=250_000, key="gb_bt_avg_vol")
         with gb5:
-            gb_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.0, step=0.5, key="gb_bt_gap_min")
+            gb_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.5, step=0.5, key="gb_bt_gap_min")
         with gb6:
-            gb_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=20.0, step=1.0, key="gb_bt_gap_max")
+            gb_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=35.0, step=1.0, key="gb_bt_gap_max")
 
         gbs1, gbs2, gbs3 = st.columns([1.8, 1.1, 1.4])
         with gbs1:
@@ -21759,6 +22242,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             _em_lbl = st.selectbox(
                 "⚡ Τρόπος Εισόδου (Backtest):",
                 [
+                    "🎯 Meir Barak 1m Pullback Reversal (Ποτέ Chasing!)",
                     "⚡ Pending Stop (09:30+ RTH)",
                     "⏱️ 09:35 Close (Άμεση Είσοδος Κλεισίματος 1ου 5λέπτου)",
                     "🕯️ 5m ORB (Σπάσιμο High/Low 1ου 5λέπτου 09:35)",
@@ -21767,16 +22251,28 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 index=0, key="gb_bt_entry_mode",
             )
             gb_entry_mode = (
-                "CLOSE_5M" if "09:35 Close" in _em_lbl
-                else ("ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP"))
+                "MEIR_PULLBACK_1M" if "Meir Barak" in _em_lbl
+                else ("CLOSE_5M" if "09:35 Close" in _em_lbl
+                else ("ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP")))
             )
         with rs3:
             _ex_lbl = st.selectbox(
                 "🎯 Πλάνο Εξόδου & Διαχείρισης:",
-                ["🔥 50% TP1 + BE@1.1R + 50% Trail", "⚡ 60% TP1 + BE@1.1R + 40% Trail", "🛡️ 75% TP1 + BE + 25% TP2 (Κλασικό)"],
+                [
+                    "🎯 Meir Barak 75% στο 1:1 TP1 → BE → 25% TP2 (Χωρίς Trail)",
+                    "💎 Meir Barak 80% στο 1:1 TP1 → BE → 20% TP2 (Χωρίς Trail)",
+                    "🔥 50% TP1 + BE@1.1R + 50% Trail",
+                    "⚡ 60% TP1 + BE@1.1R + 40% Trail",
+                    "🛡️ 75% TP1 + BE + 25% TP2 (Κλασικό)",
+                ],
                 index=0, key="gb_bt_exit_mode",
             )
-            gb_exit_mode = "50_50_TRAIL" if _ex_lbl.startswith("🔥") else ("60_40_TRAIL" if _ex_lbl.startswith("⚡") else "75_25")
+            gb_exit_mode = (
+                "MEIR_75_25_1R" if _ex_lbl.startswith("🎯")
+                else ("MEIR_80_20_1R" if _ex_lbl.startswith("💎")
+                else ("50_50_TRAIL" if _ex_lbl.startswith("🔥")
+                else ("60_40_TRAIL" if _ex_lbl.startswith("⚡") else "75_25")))
+            )
         with rs4:
             gb_slip_pct = st.number_input("Slippage %/πλ.:", min_value=0.0, max_value=0.50, value=0.08, step=0.02, format="%.2f", disabled=(not gb_real_sim), key="gb_bt_slip_pct")
         gb_pack = st.session_state.get("gb_bt_results") or {}
@@ -22215,20 +22711,21 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
     # BACKTEST TAB 5: 📊 BREAKOUTS, BREAKDOWNS & PERIOD R-BACKTEST + 1-CLICK ACCOUNT LOG!
     # ==========================================================================
     if _bt_sub_now == "bt_bo":
-        st.markdown("<div class='sec-hdr'>📈📉 ELITE BACKTEST BREAKOUTS &amp; BREAKDOWNS (ΜΕ ΛΟΓΟ, ORDER FLOW, AI BRAIN, 75/25, 100% SL &amp; MAE/MFE)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='sec-hdr'>📈📉 MEIR BARAK 3×3 BACKTEST BREAKOUTS &amp; BREAKDOWNS (1c STOP-LIMIT • -3% SL • +3% 75%→BE • +12% RUNNER)</div>", unsafe_allow_html=True)
+        st.caption("🎯 **Αυθεντικό Σύστημα Meir Barak 3×3 (66.7% Win Rate ιστορικά):** Τιμή ≥ `$10`, Όγκος ≥ `1M`, χωρίς ADRs, Daily+Weekly Τάση, Trigger **+1c/-1c**, Λήξη εντολής σε **2 εβδ.**, **75% στο ±3% → SL στο Entry (Free Trade!)** & **25% Runner στο ±12%** (χωρίς Trailing Stop).")
         bb_c1, bb_c2, bb_c3 = st.columns([1.2, 1.0, 1.5])
         with bb_c1:
-            bt_bb_dt = st.date_input("📅 Ημερομηνία Backtest BO/BD:", value=_clamp_date(date(2024, 11, 15), date(2021, 1, 1), today_obj - timedelta(days=10)), min_value=date(2021, 1, 1), max_value=today_obj - timedelta(days=2), key="bt_bb_date_in")
+            bt_bb_dt = st.date_input("📅 Ημερομηνία Backtest 3×3:", value=_clamp_date(date(2024, 11, 15), date(2021, 1, 1), today_obj - timedelta(days=10)), min_value=date(2021, 1, 1), max_value=today_obj - timedelta(days=2), key="bt_bb_date_in")
         with bb_c2:
-            bt_bb_minpx = st.number_input("Min Τιμή ($):", min_value=5.0, value=10.0, step=1.0, key="bt_bb_minpx_in")
+            bt_bb_minpx = st.number_input("Min Τιμή ($ — Barak ≥10):", min_value=5.0, value=10.0, step=1.0, key="bt_bb_minpx_in")
         with bb_c3:
             st.write("")
             st.write("")
-            if st.button("🔎 ΨΑΞΕ ELITE BREAKOUTS & BREAKDOWNS ΕΠΟΧΗΣ", type="primary", use_container_width=True, key="run_bt_bb_btn"):
-                with st.spinner("⏳ Σάρωση Elite Breakouts & Breakdowns (Zero Look-Ahead + Order Flow + Inspector + 10-Day Outcome & MAE/MFE)..."):
+            if st.button("🔎 ΨΑΞΕ MEIR 3×3 BREAKOUTS & BREAKDOWNS ΕΠΟΧΗΣ", type="primary", use_container_width=True, key="run_bt_bb_btn"):
+                with st.spinner("⏳ Σάρωση Meir Barak 3×3 Breakouts & Breakdowns (Zero Look-Ahead + Weekly/SMA200 + 20-Day 3×3 Simulation)..."):
                     as_bb = bt_bb_dt.strftime("%Y-%m-%d")
-                    st.session_state["bt_elite_bus"] = run_best_breakouts_scan(bt_bb_minpx, 2_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
-                    st.session_state["bt_elite_bds"] = run_best_breakdowns_scan(bt_bb_minpx, 2_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
+                    st.session_state["bt_elite_bus"] = run_best_breakouts_scan(bt_bb_minpx, 1_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
+                    st.session_state["bt_elite_bds"] = run_best_breakdowns_scan(bt_bb_minpx, 1_000_000, ism_mfg, ism_srv, as_of_date=as_bb)
 
         render_market_day_alert_banner(bt_bb_dt, prefix_title="ΗΜΕΡΟΜΗΝΙΑ BREAKOUT/BREAKDOWN")
 
@@ -22245,17 +22742,17 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             )
             st.markdown(
                 f"<div class='{'bu-card' if is_bo else 'bd-card'} mono' style='font-size:0.83rem;'>"
-                f"<b>{tag_i} {item['ticker']} ({item['date']}) — ELITE {side_l} | Insp {item['inspector_score']}/100 | {item['spy_label']}</b><br>"
-                f"• <b>Pending Entry:</b> <code>${item['entry']:.2f}</code> | <b>🛑 100% SL:</b> <code>${item['sl']:.2f}</code> | "
-                f"<b>🎯 75% TP1:</b> <code>${item['tp1']:.2f}</code> (+{item['tp1_r']:.1f}R) | <b>🏆 25% TP2:</b> <code>${item['tp2']:.2f}</code> (+{item['tp2_r']:.1f}R)<br>"
-                f"• <b>🧠 Λόγος:</b> {_md_to_html_bold(item.get('why_reason', ''))}</div>",
+                f"<b>{tag_i} {item['ticker']} ({item['date']}) — MEIR 3×3 {side_l} | {item.get('wk_lbl', '')} | Insp {item['inspector_score']}/100 | {item['spy_label']}</b><br>"
+                f"• <b>Stop-Limit (+1c GTC):</b> <code>${item['entry']:.2f}</code> (Cap <code>${item.get('limit_cap', item['entry']):.2f}</code>) | <b>🛑 100% SL (-3%):</b> <code>${item['sl']:.2f}</code> | "
+                f"<b>🎯 75% TP1 (+3% → BE):</b> <code>${item['tp1']:.2f}</code> (+{item['tp1_r']:.1f}R) | <b>🏆 25% Runner (+12%):</b> <code>${item['tp2']:.2f}</code> (+{item['tp2_r']:.1f}R) | <b>🔁 Retest (50%):</b> <code>${item.get('retest_px', item['entry']):.2f}</code><br>"
+                f"• <b>🧠 Σύστημα Meir 3×3:</b> {_md_to_html_bold(item.get('why_reason', ''))}</div>",
                 unsafe_allow_html=True,
             )
             render_meir_barak_ai_brain_card(ai_e)
             if bo_res.get("triggered"):
                 rc = "#00FF9C" if bo_res["r_val"] > 0 else ("#FF3355" if bo_res["r_val"] < 0 else "#94A3B8")
                 st.markdown(
-                    f"<div class='r-result-box'><b>📊 ΕΚΒΑΣΗ 10 ΗΜΕΡΩΝ ({item['ticker']}):</b> <span style='color:{rc}; font-weight:700;'>{bo_res['r_val']:+.2f}R</span> | {bo_res['status']}"
+                    f"<div class='r-result-box'><b>📊 ΕΚΒΑΣΗ MEIR 3×3 (20 ΕΡΓΑΣΙΜΕΣ — {item['ticker']}):</b> <span style='color:{rc}; font-weight:700;'>{bo_res['r_val']:+.2f}R</span> | {bo_res['status']}"
                     f"<br><b>📐 MAE:</b> <code style='color:#FF5577;'>{bo_res.get('mae_r', 0):.2f}R</code> | <b>MFE:</b> <code style='color:#00FF9C;'>+{bo_res.get('mfe_r', 0):.2f}R</code> | {bo_res.get('mae_mfe_badge', '')}"
                     f"<br><span style='font-size:0.79rem;'>{_md_to_html_bold(bo_res.get('mae_mfe_coach', ''))}</span></div>",
                     unsafe_allow_html=True,
@@ -22325,7 +22822,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 f"🏆 Συνολικό Αποτέλεσμα: {gr_r:+.2f}R σε {pr_data['total_trades']} σήματα",
                 [
                     f"**Καλύτερη Στρατηγική Περιόδου:** `{best_strat['Στρατηγική']}` ({best_strat['Συνολικά R']} | Win Rate {best_strat['Win Rate %']}).",
-                    "Κάθε σήμα προσομοιώνεται αυστηρά με Stop-Loss (-1.0R) και δομικό Target (+2.0R / +2.5R) — μηδέν look-ahead.",
+                    "Κάθε Breakout/Breakdown προσομοιώνεται αυστηρά με Meir Barak 3×3 (-3% SL, +3% TP1 75% → BE, +12% Runner 25%, χωρίς Παρασκευές) & Gappers με 1:1 (75%) + 2.2R (25%) — μηδέν look-ahead.",
                 ],
                 f"Δώσε μεγαλύτερο βάρος στη στρατηγική **{best_strat['Στρατηγική']}** όσο διατηρείται το ίδιο καθεστώς αγοράς.",
                 border_col=gr_col,
