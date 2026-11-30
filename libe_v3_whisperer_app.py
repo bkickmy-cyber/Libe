@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v14.8",
+    page_title="LIBE FUND · Private Terminal v14.9",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -1141,6 +1141,369 @@ def evaluate_basket_open_to_close(
         "net_pnl_usd": net_pnl,
         "net_pnl_pct": net_pct,
         "legs": out_legs,
+    }
+
+
+def _fetch_top100_multiyear_matrices(start_date_str: str, end_date_str: str) -> dict:
+    """
+    Downloads (and permanently caches in SQLite) daily Open, Close, Volume matrices
+    across ALL ~217 Top-100 flagship tickers + SPY for fast 3Y / 5Y / 10Y automated weekly backtests!
+    """
+    all_tks = []
+    seen = set()
+    for lst in ALL_SECTORS_DIRECTORY.values():
+        for tk in lst:
+            if tk not in seen:
+                seen.add(tk)
+                all_tks.append(tk)
+    dl_list = all_tks + ["SPY"]
+
+    dt_s = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+    dt_e = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+    warm_start = (dt_s - timedelta(days=130)).strftime("%Y-%m-%d")
+    dl_end = (dt_e + timedelta(days=3)).strftime("%Y-%m-%d")
+
+    ck = f"t100_mat|{warm_start}|{dl_end}|{len(dl_list)}"
+    is_past = dt_e < date.today()
+    cached = perm_cache_get("t100_multiyear", ck, max_age_sec=(None if is_past else 43200.0))
+    if isinstance(cached, dict) and cached.get("ok"):
+        return cached
+
+    o_cols, c_cols, v_cols = {}, {}, {}
+    chunk_sz = 75
+    for i in range(0, len(dl_list), chunk_sz):
+        chunk = dl_list[i:i + chunk_sz]
+        try:
+            raw = yf.download(
+                chunk, start=warm_start, end=dl_end, interval="1d",
+                group_by="ticker", progress=False, threads=True, auto_adjust=False,
+            )
+        except Exception:
+            continue
+        if raw is None or raw.empty:
+            continue
+        is_multi = isinstance(raw.columns, pd.MultiIndex)
+        for tk in chunk:
+            try:
+                sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else (raw if not is_multi else None)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
+                sub = sub.dropna(subset=["Close"]).copy()
+                idx = pd.to_datetime(sub.index)
+                sub.index = (idx.tz_convert(None) if getattr(idx, "tz", None) is not None else idx).normalize()
+                sub = sub[~sub.index.duplicated(keep="last")]
+                if len(sub) >= 30:
+                    c_cols[tk] = sub["Close"].astype(float)
+                    o_cols[tk] = sub["Open"].astype(float) if "Open" in sub.columns else sub["Close"].astype(float)
+                    v_cols[tk] = sub["Volume"].fillna(0.0).astype(float) if "Volume" in sub.columns else pd.Series(0.0, index=sub.index)
+            except Exception:
+                continue
+
+    if not c_cols:
+        return {"ok": False, "error": "Δεν κατέβηκαν ιστορικά δεδομένα από Yahoo Finance."}
+
+    df_c = pd.DataFrame(c_cols).sort_index()
+    df_o = pd.DataFrame(o_cols).reindex(df_c.index)
+    df_v = pd.DataFrame(v_cols).reindex(df_c.index).fillna(0.0)
+    res = {"ok": True, "open": df_o, "close": df_c, "volume": df_v, "tickers_n": len([k for k in c_cols if k != "SPY"])}
+    perm_cache_set("t100_multiyear", ck, res)
+    return res
+
+
+def run_auto_weekly_top100_basket_backtest(
+    start_date_str: str,
+    end_date_str: str,
+    starting_capital: float = 10000.0,
+    selection_mode: str = "ALL_SCORE",     # "ALL_SCORE" (>=68 / <=34) or "TOP_N"
+    top_n_per_side: int = 10,
+    long_min_score: int = 68,
+    short_max_score: int = 34,
+    direction_mode: str = "BOTH",          # "BOTH", "LONG_ONLY", "SHORT_ONLY"
+    sizing_mode: str = "PCT_EQUITY",       # "PCT_EQUITY" (compounding) or "FIXED_USD"
+    exposure_pct_per_side: float = 100.0,  # e.g. 100% of equity split across Longs + 100% across Shorts
+    fixed_usd_per_stock: float = 500.0,
+    price_basis: str = "OPEN_TO_CLOSE",    # "OPEN_TO_CLOSE" (Mon Open -> Fri Close) or "CLOSE_TO_CLOSE"
+    min_px: float = 1.0,
+    max_px: float = 1000.0,
+    slippage_pct: float = 0.05,
+    _preloaded_mats: dict = None,
+) -> dict:
+    """
+    🤖 AUTOMATED MULTI-YEAR WEEKLY (MON → FRI) TOP 100 BASKET BACKTEST (ZERO LOOK-AHEAD!):
+    Every single week in [start_date_str, end_date_str]:
+      1) Uses STRICTLY data up to prior week's Friday close to compute the exact Top 100 Trend Score (1W, 1M, 3M, EMA20/50, RVOL).
+      2) Goes LONG all Best stocks & SHORT all Worst stocks (NO automatic Stop-Loss!).
+      3) Opens Monday (Open or Prev Close) & closes Friday Close automatically.
+      4) Tracks compounding equity, Long vs Short leg P&L, SPY Buy & Hold benchmark, Annual table & Weekly log!
+    """
+    mats = _preloaded_mats if isinstance(_preloaded_mats, dict) else _fetch_top100_multiyear_matrices(start_date_str, end_date_str)
+    if not mats.get("ok"):
+        return {"ok": False, "error": mats.get("error", "Σφάλμα φόρτωσης ιστορικών δεδομένων.")}
+
+    df_c_all = mats["close"]
+    df_o_all = mats["open"]
+    df_v_all = mats["volume"]
+
+    spy_c = df_c_all["SPY"].dropna() if "SPY" in df_c_all.columns else pd.Series(dtype=float)
+    stock_cols = [c for c in df_c_all.columns if c != "SPY"]
+    if not stock_cols:
+        return {"ok": False, "error": "Δεν βρέθηκαν μετοχές στον πίνακα Top 100."}
+
+    C = df_c_all[stock_cols]
+    O = df_o_all[stock_cols]
+    V = df_v_all[stock_cols]
+
+    # Vectorized Top 100 Trend Score Matrix (100% causal — uses ONLY past bars <= date t!)
+    r_1w = (C / C.shift(5) - 1.0) * 100.0
+    r_1m = (C / C.shift(21) - 1.0) * 100.0
+    r_3m = (C / C.shift(63) - 1.0) * 100.0
+    ema20 = C.ewm(span=20, adjust=False).mean()
+    ema50 = C.ewm(span=50, adjust=False).mean()
+    above_20 = C > ema20
+    above_50 = C > ema50
+    v20 = V.rolling(20, min_periods=10).mean().replace(0, np.nan)
+    rvol_5 = V.rolling(5, min_periods=1).max() / v20
+
+    score_mat = (
+        50.0
+        + r_1m.clip(-24.0 / 1.15, 24.0 / 1.15) * 1.15
+        + r_3m.clip(-18.0 / 0.45, 18.0 / 0.45) * 0.45
+        + np.where(above_20 & above_50, 10.0, np.where(~above_50, -10.0, 0.0))
+        + np.where((rvol_5 >= 1.8) & (r_1w > 0), 5.0, np.where((rvol_5 >= 1.8) & (r_1w < 0), -5.0, 0.0))
+    )
+    score_df = pd.DataFrame(np.clip(np.round(score_mat), 1, 99), index=C.index, columns=C.columns)
+    # Mask where 1M or EMA50 history is missing
+    score_df = score_df.where(r_1m.notna() & C.notna())
+
+    # Group trading dates into calendar weeks (ISO Year, ISO Week)
+    all_dates = C.index
+    ts_start = pd.Timestamp(start_date_str)
+    ts_end = pd.Timestamp(end_date_str)
+    in_range_dates = all_dates[(all_dates >= ts_start) & (all_dates <= ts_end)]
+    if len(in_range_dates) < 5:
+        return {"ok": False, "error": "Πολύ μικρό χρονικό διάστημα — διάλεξε μεγαλύτερη περίοδο."}
+
+    iso_cal = in_range_dates.isocalendar()
+    week_keys = list(zip(iso_cal.year.tolist(), iso_cal.week.tolist()))
+    week_groups = []
+    cur_k, cur_dts = None, []
+    for dt_i, wk_k in zip(in_range_dates, week_keys):
+        if wk_k != cur_k:
+            if cur_dts:
+                week_groups.append(cur_dts)
+            cur_k, cur_dts = wk_k, [dt_i]
+        else:
+            cur_dts.append(dt_i)
+    if cur_dts:
+        week_groups.append(cur_dts)
+
+    # Walk forward week-by-week (Mon -> Fri) with ZERO Look-Ahead!
+    eq = float(starting_capital)
+    eq_long_only = float(starting_capital)
+    eq_short_only = float(starting_capital)
+    cum_long_usd = 0.0
+    cum_short_usd = 0.0
+    slip_dec = max(0.0, float(slippage_pct)) / 100.0
+
+    spy_base_px = None
+    if not spy_c.empty:
+        s_in = spy_c[spy_c.index >= in_range_dates[0]]
+        if not s_in.empty:
+            spy_base_px = float(s_in.iloc[0])
+
+    weekly_rows = []
+    eq_curve = [{"Date": in_range_dates[0].strftime("%Y-%m-%d"), "Basket ($)": round(eq, 2), "Long Leg ($)": round(eq_long_only, 2), "Short Leg ($)": round(eq_short_only, 2), "SPY B&H ($)": round(float(starting_capital), 2)}]
+    weekly_rets = []
+    annual_map = {}
+
+    date_pos_map = {d: i for i, d in enumerate(all_dates)}
+
+    for w_dts in week_groups:
+        mon_dt = w_dts[0]
+        fri_dt = w_dts[-1]
+        mon_pos = date_pos_map.get(mon_dt, 0)
+        if mon_pos <= 0:
+            continue
+        # STRICT ZERO LOOK-AHEAD: Signal computed on PRIOR week's last trading day!
+        sig_dt = all_dates[mon_pos - 1]
+        sc_row = score_df.loc[sig_dt].dropna()
+        px_sig = C.loc[sig_dt].reindex(sc_row.index)
+        valid_mask = (px_sig >= float(min_px)) & (px_sig <= float(max_px))
+        sc_row = sc_row[valid_mask]
+        if sc_row.empty:
+            continue
+
+        sc_desc = sc_row.sort_values(ascending=False)
+        sc_asc = sc_row.sort_values(ascending=True)
+
+        if selection_mode == "ALL_SCORE":
+            long_tks = sc_desc[sc_desc >= int(long_min_score)].index.tolist()
+            short_tks = sc_asc[sc_asc <= int(short_max_score)].index.tolist()
+        else:
+            n_pick = max(1, int(top_n_per_side))
+            long_tks = sc_desc.head(n_pick).index.tolist()
+            short_tks = sc_asc.head(n_pick).index.tolist()
+
+        if direction_mode == "LONG_ONLY":
+            short_tks = []
+        elif direction_mode == "SHORT_ONLY":
+            long_tks = []
+
+        # Avoid overlap if tiny universe
+        short_tks = [t for t in short_tks if t not in set(long_tks)]
+
+        # Compute exact Mon Open (or Prev Fri Close) -> Fri Close returns
+        ent_series = O.loc[mon_dt] if price_basis == "OPEN_TO_CLOSE" else C.loc[sig_dt]
+        ex_series = C.loc[fri_dt]
+
+        def _leg_rets(tks_list, is_long: bool):
+            rets_ok = []
+            used_tks = []
+            for tk in tks_list:
+                ep = ent_series.get(tk, np.nan)
+                xp = ex_series.get(tk, np.nan)
+                if pd.isna(ep) or pd.isna(xp) or float(ep) <= 0 or float(xp) <= 0:
+                    continue
+                r = ((float(xp) / float(ep)) - 1.0) if is_long else (1.0 - (float(xp) / float(ep)))
+                # Cap absurd single-week data glitch (>300% or <-95%) for cleanliness
+                r = float(np.clip(r, -0.95, 3.0)) - slip_dec
+                rets_ok.append(r)
+                used_tks.append(tk)
+            return rets_ok, used_tks
+
+        l_rets, l_used = _leg_rets(long_tks, True)
+        s_rets, s_used = _leg_rets(short_tks, False)
+        if not l_rets and not s_rets:
+            continue
+
+        eq_before = max(1.0, eq)
+        if sizing_mode == "PCT_EQUITY":
+            side_budget = eq_before * (float(exposure_pct_per_side) / 100.0)
+            l_alloc = side_budget if l_rets else 0.0
+            s_alloc = side_budget if s_rets else 0.0
+            l_pnl = float(np.mean(l_rets)) * l_alloc if l_rets else 0.0
+            s_pnl = float(np.mean(s_rets)) * s_alloc if s_rets else 0.0
+        else:
+            l_alloc = float(fixed_usd_per_stock) * len(l_rets)
+            s_alloc = float(fixed_usd_per_stock) * len(s_rets)
+            l_pnl = float(np.sum(l_rets)) * float(fixed_usd_per_stock) if l_rets else 0.0
+            s_pnl = float(np.sum(s_rets)) * float(fixed_usd_per_stock) if s_rets else 0.0
+
+        net_pnl = l_pnl + s_pnl
+        wk_ret_pct = (net_pnl / eq_before) * 100.0
+        eq = max(0.0, eq + net_pnl)
+        cum_long_usd += l_pnl
+        cum_short_usd += s_pnl
+
+        # Standalone Long-only & Short-only tracking curves
+        if l_rets:
+            eq_long_only = max(0.0, eq_long_only * (1.0 + float(np.mean(l_rets)) * (float(exposure_pct_per_side) / 100.0))) if sizing_mode == "PCT_EQUITY" else max(0.0, eq_long_only + l_pnl)
+        if s_rets:
+            eq_short_only = max(0.0, eq_short_only * (1.0 + float(np.mean(s_rets)) * (float(exposure_pct_per_side) / 100.0))) if sizing_mode == "PCT_EQUITY" else max(0.0, eq_short_only + s_pnl)
+
+        spy_eq = float(starting_capital)
+        if spy_base_px and spy_base_px > 0 and not spy_c.empty:
+            s_sub = spy_c[spy_c.index <= fri_dt]
+            if not s_sub.empty:
+                spy_eq = float(starting_capital) * (float(s_sub.iloc[-1]) / spy_base_px)
+
+        weekly_rets.append(wk_ret_pct)
+        eq_curve.append({
+            "Date": fri_dt.strftime("%Y-%m-%d"),
+            "Basket ($)": round(eq, 2),
+            "Long Leg ($)": round(eq_long_only, 2),
+            "Short Leg ($)": round(eq_short_only, 2),
+            "SPY B&H ($)": round(spy_eq, 2),
+        })
+
+        yr = fri_dt.year
+        if yr not in annual_map:
+            annual_map[yr] = {"start_eq": eq_before, "end_eq": eq, "weeks": 0, "wins": 0, "l_pnl": 0.0, "s_pnl": 0.0, "net_pnl": 0.0}
+        annual_map[yr]["end_eq"] = eq
+        annual_map[yr]["weeks"] += 1
+        annual_map[yr]["wins"] += (1 if net_pnl > 0 else 0)
+        annual_map[yr]["l_pnl"] += l_pnl
+        annual_map[yr]["s_pnl"] += s_pnl
+        annual_map[yr]["net_pnl"] += net_pnl
+
+        weekly_rows.append({
+            "Δευτέρα (Άνοιγμα)": mon_dt.strftime("%Y-%m-%d"),
+            "Παρασκευή (Κλείσιμο)": fri_dt.strftime("%Y-%m-%d"),
+            "Θέσεις": f"{len(l_used)}L / {len(s_used)}S",
+            "🟢 Long P&L ($)": round(l_pnl, 2),
+            "🔴 Short P&L ($)": round(s_pnl, 2),
+            "Καθαρό P&L ($)": round(net_pnl, 2),
+            "Εβδ. %": round(wk_ret_pct, 2),
+            "Equity ($)": round(eq, 2),
+            "Top Longs": ", ".join(l_used[:6]) + ("…" if len(l_used) > 6 else ""),
+            "Top Shorts": ", ".join(s_used[:6]) + ("…" if len(s_used) > 6 else ""),
+        })
+
+    n_wks = len(weekly_rows)
+    if n_wks == 0:
+        return {"ok": False, "error": "Δεν βρέθηκαν εβδομάδες με έγκυρα σήματα σε αυτό το εύρος."}
+
+    tot_pnl = round(eq - float(starting_capital), 2)
+    tot_ret_pct = round((eq / max(1.0, float(starting_capital)) - 1.0) * 100.0, 2)
+    yrs_span = max(0.1, n_wks / 52.0)
+    cagr_pct = round(((max(0.01, eq) / max(1.0, float(starting_capital))) ** (1.0 / yrs_span) - 1.0) * 100.0, 2)
+
+    wins_w = sum(1 for r in weekly_rets if r > 0)
+    wr_w = round((wins_w / n_wks) * 100.0, 1)
+    best_w = round(max(weekly_rets), 2)
+    worst_w = round(min(weekly_rets), 2)
+
+    # Max Drawdown % & Annualized Sharpe
+    eq_arr = np.array([x["Basket ($)"] for x in eq_curve], dtype=float)
+    peaks = np.maximum.accumulate(eq_arr)
+    dds = (eq_arr / np.maximum(1e-6, peaks) - 1.0) * 100.0
+    max_dd_pct = round(float(np.min(dds)), 2)
+
+    r_arr = np.array(weekly_rets, dtype=float) / 100.0
+    sharpe = round(float((np.mean(r_arr) / max(1e-6, np.std(r_arr))) * np.sqrt(52.0)), 2) if len(r_arr) >= 4 else 0.0
+
+    spy_final = eq_curve[-1]["SPY B&H ($)"]
+    spy_ret_pct = round((spy_final / max(1.0, float(starting_capital)) - 1.0) * 100.0, 2)
+
+    annual_rows = []
+    for yr in sorted(annual_map.keys()):
+        a = annual_map[yr]
+        y_ret = (a["end_eq"] / max(1.0, a["start_eq"]) - 1.0) * 100.0
+        annual_rows.append({
+            "Έτος": str(yr),
+            "Εβδομάδες": a["weeks"],
+            "Win Rate %": round(a["wins"] / max(1, a["weeks"]) * 100.0, 1),
+            "🟢 Long P&L ($)": round(a["l_pnl"], 2),
+            "🔴 Short P&L ($)": round(a["s_pnl"], 2),
+            "Καθαρό P&L ($)": round(a["net_pnl"], 2),
+            "Ετήσια %": round(y_ret, 1),
+            "Τελικό Equity ($)": round(a["end_eq"], 2),
+        })
+
+    return {
+        "ok": True,
+        "start_date": start_date_str,
+        "end_date": end_date_str,
+        "tickers_n": mats.get("tickers_n", len(stock_cols)),
+        "weeks_n": n_wks,
+        "wins_n": wins_w,
+        "win_rate_pct": wr_w,
+        "starting_capital": round(float(starting_capital), 2),
+        "final_equity": round(eq, 2),
+        "total_pnl": tot_pnl,
+        "total_ret_pct": tot_ret_pct,
+        "cagr_pct": cagr_pct,
+        "max_dd_pct": max_dd_pct,
+        "sharpe": sharpe,
+        "best_week_pct": best_w,
+        "worst_week_pct": worst_w,
+        "cum_long_usd": round(cum_long_usd, 2),
+        "cum_short_usd": round(cum_short_usd, 2),
+        "spy_final": round(spy_final, 2),
+        "spy_ret_pct": spy_ret_pct,
+        "eq_curve": eq_curve,
+        "annual_rows": annual_rows,
+        "weekly_rows": weekly_rows,
     }
 
 
@@ -15133,7 +15496,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.8</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v14.9</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -15299,7 +15662,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.8 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v14.9 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -18523,6 +18886,163 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                             st.session_state.pop("last_closed_basket_res", None)
                             st.toast("🔄 Έγινε Reset στον Λογαριασμό Μπάσκετ!")
                             st.rerun()
+
+                # ==============================================================
+                # 🤖 ΑΥΤΟΜΑΤΟ ΜΠΑΚΤΕΣΤ ΜΠΑΣΚΕΤ ΔΕΥΤΕΡΑ → ΠΑΡΑΣΚΕΥΗ (3 / 5 / 10 ΧΡΟΝΙΑ Η ΟΠΟΙΑ ΠΕΡΙΟΔΟΣ!)
+                #    Όλα τα Καλύτερα LONG + Όλα τα Χειρότερα SHORT • Ρύθμιση Λογαριασμού • Zero Look-Ahead!
+                # ==============================================================
+                st.markdown(
+                    "<div class='sec-hdr' style='margin-top:18px;'>🤖 ΑΥΤΟΜΑΤΟ ΜΠΑΚΤΕΣΤ ΜΠΑΣΚΕΤ (ΔΕΥΤΕΡΑ → ΠΑΡΑΣΚΕΥΗ • 3 / 5 / 10 ΧΡΟΝΙΑ • ZERO LOOK-AHEAD)</div>",
+                    unsafe_allow_html=True,
+                )
+                st.caption("Τρέχει αυτόματα ΚΑΘΕ εβδομάδα (Δευτέρα → Παρασκευή) χωρίς αυτόματο Stop-Loss: αγοράζει **όλα τα Καλύτερα LONG** και σορτάρει **όλα τα Χειρότερα SHORT** της λίστας Top 100 (αυστηρά με στοιχεία έως την προηγούμενη Παρασκευή!).")
+
+                # Row 1: Horizon Preset (3Y / 5Y / 10Y / 1Y / Custom) + Custom Dates + Direction
+                ah1, ah2, ah3, ah4 = st.columns([1.35, 1.0, 1.0, 1.25])
+                with ah1:
+                    ab_horizon = st.selectbox(
+                        "⏳ Χρονικός Ορίζοντας Backtest:",
+                        ["📅 3 Χρόνια", "📅 5 Χρόνια", "📅 10 Χρόνια", "📅 1 Χρόνος", "🗓️ Προσαρμοσμένη Περίοδος"],
+                        index=0, key="auto_bsk_horizon_sel",
+                    )
+                _yrs_map = {"📅 1 Χρόνος": 1, "📅 3 Χρόνια": 3, "📅 5 Χρόνια": 5, "📅 10 Χρόνια": 10}
+                _def_end_ab = today_obj
+                _def_start_ab = max(date(2014, 1, 1), today_obj - timedelta(days=int(_yrs_map.get(ab_horizon, 3) * 365.25)))
+                with ah2:
+                    ab_start_dt = st.date_input(
+                        "Από Ημερομηνία:",
+                        value=_def_start_ab, min_value=date(2014, 1, 1), max_value=today_obj - timedelta(days=14),
+                        disabled=(ab_horizon != "🗓️ Προσαρμοσμένη Περίοδος"),
+                        key=f"auto_bsk_s_{ab_horizon[:6]}",
+                    )
+                with ah3:
+                    ab_end_dt = st.date_input(
+                        "Έως Ημερομηνία:",
+                        value=_def_end_ab, min_value=ab_start_dt + timedelta(days=7), max_value=today_obj,
+                        disabled=(ab_horizon != "🗓️ Προσαρμοσμένη Περίοδος"),
+                        key=f"auto_bsk_e_{ab_horizon[:6]}",
+                    )
+                with ah4:
+                    ab_dir_lbl = st.selectbox(
+                        "🧭 Κατεύθυνση Μπάσκετ:",
+                        ["🟢+🔴 Όλα Καλύτερα LONG + Χειρότερα SHORT", "🟢 Μόνο Καλύτερα (LONG Only)", "🔴 Μόνο Χειρότερα (SHORT Only)"],
+                        index=0, key="auto_bsk_dir_sel",
+                    )
+                    ab_dir_code = "BOTH" if ab_dir_lbl.startswith("🟢+🔴") else ("LONG_ONLY" if ab_dir_lbl.startswith("🟢") else "SHORT_ONLY")
+
+                # Row 2: Account & Sizing & Selection Controls
+                ac1, ac2, ac3, ac4, ac5 = st.columns([1.05, 1.15, 1.15, 1.10, 0.90])
+                with ac1:
+                    ab_cap = st.number_input("💼 Κεφάλαιο Λογαριασμού ($):", min_value=500.0, max_value=10_000_000.0, value=float(bsk_acc["starting_balance"]), step=1000.0, key="auto_bsk_cap_in")
+                with ac2:
+                    ab_sel_lbl = st.selectbox(
+                        "🎯 Επιλογή Μετοχών / Εβδομάδα:",
+                        ["🔥 Όλα ≥68 Long & ≤34 Short", "🏆 Top N / Πλευρά (Ρυθμιζόμενο)"],
+                        index=0, key="auto_bsk_sel_mode",
+                    )
+                    ab_sel_code = "ALL_SCORE" if ab_sel_lbl.startswith("🔥") else "TOP_N"
+                with ac3:
+                    if ab_sel_code == "TOP_N":
+                        ab_top_n = st.slider("Μετοχές ανά Πλευρά (N):", min_value=3, max_value=50, value=10, step=1, key="auto_bsk_topn_sl")
+                    else:
+                        ab_top_n = 10
+                        st.caption("Κάθε Παρασκευή: Long όσα έχουν Trend Score **≥ 68**, Short όσα έχουν **≤ 34**.")
+                with ac4:
+                    ab_sz_lbl = st.selectbox(
+                        "⚖️ Μέγεθος / Ρίσκο Θέσης:",
+                        ["📈 % του Equity / Πλευρά (Ανατοκισμός)", "💵 Σταθερό $ / Μετοχή"],
+                        index=0, key="auto_bsk_sz_mode",
+                    )
+                    ab_sz_code = "PCT_EQUITY" if ab_sz_lbl.startswith("📈") else "FIXED_USD"
+                with ac5:
+                    if ab_sz_code == "PCT_EQUITY":
+                        ab_exp_pct = st.number_input("% Equity / Πλευρά:", min_value=10.0, max_value=200.0, value=50.0, step=10.0, key="auto_bsk_exp_pct")
+                        ab_fix_usd = 500.0
+                    else:
+                        ab_exp_pct = 50.0
+                        ab_fix_usd = st.number_input("$ / Μετοχή:", min_value=50.0, max_value=100000.0, value=500.0, step=50.0, key="auto_bsk_fix_usd")
+
+                ar1, ar2, ar3 = st.columns([1.3, 0.9, 1.4])
+                with ar1:
+                    ab_basis_lbl = st.selectbox("⏱️ Εκτέλεση Δευτέρα → Παρασκευή:", ["Δευτέρα Open → Παρασκευή Close", "Προηγ. Παρασκευή Close → Παρασκευή Close"], index=0, key="auto_bsk_basis_sel")
+                    ab_basis_code = "OPEN_TO_CLOSE" if ab_basis_lbl.startswith("Δευτέρα") else "CLOSE_TO_CLOSE"
+                with ar2:
+                    ab_slip = st.number_input("Προμήθεια/Slip %:", min_value=0.0, max_value=0.50, value=0.05, step=0.05, format="%.2f", key="auto_bsk_slip_in")
+                with ar3:
+                    st.write("")
+                    btn_run_auto_bsk = st.button("🚀 ΤΡΕΞΕ ΑΥΤΟΜΑΤΟ BACKTEST ΜΠΑΣΚΕΤ (ΔΕΥΤ→ΠΑΡ)", type="primary", use_container_width=True, key="btn_run_auto_weekly_bsk")
+
+                if btn_run_auto_bsk:
+                    _s_ab = ab_start_dt.strftime("%Y-%m-%d")
+                    _e_ab = ab_end_dt.strftime("%Y-%m-%d")
+                    with st.spinner(f"🤖 Εκτέλεση Αυτόματου Εβδομαδιαίου Backtest Μπάσκετ ({_s_ab} → {_e_ab}) — αποθηκεύεται μόνιμα στο SQLite cache..."):
+                        _ab_res = run_auto_weekly_top100_basket_backtest(
+                            start_date_str=_s_ab,
+                            end_date_str=_e_ab,
+                            starting_capital=ab_cap,
+                            selection_mode=ab_sel_code,
+                            top_n_per_side=ab_top_n,
+                            direction_mode=ab_dir_code,
+                            sizing_mode=ab_sz_code,
+                            exposure_pct_per_side=ab_exp_pct,
+                            fixed_usd_per_stock=ab_fix_usd,
+                            price_basis=ab_basis_code,
+                            min_px=pt_min_px,
+                            max_px=pt_max_px,
+                            slippage_pct=ab_slip,
+                        )
+                    st.session_state["auto_weekly_bsk_res"] = _ab_res
+
+                _ab_r = st.session_state.get("auto_weekly_bsk_res")
+                if isinstance(_ab_r, dict):
+                    if not _ab_r.get("ok"):
+                        st.error(_ab_r.get("error", "Σφάλμα εκτέλεσης αυτόματου backtest."))
+                    else:
+                        _ab_col = "#00FF9C" if _ab_r["total_pnl"] >= 0 else "#FF3355"
+                        st.markdown(
+                            f"<div class='libe-card' style='border-left:5px solid {_ab_col} !important; padding:12px 16px; margin-top:8px;'>"
+                            f"<div class='mono' style='font-size:0.96rem; font-weight:800; color:{_ab_col};'>"
+                            f"🤖 ΑΠΟΤΕΛΕΣΜΑ ΑΥΤΟΜΑΤΟΥ BACKTEST ({_ab_r['start_date']} → {_ab_r['end_date']} • {_ab_r['weeks_n']} Εβδομάδες Δευτ→Παρ): "
+                            f"${_ab_r['starting_capital']:,.0f} → ${_ab_r['final_equity']:,.2f} ({_ab_r['total_ret_pct']:+.1f}% | CAGR {_ab_r['cagr_pct']:+.1f}%/yr)</div>"
+                            f"<div class='mono' style='font-size:0.81rem; margin-top:5px; color:#E2E8F0;'>"
+                            f"🟢 Σύνολο Long Leg: <b>{_ab_r['cum_long_usd']:+,.0f}$</b> &nbsp;|&nbsp; "
+                            f"🔴 Σύνολο Short Leg: <b>{_ab_r['cum_short_usd']:+,.0f}$</b> &nbsp;|&nbsp; "
+                            f"📈 SPY Buy &amp; Hold: <b>${_ab_r['spy_final']:,.0f} ({_ab_r['spy_ret_pct']:+.1f}%)</b> &nbsp;|&nbsp; "
+                            f"Μετοχές Universe: <b>{_ab_r['tickers_n']}</b>"
+                            f"</div></div>",
+                            unsafe_allow_html=True,
+                        )
+                        am1, am2, am3, am4, am5 = st.columns(5)
+                        am1.metric("Τελικό Equity", f"${_ab_r['final_equity']:,.0f}", f"{_ab_r['total_ret_pct']:+.1f}%")
+                        am2.metric("CAGR / Έτος", f"{_ab_r['cagr_pct']:+.1f}%", f"vs SPY {_ab_r['spy_ret_pct']:+.1f}%")
+                        am3.metric("Win Rate Εβδομ.", f"{_ab_r['win_rate_pct']:.1f}%", f"{_ab_r['wins_n']}/{_ab_r['weeks_n']} εβδ.")
+                        am4.metric("Max Drawdown", f"{_ab_r['max_dd_pct']:.1f}%", f"Sharpe {_ab_r['sharpe']:.2f}")
+                        am5.metric("Καλύτερη / Χειρότερη", f"{_ab_r['best_week_pct']:+.1f}%", f"Min {_ab_r['worst_week_pct']:+.1f}%")
+
+                        # Equity Curve: Basket vs SPY vs Long-Only vs Short-Only
+                        _df_eq_ab = pd.DataFrame(_ab_r["eq_curve"])
+                        _fig_ab = go.Figure()
+                        _fig_ab.add_trace(go.Scatter(x=_df_eq_ab["Date"], y=_df_eq_ab["Basket ($)"], name="🧺 Basket Total ($)", line=dict(color="#00FF9C" if _ab_r["total_pnl"] >= 0 else "#FF3355", width=2.8)))
+                        _fig_ab.add_trace(go.Scatter(x=_df_eq_ab["Date"], y=_df_eq_ab["SPY B&H ($)"], name="📈 SPY Buy & Hold ($)", line=dict(color="#38BDF8", width=1.8, dash="dash")))
+                        if ab_dir_code == "BOTH":
+                            _fig_ab.add_trace(go.Scatter(x=_df_eq_ab["Date"], y=_df_eq_ab["Long Leg ($)"], name="🟢 Long Leg Only ($)", line=dict(color="#22C55E", width=1.3, dash="dot")))
+                            _fig_ab.add_trace(go.Scatter(x=_df_eq_ab["Date"], y=_df_eq_ab["Short Leg ($)"], name="🔴 Short Leg Only ($)", line=dict(color="#F97316", width=1.3, dash="dot")))
+                        _fig_ab.add_hline(y=_ab_r["starting_capital"], line_dash="dot", line_color="#475569", line_width=1)
+                        _fig_ab.update_layout(
+                            title=dict(text=f"📈 ΚΑΜΠΥΛΗ ΚΕΦΑΛΑΙΟΥ ΑΥΤΟΜΑΤΟΥ ΜΠΑΣΚΕΤ ({_ab_r['start_date']} → {_ab_r['end_date']}) vs SPY", font=dict(size=11, color="#F3D27A"), x=0.01),
+                            template="plotly_dark", paper_bgcolor="#05080F", plot_bgcolor="#0B111E", height=340,
+                            margin=dict(l=8, r=8, t=34, b=8), yaxis_title="Equity ($)",
+                            legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=10)),
+                        )
+                        st.plotly_chart(_fig_ab, use_container_width=True, key=f"auto_bsk_eq_chart_{_ab_r['start_date']}_{_ab_r['end_date']}_{_ab_r['weeks_n']}")
+
+                        # Annual Breakdown + Weekly Log
+                        if _ab_r.get("annual_rows"):
+                            st.markdown("<div class='sec-hdr'>📆 ΕΤΗΣΙΑ ΑΠΟΔΟΣΗ (ΧΡΟΝΟ ΜΕ ΤΟΝ ΧΡΟΝΟ)</div>", unsafe_allow_html=True)
+                            st.dataframe(pd.DataFrame(_ab_r["annual_rows"]), use_container_width=True, hide_index=True, key="auto_bsk_annual_df")
+
+                        with st.expander(f"📜 Αναλυτικό Εβδομαδιαίο Ημερολόγιο Δευτέρα → Παρασκευή ({_ab_r['weeks_n']} εβδομάδες)", expanded=False):
+                            st.dataframe(pd.DataFrame(_ab_r["weekly_rows"]), use_container_width=True, hide_index=True, key="auto_bsk_weekly_df")
             elif b_kind == "autopsy3y":
                 ar = bt_pt["data"] or {}
                 if not ar.get("ok"):
