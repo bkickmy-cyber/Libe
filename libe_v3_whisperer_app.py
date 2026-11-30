@@ -2,6 +2,7 @@ import hashlib
 import pickle
 import sqlite3
 import hmac
+import io
 import json
 import os
 import re
@@ -27,7 +28,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v16.0",
+    page_title="LIBE FUND · Private Terminal v16.2",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -6382,6 +6383,395 @@ def run_wealth_builder_hunter_scan(
         "stage1_passed": int(funnel_info.get("stage1_passed") or 0),
         "market_tide": mt,
     }
+
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def run_champions_league_wealth_tournament(
+    picks_tuple_json: str,
+    ism_mfg: float = 55.5,
+    ism_srv: float = 54.5,
+    as_of_date: str = None,
+) -> dict:
+    """
+    🏆 CHAMPIONS LEAGUE 8 → 4 → 2 (Ή 0 = NO SIGNAL!) DEEP FORENSIC ELIMINATION TOURNAMENT (v16.2):
+    Takes ALL stocks surfaced by the Wealth-Builder Hunter (4,500+ scan) and audits EVERY SINGLE ONE deeply:
+      - Real SEC Form 4 XML Insider Trading (C-suite open-market buys vs unscheduled dumps)
+      - Hidden SEC Filing Scan (10-K/10-Q/8-K: Buybacks, Record Backlog/RPO, Contracts vs Going Concern/ATM/Dilution)
+      - Institutional Funds Radar (Activist SC 13D / 13G >5% stakes)
+      - News & Catalysts (Zero Look-Ahead via Google News Archive in Backtest!)
+      - Product Moat (Iron-Man Grid), Monkey Score, Ecosystem Value-Chain Tailwind & Order-Flow Absorption
+    Eliminates step-by-step: ALL -> Top 8 (Quarter-Finals) -> Top 4 (Semi-Finals) -> Top 2 (Champions League Finalists).
+    If NO stock passes the strict Champions League threshold, outputs 0 SIGNALS ("ΜΕΙΝΕ ΣΕ CASH")!
+    """
+    try:
+        raw_picks = json.loads(picks_tuple_json) if picks_tuple_json else []
+    except Exception:
+        raw_picks = []
+
+    if not raw_picks:
+        return {
+            "total_input": 0, "top8": [], "top4": [], "top2": [],
+            "eliminated": [], "no_signal_today": True,
+            "verdict_msg": "🚫 Δεν υπήρξαν υποψήφιες μετοχές από τον Wealth-Builder Hunter.",
+        }
+
+    # Deduplicate by ticker preserving best Wealth Score
+    uniq_map = {}
+    for p in raw_picks:
+        tk = str(p.get("Ticker", "")).upper().strip()
+        if not tk:
+            continue
+        if tk not in uniq_map or float(p.get("Wealth Score") or 0) > float(uniq_map[tk].get("Wealth Score") or 0):
+            uniq_map[tk] = p
+    cands = list(uniq_map.values())
+
+    def _deep_forensic_one(p_item):
+        tk = str(p_item.get("Ticker", "")).upper().strip()
+        wb_sc = float(p_item.get("Wealth Score") or 60.0)
+        try:
+            m = fetch_market_snapshot(tk, as_of_date=as_of_date)
+            if not m.get("ok"):
+                return {"ticker": tk, "disqualified": True, "dq_reason": "Μη διαθέσιμα δεδομένα αγοράς."}
+
+            # Deep SEC Audit: Form 4 XML + Latest 10-Q/10-K/8-K Text Scan + SC 13D/13G!
+            s = fetch_sec_company_data(tk, parse_form4_xml=True, scan_latest_filings=True, as_of_date=as_of_date)
+            ev = score_company(m, s, ism_mfg, ism_srv)
+            sp = classify_product_strategic_power(tk, m, s, ev)
+            eco = evaluate_ecosystem_chain_tailwind(tk, m.get("sector", ""), m.get("industry", ""), as_of_date=as_of_date)
+
+            # News & Catalysts (strictly Zero Look-Ahead when as_of_date is set!)
+            news_items = m.get("news") or []
+            if not news_items and as_of_date:
+                news_items = fetch_historical_news_rss(tk, as_of_date, lookback_days=35)
+            pos_news, tox_news = [], []
+            for ni in news_items[:8]:
+                ttl = str(ni.get("title") or "")
+                low = ttl.lower()
+                if any(k in low for k in TOXIC_NEWS_KW):
+                    tox_news.append(ttl[:70])
+                elif any(k in low for k in POSITIVE_NEWS_KW):
+                    pos_news.append(ttl[:70])
+
+            # Insider Trading (Form 4 XML)
+            ins_sum = (s.get("insider_summary") or {}) if s.get("found") else {}
+            ins_st = str(ins_sum.get("status") or "NEUTRAL")
+            ins_buy_usd = float(ins_sum.get("open_buy_usd") or 0.0)
+            ins_sell_usd = float(ins_sum.get("open_sell_usd") or 0.0)
+            unsched_sell = bool(ins_sum.get("unscheduled_csuite_sell", False))
+
+            # Hidden SEC Filing Scan (Red / Green Hits) & SC 13D Funds
+            f_scan = (s.get("filing_scan") or {}) if s.get("found") else {}
+            f_red = list(f_scan.get("red_hits") or [])
+            f_green = list(f_scan.get("green_hits") or [])
+            fund_f = (s.get("fund_filings_12m") or []) if s.get("found") else []
+            has_13d = any("13D" in str(f.get("form", "")).upper() for f in fund_f)
+            rw_m = ev.get("runway_months")
+
+            # HARD DISQUALIFIERS (RED CARD 🟥)
+            dq_reasons = []
+            if len(tox_news) >= 1 and any(k in " ".join(tox_news).lower() for k in ("offering", "bankruptcy", "chapter 11", "delisting", "reverse split", "sec investigation", "going concern")):
+                dq_reasons.append(f"🟥 Τοξικό Νέο ({tox_news[0][:42]}…)")
+            if unsched_sell or ins_st == "DANGER_SELL":
+                dq_reasons.append("🟥 Απρογραμμάτιστο Dump CEO/CFO (εκτός 10b5-1)")
+            if any(("Going Concern" in r or "Reverse Split" in r or "Covenant Default" in r) for r in f_red):
+                dq_reasons.append("🟥 Κόκκινο SEC Filing (Going Concern / Default)")
+            if rw_m is not None and rw_m != 999.0 and rw_m < 6.0:
+                dq_reasons.append(f"🟥 Κρίσιμο Cash Runway ({rw_m:.1f} μήνες)")
+
+            # DEEP CHAMPIONS LEAGUE SCORING (0..100) + HIDDEN EVIDENCE COUNT
+            insp_sc = float(ev.get("score") or 50.0)
+            ch_sc = 0.38 * wb_sc + 0.30 * insp_sc
+            hidden_clues = []
+            confirmations = 0
+
+            # 1) Insiders & Activist Funds
+            if ins_st in ("STRONG_BUY", "BUY") or ins_buy_usd >= 50_000:
+                ch_sc += 14.0 if ins_buy_usd >= 250_000 else 10.0
+                hidden_clues.append(f"🦈 Insider BUY ({fmt_big_usd(ins_buy_usd)})")
+                confirmations += 1
+                ins_lbl = f"🟢 BUY ({fmt_big_usd(ins_buy_usd)})"
+            elif unsched_sell or ins_st == "DANGER_SELL":
+                ch_sc -= 15.0
+                ins_lbl = f"🔴 DUMP ({fmt_big_usd(ins_sell_usd)})"
+            else:
+                ch_sc += 2.0
+                ins_lbl = "🛡️ Καθαρό / 10b5-1"
+
+            if has_13d:
+                ch_sc += 8.0
+                hidden_clues.append("🚨 Activist SC 13D (>5% Fund)")
+                confirmations += 1
+            elif len(fund_f) >= 2:
+                ch_sc += 3.0
+                hidden_clues.append(f"🏦 {len(fund_f)} Funds 13G")
+
+            # 2) News Catalysts & Hidden SEC Filing Clues
+            if pos_news:
+                ch_sc += min(9.0, 5.0 + 2.0 * len(pos_news))
+                hidden_clues.append(f"📰 Καταλύτης: {pos_news[0][:38]}…")
+                confirmations += 1
+            if tox_news:
+                ch_sc -= 8.0
+
+            if f_green:
+                ch_sc += 5.0
+                hidden_clues.append(f"📜 Κρυφό SEC: {f_green[0]}")
+                confirmations += 1
+            if f_red:
+                ch_sc -= min(10.0, 4.0 * len(f_red))
+
+            # 3) Balance Sheet Fortress (CF+ or >=16m cash)
+            if rw_m == 999.0:
+                ch_sc += 5.0
+                hidden_clues.append("💪 CF+ Αυτοχρηματοδότηση")
+                confirmations += 1
+            elif rw_m is not None and rw_m >= 18.0:
+                ch_sc += 3.0
+                confirmations += 1
+
+            # 4) Product Moat, Ecosystem Tailwind & Stealth/Order Flow
+            if "TIER-S" in sp["tier"]:
+                ch_sc += 6.0
+                hidden_clues.append("☢️ TIER-S Μονοπώλιο")
+                confirmations += 1
+            elif "TIER-A" in sp["tier"]:
+                ch_sc += 4.0
+                confirmations += 1
+
+            if eco.get("has_tailwind"):
+                ch_sc += 4.0
+                hidden_clues.append(f"🔗 Ούριος Κλάδος ({eco.get('bull_drivers', 0)}/3 drivers UP)")
+                confirmations += 1
+
+            of_d = ev.get("orderflow") or {}
+            if of_d.get("bias") == "BULLISH_OF":
+                ch_sc += 4.0
+                hidden_clues.append("🟢 Bullish CVD Absorption")
+                confirmations += 1
+
+            ch_sc = int(max(1, min(99, round(ch_sc))))
+
+            row_out = {
+                "Ticker": tk,
+                "Champions Score": ch_sc,
+                "Επιβεβαιώσεις": f"{confirmations}/6",
+                "Wealth Score": int(round(wb_sc)),
+                "Inspector": f"{int(round(insp_sc))}/100",
+                "Στάδιο & Σήμα": p_item.get("Στάδιο & Σήμα", ""),
+                "Προϊόν": p_item.get("Προϊόν", get_flagship_product_name(tk)),
+                "📦 Backlog": p_item.get("📦 Backlog", "—"),
+                "Insiders (Form 4)": ins_lbl,
+                "Funds / SEC": ("🚨 SC 13D" if has_13d else (f"🏦 {len(fund_f)}×13G" if fund_f else "Καθαρό")) + (f" • {f_green[0][:18]}" if f_green else ""),
+                "Τιμή ($)": p_item.get("Τιμή ($)", round(float(m["price"]), 2)),
+                "Monthly pmVAH (50%)": p_item.get("Monthly pmVAH (50%)"),
+                "Quarterly pQVAH/AVWAP (50%)": p_item.get("Quarterly pQVAH/AVWAP (50%)"),
+                "Base SL ($)": p_item.get("Base SL ($)"),
+                "🎯 2x Free-Roll (50%)": p_item.get("🎯 2x Free-Roll (50%)"),
+                "Κρυφές Πληροφορίες & Μοτίβα Inspector": " • ".join(hidden_clues[:4]) if hidden_clues else "Βάση Stage 1 / Washout",
+                "_dq": bool(dq_reasons),
+                "_dq_reason": " | ".join(dq_reasons),
+                "_conf": confirmations,
+                "_insp": insp_sc,
+                "_wb": wb_sc,
+                "_has_f_red": bool(f_red),
+                "_has_tox": bool(tox_news),
+            }
+            return row_out
+        except Exception as e:
+            return {"ticker": tk, "Ticker": tk, "_dq": True, "_dq_reason": f"Σφάλμα ελέγχου: {e}"}
+
+    audited = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for res in ex.map(_deep_forensic_one, cands):
+            if res:
+                audited.append(res)
+
+    eliminated = []
+    clean_pool = []
+    for r in audited:
+        if r.get("_dq") or r.get("disqualified"):
+            eliminated.append({"Ticker": r.get("Ticker", r.get("ticker", "")), "Φάση Αποκλεισμού": "🟥 Κόκκινη Κάρτα (Πριν τους 8)", "Αιτία": r.get("_dq_reason") or r.get("dq_reason") or "Αποκλεισμός"})
+        else:
+            clean_pool.append(r)
+
+    clean_pool.sort(key=lambda x: (x["Champions Score"], x["_conf"], x["_wb"]), reverse=True)
+
+    # STAGE 1: QUARTER-FINALS (TOP 8)
+    top8_raw = [x for x in clean_pool if x["Champions Score"] >= 55][:8]
+    top8_set = {x["Ticker"] for x in top8_raw}
+    for x in clean_pool:
+        if x["Ticker"] not in top8_set:
+            eliminated.append({"Ticker": x["Ticker"], "Φάση Αποκλεισμού": "Εκτός Top 8", "Αιτία": f"Champions Score {x['Champions Score']}/100 (χαμηλότερη κατάταξη)"})
+
+    # STAGE 2: SEMI-FINALS (TOP 4) — Strict Institutional Filter
+    top4_raw = []
+    for x in top8_raw:
+        if x["Champions Score"] >= 68 and (not x["_has_tox"]) and x["_conf"] >= 2:
+            top4_raw.append(x)
+        else:
+            why_4 = []
+            if x["Champions Score"] < 68: why_4.append(f"Score {x['Champions Score']} < 68")
+            if x["_has_tox"]: why_4.append("Αρνητικές ειδήσεις")
+            if x["_conf"] < 2: why_4.append(f"Μόνο {x['_conf']} επιβεβαιώσεις (<2)")
+            eliminated.append({"Ticker": x["Ticker"], "Φάση Αποκλεισμού": "Προημιτελικά (8 → 4)", "Αιτία": " • ".join(why_4)})
+    top4_raw = top4_raw[:4]
+
+    # STAGE 3: CHAMPIONS LEAGUE FINALISTS (TOP 2 — OR 0 IF NONE QUALIFY!)
+    top2_raw = []
+    for x in top4_raw:
+        if (
+            x["Champions Score"] >= 76
+            and x["_wb"] >= 64
+            and x["_insp"] >= 58
+            and (not x["_has_f_red"])
+            and (not x["_has_tox"])
+            and x["_conf"] >= 3
+        ):
+            top2_raw.append(x)
+        else:
+            why_2 = []
+            if x["Champions Score"] < 76: why_2.append(f"Champions Score {x['Champions Score']} < 76")
+            if x["_insp"] < 58: why_2.append(f"Inspector {int(x['_insp'])} < 58")
+            if x["_has_f_red"]: why_2.append("Προειδοποίηση σε SEC Filing")
+            if x["_conf"] < 3: why_2.append(f"Επιβεβαιώσεις {x['_conf']}/6 (<3)")
+            eliminated.append({"Ticker": x["Ticker"], "Φάση Αποκλεισμού": "Ημιτελικά (4 → 2)", "Αιτία": " • ".join(why_2)})
+    top2_raw = top2_raw[:2]
+
+    def _strip(lst):
+        return [{k: v for k, v in item.items() if not str(k).startswith("_")} for item in lst]
+
+    no_sig = (len(top2_raw) == 0)
+    if no_sig:
+        v_msg = (
+            f"🚫 ΚΑΝΕΝΑ ΣΗΜΑ CHAMPIONS LEAGUE ΣΗΜΕΡΑ (0/2) — ΜΕΙΝΕ ΣΕ CASH! "
+            f"Αναλύθηκαν {len(cands)} μετοχές ({len(top8_raw)} στους 8 → {len(top4_raw)} στους 4 → 0 στον Τελικό), "
+            f"αλλά καμία δεν έπιασε το απόλυτο όριο (Score ≥ 76, Inspector ≥ 58, ≥3 κρυφές επιβεβαιώσεις & 0 SEC red flags)."
+        )
+    else:
+        champs_names = " & ".join([f"{x['Ticker']} ({x['Champions Score']}/100)" for x in top2_raw])
+        v_msg = f"🏆 CHAMPIONS LEAGUE ΤΕΛΙΚΟΣ ({len(top2_raw)}/2 ΣΟΥΠΕΡ-ΚΟΡΥΦΑΙΕΣ): {champs_names}!"
+
+    return {
+        "total_input": len(cands),
+        "top8": _strip(top8_raw),
+        "top4": _strip(top4_raw),
+        "top2": _strip(top2_raw),
+        "eliminated": eliminated,
+        "no_signal_today": no_sig,
+        "verdict_msg": v_msg,
+    }
+
+
+def render_champions_league_tournament_panel(
+    wb_picks: list,
+    ism_mfg: float,
+    ism_srv: float,
+    key_prefix: str = "cl_live",
+    as_of_date: str = None,
+):
+    """Renders the 3-Stage Champions League Elimination Funnel (ALL -> 8 -> 4 -> 2 or 0!) right under Wealth-Builder Hunter."""
+    if not wb_picks:
+        return
+    st.markdown(
+        "<div class='sec-hdr' style='margin-top:14px;'>🏆 CHAMPIONS LEAGUE ELIMINATION (ΟΛΕΣ → 8 → 4 → 2 ΣΟΥΠΕΡ-ΚΟΡΥΦΑΙΕΣ • Ή 0 = NO SIGNAL!)</div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "🕵️ Ο Inspector παίρνει **μία-μία** όλες τις μετοχές του Wealth-Builder και ελέγχει **Form 4 Insider Trading (XML)**, "
+        "**κρυφά 10-K/10-Q/8-K filings**, **Activist SC 13D Funds**, **ειδήσεις/καταλύτες**, **προϊόν/Backlog** & **αλυσίδα κλάδου**. "
+        "Κόβει σταδιακά σε **8 → 4 → 2** — κι αν καμία δεν πιάσει επίπεδο Champions League, **δεν βγάζει κανένα σήμα!**"
+    )
+    _cl_state_k = f"{key_prefix}_cl_res_{as_of_date or 'live'}"
+    if st.button(
+        f"🏆 ΤΡΕΞΕ CHAMPIONS LEAGUE ΑΝΑΛΥΣΗ ({len(wb_picks)} Μετοχές → 8 → 4 → 2)",
+        type="primary", use_container_width=True, key=f"{key_prefix}_cl_run_btn",
+    ):
+        _payload_j = json.dumps(wb_picks, sort_keys=True, default=str)
+        with st.spinner(f"🏆 Βαθιά ανάλυση 1-προς-1 σε {len(wb_picks)} μετοχές (Form 4 Insiders • SEC 10-Q/8-K • SC 13D • Ειδήσεις • Προϊόντα • Κλάδος)..."):
+            st.session_state[_cl_state_k] = run_champions_league_wealth_tournament(
+                _payload_j, ism_mfg=ism_mfg, ism_srv=ism_srv, as_of_date=as_of_date
+            )
+
+    cl_res = st.session_state.get(_cl_state_k)
+    if not isinstance(cl_res, dict):
+        return
+
+    t8 = cl_res.get("top8") or []
+    t4 = cl_res.get("top4") or []
+    t2 = cl_res.get("top2") or []
+    elim = cl_res.get("eliminated") or []
+
+    # Funnel Metrics Strip
+    fm1, fm2, fm3, fm4 = st.columns(4)
+    fm1.metric("1️⃣ Είσοδος (Hunter)", f"{cl_res.get('total_input', 0)} μετοχές")
+    fm2.metric("2️⃣ Προημιτελικά (Top 8)", f"{len(t8)} / 8")
+    fm3.metric("3️⃣ Ημιτελικά (Top 4)", f"{len(t4)} / 4")
+    fm4.metric("🏆 Τελικός Champions League", f"{len(t2)} / 2", "CASH!" if len(t2) == 0 else "ELITE!")
+
+    # Final Verdict Banner (2 Super Picks OR 0 = NO SIGNAL TODAY!)
+    if cl_res.get("no_signal_today"):
+        st.markdown(
+            f"<div class='verdict-hold' style='border-color:#FF9900; margin-top:8px;'>"
+            f"<div style='font-size:0.98rem; font-weight:800; color:#FACC15;'>🚫 ΚΑΝΕΝΑ ΣΗΜΑ CHAMPIONS LEAGUE ΣΗΜΕΡΑ (0 / 2) — ΜΕΙΝΕ ΣΕ CASH!</div>"
+            f"<div style='font-size:0.82rem; margin-top:4px; color:#FEF3C7;'>{cl_res.get('verdict_msg', '')}</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f"<div class='verdict-buynow' style='margin-top:8px;'>"
+            f"<div style='font-size:1.0rem; font-weight:800; color:#00FF9C;'>{cl_res.get('verdict_msg', '')}</div>"
+            f"<div style='font-size:0.81rem; margin-top:4px; color:#ECFDF5;'>Πέρασαν ΟΛΑ τα κρυφά φίλτρα Inspector (Score ≥ 76 • Inspector ≥ 58 • ≥3 επιβεβαιώσεις • 0 SEC red flags • 0 CEO dumps).</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+        # Render Spotlight Cards for the 1-2 Champions League Winners!
+        ch_cols = st.columns(len(t2))
+        for idx_c, ch in enumerate(t2):
+            with ch_cols[idx_c]:
+                st.markdown(
+                    f"<div class='libe-card' style='border:2px solid #FACC15 !important; border-left:6px solid #00FF9C !important;'>"
+                    f"<div class='mono' style='font-size:1.05rem; font-weight:800; color:#FACC15;'>🏆 #{idx_c+1} CHAMPIONS LEAGUE: {ch['Ticker']} — {ch['Champions Score']}/100</div>"
+                    f"<div style='font-size:0.82rem; color:#E2E8F0; margin-top:4px;'><b>Προϊόν:</b> {ch['Προϊόν']} &nbsp;|&nbsp; <b>Backlog:</b> <code>{ch['📦 Backlog']}</code> &nbsp;|&nbsp; <b>Inspector:</b> <code>{ch['Inspector']}</code></div>"
+                    f"<div style='font-size:0.81rem; color:#38BDF8; margin-top:4px;'><b>🕵️ Insiders:</b> {ch['Insiders (Form 4)']} &nbsp;|&nbsp; <b>Funds/SEC:</b> {ch['Funds / SEC']}</div>"
+                    f"<div style='font-size:0.80rem; color:#00FF9C; margin-top:5px;'><b>🔍 Κρυφά Μοτίβα:</b> {ch['Κρυφές Πληροφορίες & Μοτίβα Inspector']}</div>"
+                    f"<div class='mono' style='font-size:0.80rem; color:#F8FAFC; margin-top:6px; padding-top:6px; border-top:1px solid #1E293B;'>"
+                    f"Τιμή <b>${ch['Τιμή ($)']}</b> | pmVAH <b>${ch['Monthly pmVAH (50%)']}</b> | pQVAH <b>${ch['Quarterly pQVAH/AVWAP (50%)']}</b> | Base SL <b>${ch['Base SL ($)']}</b> | 🎯 2x <b>${ch['🎯 2x Free-Roll (50%)']}</b>"
+                    f"</div></div>",
+                    unsafe_allow_html=True,
+                )
+                if st.button(f"🔬 Άνοιγμα Πλήρους Dossier ({ch['Ticker']})", use_container_width=True, key=f"{key_prefix}_cl_open_{ch['Ticker']}_{idx_c}"):
+                    navigate_to_ticker_context(ch["Ticker"], as_of_date=as_of_date)
+
+    # Interactive Stage Tabs: Top 2 -> Top 4 -> Top 8 -> Eliminated (Audit Trail)
+    cl_t1, cl_t2, cl_t3, cl_t4 = st.tabs([
+        f"🏆 Τελικός Top 2 ({len(t2)})",
+        f"⚔️ Ημιτελικά Top 4 ({len(t4)})",
+        f"🏟️ Προημιτελικά Top 8 ({len(t8)})",
+        f"🟥 Αποκλεισμένες ({len(elim)})",
+    ])
+    with cl_t1:
+        if t2:
+            st.dataframe(pd.DataFrame(t2), use_container_width=True, hide_index=True, key=f"{key_prefix}_cl_df2")
+        else:
+            st.info("🚫 Καμία μετοχή δεν πέρασε στον Τελικό Champions League σήμερα (0/2 — Cash).")
+    with cl_t2:
+        if t4:
+            st.dataframe(pd.DataFrame(t4), use_container_width=True, hide_index=True, key=f"{key_prefix}_cl_df4")
+        else:
+            st.info("Καμία μετοχή δεν πέρασε στα Ημιτελικά (Top 4).")
+    with cl_t3:
+        if t8:
+            st.dataframe(pd.DataFrame(t8), use_container_width=True, hide_index=True, key=f"{key_prefix}_cl_df8")
+        else:
+            st.info("Καμία μετοχή δεν πέρασε στα Προημιτελικά (Top 8).")
+    with cl_t4:
+        if elim:
+            st.dataframe(pd.DataFrame(elim), use_container_width=True, hide_index=True, key=f"{key_prefix}_cl_df_el")
+        else:
+            st.caption("Δεν αποκλείστηκε καμία μετοχή.")
+
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def verify_wealth_builder_forward(picks_list: list, as_of_date: str, hold_days: int = 252, entry_mode: str = "PQVAH") -> dict:
@@ -17327,23 +17717,29 @@ def _greek_to_latin_pdf(s: str) -> str:
 
 
 
-def build_mt5_signals_csv_bytes(
+def build_mt5_signals_df(
     gap_items: list,
     risk_pct: float = 0.25,
     entry_mode: str = "PENDING_STOP",
     exit_mode: str = "50_50_TRAIL",
     date_override: str = None,
-) -> bytes:
-    """Exports scanned Gappers into the exact `libe_signals.csv` format read by `LibeFund_GapExecutor_v1.mq5`."""
+) -> pd.DataFrame:
+    """Builds the exact 12-column DataFrame expected by `LibeFund_GapExecutor_v1.mq5` (supports both single-day & multi-day lists!)."""
     rows = []
-    dt_s = str(date_override or date.today().strftime("%Y-%m-%d"))[:10]
+    fallback_dt = str(date_override or date.today().strftime("%Y-%m-%d"))[:10]
+    seen_keys = set()
     for g in (gap_items or []):
         tk = str(g.get("ticker", "")).upper().strip()
         side = str(g.get("side_code", "LONG")).upper().strip()
         if not tk or side not in ("LONG", "SHORT"):
             continue
+        row_dt = str(date_override or g.get("date") or fallback_dt)[:10]
+        dedup_k = (row_dt, tk)
+        if dedup_k in seen_keys:
+            continue
+        seen_keys.add(dedup_k)
         rows.append({
-            "date": dt_s,
+            "date": row_dt,
             "ticker": tk,
             "side": side,
             "entry": round(float(g.get("entry") or g.get("price") or 0.0), 2),
@@ -17358,7 +17754,103 @@ def build_mt5_signals_csv_bytes(
         })
     cols = ["date", "ticker", "side", "entry", "sl", "tp1", "tp2", "risk_pct", "entry_mode", "exit_mode", "score", "note"]
     df_sig = pd.DataFrame(rows, columns=cols)
+    if not df_sig.empty:
+        df_sig = df_sig.sort_values(by=["date", "score"], ascending=[True, False]).reset_index(drop=True)
+    return df_sig
+
+
+def build_mt5_signals_csv_bytes(
+    gap_items: list,
+    risk_pct: float = 0.25,
+    entry_mode: str = "PENDING_STOP",
+    exit_mode: str = "50_50_TRAIL",
+    date_override: str = None,
+) -> bytes:
+    """Exports scanned Gappers (1 day or full multi-day period) into `libe_signals.csv` for `LibeFund_GapExecutor_v1.mq5`."""
+    df_sig = build_mt5_signals_df(gap_items, risk_pct=risk_pct, entry_mode=entry_mode, exit_mode=exit_mode, date_override=date_override)
     return df_sig.to_csv(index=False).encode("utf-8")
+
+
+def build_mt5_signals_excel_bytes(df_sig: pd.DataFrame) -> bytes:
+    """Exports MT5 Signals + Daily Summary into a styled `.xlsx` workbook (returns empty bytes if openpyxl unavailable)."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "MT5_Signals"
+
+        hdr_fill = PatternFill("solid", fgColor="1E293B")
+        hdr_font = Font(bold=True, color="F8FAFC", size=10)
+        zebra_fill = PatternFill("solid", fgColor="F1F5F9")
+        long_font = Font(bold=True, color="047857", size=10)
+        short_font = Font(bold=True, color="B91C1C", size=10)
+        thin_border = Border(
+            left=Side(style="thin", color="CBD5E1"), right=Side(style="thin", color="CBD5E1"),
+            top=Side(style="thin", color="CBD5E1"), bottom=Side(style="thin", color="CBD5E1"),
+        )
+
+        cols = list(df_sig.columns)
+        ws.append(cols)
+        for c_i in range(1, len(cols) + 1):
+            cell = ws.cell(row=1, column=c_i)
+            cell.fill = hdr_fill
+            cell.font = hdr_font
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = thin_border
+
+        for r_idx, (_, r) in enumerate(df_sig.iterrows(), start=2):
+            ws.append([r[c] for c in cols])
+            for c_i, c_name in enumerate(cols, start=1):
+                cell = ws.cell(row=r_idx, column=c_i)
+                cell.border = thin_border
+                if r_idx % 2 == 1:
+                    cell.fill = zebra_fill
+                if c_name == "side":
+                    cell.font = long_font if str(r[c_name]) == "LONG" else short_font
+                    cell.alignment = Alignment(horizontal="center")
+                elif c_name in ("entry", "sl", "tp1", "tp2"):
+                    cell.number_format = "$#,##0.00"
+                elif c_name == "risk_pct":
+                    cell.number_format = "0.00"
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+        for col_cells in ws.columns:
+            max_l = max(len(str(c.value or "")) for c in col_cells)
+            ws.column_dimensions[col_cells[0].column_letter].width = min(28, max(10, max_l + 3))
+
+        # Sheet 2: Daily Summary
+        ws2 = wb.create_sheet("Daily_Summary")
+        ws2.append(["Ημερομηνία", "Σύνολο Σημάτων", "LONG", "SHORT", "Tickers"])
+        for c_i in range(1, 6):
+            cell = ws2.cell(row=1, column=c_i)
+            cell.fill = hdr_fill
+            cell.font = hdr_font
+            cell.alignment = Alignment(horizontal="center")
+            cell.border = thin_border
+
+        if not df_sig.empty:
+            for d_idx, (dt_k, grp) in enumerate(df_sig.groupby("date", sort=True), start=2):
+                n_l = int((grp["side"] == "LONG").sum())
+                n_s = int((grp["side"] == "SHORT").sum())
+                tks_s = ", ".join(grp["ticker"].astype(str).tolist())
+                ws2.append([str(dt_k), int(len(grp)), n_l, n_s, tks_s])
+                for c_i in range(1, 6):
+                    c2 = ws2.cell(row=d_idx, column=c_i)
+                    c2.border = thin_border
+                    if d_idx % 2 == 1:
+                        c2.fill = zebra_fill
+        ws2.freeze_panes = "A2"
+        for col_cells in ws2.columns:
+            max_l = max(len(str(c.value or "")) for c in col_cells)
+            ws2.column_dimensions[col_cells[0].column_letter].width = min(45, max(12, max_l + 3))
+
+        bio = io.BytesIO()
+        wb.save(bio)
+        return bio.getvalue()
+    except Exception:
+        return b""
 
 
 def build_hedge_fund_account_pdf_bytes(
@@ -17770,7 +18262,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v16.0</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v16.2</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17936,7 +18428,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v16.0 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v16.2 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -18119,6 +18611,7 @@ if _active_section == "home":
                     st.session_state["active_ticker"] = _h_pick_tk
                     st.session_state["_goto"] = "ins"
                     st.rerun()
+            render_champions_league_tournament_panel(_h_picks, ism_mfg, ism_srv, key_prefix="home_cl", as_of_date=None)
         else:
             st.info("🛡️ Κανένα αυστηρό setup αυτή τη στιγμή — άνοιξε τον Wealth-Builder για χαλάρωση φίλτρων.")
 
@@ -18499,6 +18992,7 @@ if _active_section == "wealth":
                 if st.button(f"⚡ Quick Popup ({w_tk})", use_container_width=True, key="wb_live_pop_btn"):
                     st.session_state["popup_ticker"] = w_tk
                     st.rerun()
+            render_champions_league_tournament_panel(wb_picks, ism_mfg, ism_srv, key_prefix="wb_tab_cl", as_of_date=None)
         else:
             st.info("🛡️ **0 Wealth-Builder Setups αυτή τη στιγμή** στο επιλεγμένο εύρος! Αυτό είναι καλό — ο Hunter δεν βγάζει θόρυβο, περιμένει καθαρή Stage 1→2 βάση μετά από διόρθωση.")
     else:
@@ -21071,6 +21565,8 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             elif b_kind in ("wealth", "stealth_wb"):
                 wver = bt_pt["data"] or {}
                 w_rows = wver.get("rows") or []
+                if b_kind == "wealth" and w_rows:
+                    render_champions_league_tournament_panel(w_rows, ism_mfg, ism_srv, key_prefix=f"bt_wb_cl_{b_dt}", as_of_date=b_dt)
                 w_col = "#00FF9C" if float(wver.get("total_r", 0)) >= 0 else "#FF3355"
                 render_inspector_tab_analysis(
                     f"🤫 ΚΡΥΦΗ ΣΥΣΣΩΡΕΥΣΗ (STEALTH) ΕΠΟΧΗΣ ({b_dt}) — 12Μ ΕΠΑΛΗΘΕΥΣΗ" if b_kind == "stealth_wb" else f"👑 WEALTH-BUILDER HUNTER ΕΠΟΧΗΣ ({b_dt}) — ΕΠΑΛΗΘΕΥΣΗ 12 ΜΗΝΩΝ (2x FREE-ROLL + MOONBAG)",
@@ -21297,6 +21793,101 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 data=_bt_mt5_csv, file_name="libe_signals.csv", mime="text/csv",
                 use_container_width=True, key=f"bt_mt5_csv_dl_{st.session_state.get('gb_bt_date_str','')}_{gb_entry_mode}",
             )
+
+        # 📅 MULTI-DAY PERIOD EXPORTER FOR MT5 STRATEGY TESTER (SCANS ALL SELECTED WEEKDAYS -> 1 UNIFIED CSV + EXCEL!)
+        with st.expander("📅 Εξαγωγή Περιόδου (Πολλές Μέρες) για MT5 Strategy Tester (`libe_signals.csv` + Excel)", expanded=False):
+            st.caption(
+                "Διάλεξε **Από – Έως** (π.χ. 1 εβδομάδα ή 1 μήνα). Η εφαρμογή σαρώνει αυτόματα όλες τις εργάσιμες μέρες με τα παραπάνω φίλτρα "
+                "και φτιάχνει **ένα ενιαίο `libe_signals.csv`** (για `Common\\Files` στο MT5 Strategy Tester) + **Excel (.xlsx)** — "
+                "ενώ παραπάνω κρατάς κανονικά και το μεμονωμένο κουμπί της 1 ημέρας!"
+            )
+            _p_def_end = min(today_obj, gb_date)
+            _p_def_start = max(date(2021, 1, 1), _p_def_end - timedelta(days=14))
+            mp1, mp2, mp3 = st.columns([1.15, 1.15, 1.6])
+            with mp1:
+                mt5_p_start = st.date_input("Από Ημερομηνία:", value=_p_def_start, min_value=date(2021, 1, 1), max_value=today_obj, key="gb_mt5_p_start")
+            with mp2:
+                mt5_p_end = st.date_input("Έως Ημερομηνία:", value=_p_def_end, min_value=mt5_p_start, max_value=today_obj, key="gb_mt5_p_end")
+            with mp3:
+                _wkdays = [
+                    mt5_p_start + timedelta(days=k)
+                    for k in range((mt5_p_end - mt5_p_start).days + 1)
+                    if (mt5_p_start + timedelta(days=k)).weekday() < 5
+                ]
+                st.write("")
+                st.write("")
+                _run_p_btn = st.button(
+                    f"🚀 ΣΑΡΩΣΗ {len(_wkdays)} ΕΡΓΑΣΙΜΩΝ ΓΙΑ MT5 CSV / EXCEL",
+                    type="primary", use_container_width=True, disabled=(len(_wkdays) == 0), key="gb_mt5_p_run_btn",
+                )
+
+            if _run_p_btn and _wkdays:
+                _p_bar = st.progress(0.0, text="⏳ Έναρξη σάρωσης περιόδου για MT5...")
+                _all_period_items = []
+                for _i_d, _d_obj in enumerate(_wkdays):
+                    _d_str = _d_obj.strftime("%Y-%m-%d")
+                    _p_bar.progress((_i_d) / max(1, len(_wkdays)), text=f"⏳ Σάρωση {_d_str} ({_i_d+1}/{len(_wkdays)}) — Βρέθηκαν {len(_all_period_items)} σήματα...")
+                    try:
+                        _res_d = run_historical_gapper_backtest_scan(
+                            _d_str, gb_min_px, int(gb_min_vol), int(gb_avg_vol),
+                            gb_gap_min, gb_gap_max, ism_mfg, ism_srv, int(gb_max_cand)
+                        )
+                        if isinstance(_res_d, dict):
+                            for _it in ((_res_d.get("gap_ups") or [])[:int(gb_max_cand)] + (_res_d.get("gap_downs") or [])[:int(gb_max_cand)]):
+                                _it_copy = dict(_it)
+                                _it_copy["date"] = _d_str
+                                _all_period_items.append(_it_copy)
+                    except Exception:
+                        pass
+                _p_bar.progress(1.0, text=f"✅ Ολοκληρώθηκε! Σαρώθηκαν {len(_wkdays)} εργάσιμες → {len(_all_period_items)} σήματα.")
+                st.session_state["gb_mt5_period_pack"] = {
+                    "start": mt5_p_start.strftime("%Y-%m-%d"),
+                    "end": mt5_p_end.strftime("%Y-%m-%d"),
+                    "days_n": len(_wkdays),
+                    "items": _all_period_items,
+                }
+
+            _mp_pack = st.session_state.get("gb_mt5_period_pack")
+            if isinstance(_mp_pack, dict):
+                _mp_items = _mp_pack.get("items") or []
+                _df_mp = build_mt5_signals_df(
+                    _mp_items, risk_pct=float(bt_risk_pct),
+                    entry_mode=gb_entry_mode, exit_mode=gb_exit_mode,
+                    date_override=None,
+                )
+                if _df_mp.empty:
+                    st.warning(f"⚠️ Δεν βρέθηκαν Gappers με αυτά τα φίλτρα στην περίοδο `{_mp_pack['start']} → {_mp_pack['end']}`.")
+                else:
+                    _n_l_mp = int((_df_mp["side"] == "LONG").sum())
+                    _n_s_mp = int((_df_mp["side"] == "SHORT").sum())
+                    _n_days_hit = int(_df_mp["date"].nunique())
+                    mm1, mm2, mm3, mm4 = st.columns(4)
+                    mm1.metric("Περίοδος", f"{_mp_pack['start'][5:]} → {_mp_pack['end'][5:]}")
+                    mm2.metric("Σύνολο Σημάτων", f"{len(_df_mp)}", f"{_n_days_hit}/{_mp_pack['days_n']} μέρες")
+                    mm3.metric("LONG / SHORT", f"{_n_l_mp}L / {_n_s_mp}S")
+                    mm4.metric("Μοναδικά Tickers", f"{int(_df_mp['ticker'].nunique())}")
+
+                    _mp_csv_b = _df_mp.to_csv(index=False).encode("utf-8")
+                    _mp_xlsx_b = build_mt5_signals_excel_bytes(_df_mp)
+                    dl1, dl2 = st.columns(2)
+                    with dl1:
+                        st.download_button(
+                            label=f"⬇️ ΚΑΤΕΒΑΣΕ libe_signals.csv ({len(_df_mp)} Σήματα • MT5 Common\\Files)",
+                            data=_mp_csv_b, file_name="libe_signals.csv", mime="text/csv",
+                            type="primary", use_container_width=True,
+                            key=f"gb_mt5_p_csv_{_mp_pack['start']}_{_mp_pack['end']}_{gb_entry_mode}_{gb_exit_mode}",
+                        )
+                    with dl2:
+                        if _mp_xlsx_b:
+                            st.download_button(
+                                label=f"📊 ΚΑΤΕΒΑΣΕ Excel (.xlsx • Σήματα + Σύνοψη ανά Μέρα)",
+                                data=_mp_xlsx_b,
+                                file_name=f"LIBE_MT5_SIGNALS_{_mp_pack['start']}_to_{_mp_pack['end']}.xlsx",
+                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                use_container_width=True,
+                                key=f"gb_mt5_p_xlsx_{_mp_pack['start']}_{_mp_pack['end']}_{gb_entry_mode}_{gb_exit_mode}",
+                            )
+                    st.dataframe(_df_mp, use_container_width=True, hide_index=True, key=f"gb_mt5_p_df_{_mp_pack['start']}_{_mp_pack['end']}")
 
         if gb_ups or gb_dns:
             render_inspector_tab_analysis(
