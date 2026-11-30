@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.5",
+    page_title="LIBE FUND · Private Terminal v15.6",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -15377,19 +15377,28 @@ def enforce_private_vault_lock():
 
 
 def default_ttp_demo_state() -> dict:
-    """Exact Trade The Pool Demo Evaluation #709235 rules from user dashboard."""
+    """Trade The Pool $25K Evaluation & Program Rules from user dashboard."""
     today_s = date.today().strftime("%Y-%m-%d")
     return {
-        "account_id": "709235 (Trade The Pool Demo Evaluation)",
+        "account_id": "TTP-25K-EVAL",
         "start_date": today_s,
-        "starting_equity": 1_000_000.0,
-        "expiry_days_limit": 15,
-        "daily_pause_pct": 1.0,       # -$10,000 -> Level $990,000
-        "max_loss_pct": 6.0,          # -$60,000 (6% trailing from HWM)
-        "profit_goal_pct": 6.0,       # +$60,000 -> Target $1,060,000
-        "risk_per_trade_pct": 0.25,   # $2,500 per trade (4 full stops cushion before Daily Pause!)
-        "max_pos_notional_pct": 20.0, # Max $200,000 notional per position
-        "hwm_equity": 1_000_000.0,
+        "starting_equity": 25_000.0,
+        "expiry_days_limit": 0,         # 0 = Unlimited Trading Period
+        "min_positions": 10,
+        "payout_split_pct": 70.0,       # 70/30 Payout Split
+        "min_trade_sec": 30,
+        "min_trade_range_usd": 0.10,
+        "consistency_max_pct": 60.0,    # Max 60% Best Trade (50% Cash Out rule)
+        "min_profit_days": 3,
+        "min_profit_day_pct": 0.5,
+        "min_withdrawal_days": 14,
+        "inactivity_limit_days": 14,
+        "daily_pause_pct": 2.0,         # 2% Daily Pause (-$500 -> Level $24,500 on $25K)
+        "max_loss_pct": 4.0,            # 4% Max Loss (-$1,000 -> Floor $24,000 on $25K)
+        "profit_goal_pct": 6.0,         # 6% Target (+$1,500 -> Target $26,500 on $25K)
+        "risk_per_trade_pct": 0.25,
+        "max_pos_notional_pct": 20.0,
+        "hwm_equity": 25_000.0,
         "open_trades": [],
         "closed_trades": [],
     }
@@ -15428,8 +15437,9 @@ def compute_ttp_metrics(ttp: dict, ref_date_str: str = None) -> dict:
     realized_pnl = sum(float(t.get("pnl_usd", 0.0)) for t in closed)
     closed_balance = round(start_eq + realized_pnl, 2)
 
-    # Track running High Water Mark (HWM) across closed trades
-    hwm = max(start_eq, float(ttp.get("hwm_equity", start_eq)))
+    # Track High Water Mark (HWM) across closed trades anchored to current `start_eq`
+    # (prevents stale pre-reset/pre-change HWM like $1,000,000 from locking a $25,000 account!)
+    hwm = start_eq
     run_eq = start_eq
     for t in closed:
         run_eq += float(t.get("pnl_usd", 0.0))
@@ -15437,6 +15447,9 @@ def compute_ttp_metrics(ttp: dict, ref_date_str: str = None) -> dict:
             hwm = run_eq
     if closed_balance > hwm:
         hwm = closed_balance
+    saved_hwm = float(ttp.get("hwm_equity", start_eq) or start_eq)
+    if saved_hwm > hwm and saved_hwm <= start_eq * 1.5:
+        hwm = saved_hwm
 
     # Reference day realized P&L & Start-of-Day Equity for Daily Pause (supports historical Backtest dates!)
     today_s = str(ref_date_str)[:10] if ref_date_str else date.today().strftime("%Y-%m-%d")
@@ -15751,9 +15764,9 @@ def compute_dynamic_risk_profile(
     # Prop-specific hard guardrails (Daily Pause & Trailing Max Loss)
     if is_prop_ttp:
         if daily_pause_left is not None:
-            eff_risk_usd = min(eff_risk_usd, round(max(0.0, float(daily_pause_left) * 0.42), 2))
-        if max_loss_left is not None:
-            eff_risk_usd = min(eff_risk_usd, round(max(0.0, float(max_loss_left) * 0.18), 2))
+            eff_risk_usd = min(eff_risk_usd, round(max(0.0, float(daily_pause_left) * 0.50), 2))
+        if max_loss_left is not None and len(closed) > 0:
+            eff_risk_usd = min(eff_risk_usd, round(max(0.0, float(max_loss_left) * 0.20), 2))
         eff_risk_pct = round((eff_risk_usd / eq) * 100.0, 3)
 
     return {
@@ -17105,6 +17118,193 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
     except Exception:
         return local_res
 
+def render_unified_account_stats_dashboard(
+    account_key: str,
+    title_lbl: str,
+    starting_eq: float,
+    current_eq: float,
+    closed_balance: float,
+    hwm_eq: float,
+    closed_trades: list,
+    ref_date_str: str = None,
+    rules_cfg: dict = None,
+    key_prefix: str = "acc_dash",
+):
+    """
+    Renders the unified Account Dashboard & Statistics (NO individual trade tables!)
+    for ANY account (`ttp`, `swing`, `tm`), dynamically adapting all thresholds to `starting_eq`.
+    """
+    st_eq = max(1.0, float(starting_eq))
+    cur_eq = float(current_eq)
+    cl_bal = float(closed_balance)
+    hwm_v = max(st_eq, float(hwm_eq), cl_bal)
+    cfg = rules_cfg or {}
+
+    pg_pct = float(cfg.get("profit_goal_pct", 6.0))
+    dp_pct = float(cfg.get("daily_pause_pct", 2.0))
+    ml_pct = float(cfg.get("max_loss_pct", 4.0))
+    min_pos = int(cfg.get("min_positions", 10))
+    payout_pct = float(cfg.get("payout_split_pct", 70.0))
+    cons_pct = float(cfg.get("consistency_max_pct", 60.0))
+    min_dur_s = int(cfg.get("min_trade_sec", 30))
+    min_rng_d = float(cfg.get("min_trade_range_usd", 0.10))
+    min_p_days = int(cfg.get("min_profit_days", 3))
+    min_p_day_pct = float(cfg.get("min_profit_day_pct", 0.5))
+    min_wd_days = int(cfg.get("min_withdrawal_days", 14))
+    inact_days = int(cfg.get("inactivity_limit_days", 14))
+
+    net_profit = round(cl_bal - st_eq, 2)
+    net_ret_pct = round((net_profit / st_eq) * 100.0, 2)
+    target_usd = round(st_eq * (pg_pct / 100.0), 2)
+    target_eq = round(st_eq + target_usd, 2)
+
+    today_s = str(ref_date_str)[:10] if ref_date_str else date.today().strftime("%Y-%m-%d")
+    sorted_cl = sorted(closed_trades or [], key=lambda x: str(x.get("closed_date") or x.get("Ημ. Κλεισίματος") or x.get("Κλείσιμο") or today_s)[:10])
+
+    today_pnl = sum(float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0) for t in sorted_cl if str(t.get("closed_date") or t.get("Ημ. Κλεισίματος") or t.get("Κλείσιμο") or "")[:10] == today_s)
+    day_start_eq = cl_bal - today_pnl
+    dp_lim_usd = round(day_start_eq * (dp_pct / 100.0), 2)
+    dp_level = round(day_start_eq - dp_lim_usd, 2)
+    dp_pass = cur_eq > dp_level
+
+    ml_lim_usd = round(st_eq * (ml_pct / 100.0), 2)
+    ml_floor = round(hwm_v - ml_lim_usd, 2)
+    ml_pass = cur_eq > ml_floor
+
+    n_tot = len(sorted_cl)
+    wins = [float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0) for t in sorted_cl if float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0) > 0]
+    losses = [abs(float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0)) for t in sorted_cl if float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0) < 0]
+
+    gross_profit = round(sum(wins), 2)
+    gross_loss = round(sum(losses), 2)
+    win_rate = round((len(wins) / n_tot) * 100.0, 1) if n_tot > 0 else 0.0
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (99.0 if gross_profit > 0 else 0.0)
+    expectancy = round(net_profit / n_tot, 2) if n_tot > 0 else 0.0
+    notionals = [float(t.get("notional_usd") or (float(t.get("Entry ($)", t.get("entry_price", 0)) or 0) * float(t.get("Shares", t.get("shares", 0)) or 0))) for t in sorted_cl]
+    notionals = [x for x in notionals if x > 0]
+    avg_trade_size = round(float(np.mean(notionals)), 2) if notionals else 0.0
+    best_profit = round(max(wins), 2) if wins else 0.0
+    biggest_loss = round(max(losses), 2) if losses else 0.0
+
+    best_trade_pct = round((best_profit / max(1.0, gross_profit)) * 100.0, 1) if gross_profit > 0 else 0.0
+    cons_ok = best_trade_pct <= cons_pct
+    pnl_from_hwm = round(cur_eq - hwm_v, 2)
+    hwm_wk_pct = round((pnl_from_hwm / max(1.0, hwm_v)) * 100.0, 2)
+
+    np_col = "#00FF9C" if net_profit >= 0 else "#FF3355"
+    st.markdown(
+        f"<div class='libe-card' style='padding:12px 16px; border-color:rgba(212,175,55,0.38);'>"
+        f"<div class='mono' style='font-size:0.84rem; font-weight:700; color:#F3D27A; margin-bottom:8px;'>📊 {title_lbl} — ACCOUNT BALANCE &amp; OBJECTIVES</div>"
+        f"<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; font-family:\"JetBrains Mono\", monospace;'>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Current P&amp;L</span><br><b style='color:{np_col}; font-size:1.05rem;'>{net_profit:+,.2f}$</b> <span style='color:{np_col}; font-size:0.75rem;'>({net_ret_pct:+.2f}%)</span></div>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Equity</span><br><b style='color:#F8FAFC; font-size:1.05rem;'>${cur_eq:,.2f}</b></div>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Closed Balance</span><br><b style='color:#E2E8F0; font-size:1.05rem;'>${cl_bal:,.2f}</b></div>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Starting Balance</span><br><b style='color:#F8FAFC; font-size:1.05rem;'>${st_eq:,.0f}</b></div>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Net Profit</span><br><b style='color:{np_col}; font-size:1.05rem;'>{net_profit:+,.2f}$</b></div>"
+        f"<div><span style='color:#94A3B8; font-size:0.72rem;'>Target ({pg_pct:.0f}%)</span><br><b style='color:#00FF9C; font-size:1.05rem;'>${target_eq:,.0f}</b> <span style='color:#94A3B8; font-size:0.74rem;'>(+${target_usd:,.0f})</span></div>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    o1, o2, o3, o4, o5, o6 = st.columns(6)
+    o1.metric("🎯 Target", f"{pg_pct:.0f}%", f"${target_eq:,.0f} (+${target_usd:,.0f})")
+    o2.metric("⏸️ Daily Pause", f"{dp_pct:.1f}%", f"Level ${dp_level:,.0f} | {'Passing' if dp_pass else 'Breached'}")
+    o3.metric("🛑 Max Loss", f"{ml_pct:.1f}%", f"Floor ${ml_floor:,.0f} | {'Passing' if ml_pass else 'Breached'}")
+    o4.metric("📦 Min Positions", f"{n_tot} / {min_pos}", "Within range" if n_tot >= min_pos else f"{max(0, min_pos - n_tot)} left")
+    o5.metric("⏳ Trading Period", "Unlimited", f"Inactivity: {inact_days}d")
+    o6.metric("💰 Payout Split", f"{payout_pct:.0f}/{100-payout_pct:.0f}", f"Max {cons_pct:.0f}% Best Trade")
+
+    st.caption(
+        f"📜 **Program & Cash Out Rules:** Trade Duration **Min {min_dur_s}s** • Trade Range **Min ${min_rng_d:.2f}** • "
+        f"Consistency Rule **Max {cons_pct:.0f}% Best Trade** (50% Cash Out) • Min Withdrawal **{min_wd_days} days** • "
+        f"Min Profit Days **{min_p_days}** (≥{min_p_day_pct:.1f}%/day) • Inactivity Limit **{inact_days} days**"
+    )
+
+    s1, s2, s3, s4 = st.columns(4)
+    s1.metric("💵 Net Profit", f"{net_profit:+,.2f}$", f"{net_ret_pct:+.2f}%")
+    s2.metric("📈 Gross Profit", f"${gross_profit:,.2f}", f"{len(wins)} wins")
+    s3.metric("📉 Gross Loss", f"${gross_loss:,.2f}", f"{len(losses)} losses")
+    s4.metric("⚖️ Profit Factor", f"{profit_factor:.2f}", "Above 1.50" if profit_factor >= 1.50 else ("Passing" if profit_factor >= 1.0 else "Below 1.0"))
+
+    b1, b2, b3, b4, b5 = st.columns(5)
+    b1.metric("🎯 Expectancy", f"{expectancy:+,.2f}$", f"{n_tot} trades")
+    b2.metric("📦 Avg Trade Size", f"${avg_trade_size:,.2f}", "Notional avg")
+    b3.metric("🏆 Best Profit", f"${best_profit:,.2f}", f"{best_trade_pct:.0f}% of Gross P" if gross_profit > 0 else "0% share")
+    b4.metric("💔 Biggest Loss", f"${biggest_loss:,.2f}", "Largest loss")
+    b5.metric("📊 Win Rate", f"{win_rate:.1f}%", f"{len(wins)}W / {len(losses)}L")
+
+    _cons_col = "#00FF9C" if cons_ok else "#FF5577"
+    _cons_lbl = "✅ Passing" if cons_ok else "⚠️ Check"
+    _hwm_col = "#00FF9C" if pnl_from_hwm >= 0 else "#FF5577"
+    st.markdown(
+        f"<div class='libe-card' style='padding:10px 14px; margin-top:4px;'>"
+        f"<div class='mono' style='font-size:0.79rem; color:#E2E8F0;'>"
+        f"🏔️ <b>HWM Equity:</b> <code>${hwm_v:,.2f}</code> &nbsp;|&nbsp; "
+        f"<b>PnL From HWM:</b> <code style='color:{_hwm_col};'>{pnl_from_hwm:+,.2f}$ ({hwm_wk_pct:+.2f}%)</code> &nbsp;|&nbsp; "
+        f"<b>Consistency Rule (Max {cons_pct:.0f}%):</b> <span style='color:{_cons_col}; font-weight:700;'>{_cons_lbl} ({best_trade_pct:.0f}%)</span>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    daily_map = {}
+    monthly_map = {}
+    run_e = st_eq
+    for t in sorted_cl:
+        d_k = str(t.get("closed_date") or t.get("Ημ. Κλεισίματος") or t.get("Κλείσιμο") or today_s)[:10]
+        m_k = d_k[:7]
+        pv = float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0)
+        if d_k not in daily_map:
+            daily_map[d_k] = {"Date": d_k, "start_eq": run_e, "Trades": 0, "Wins": 0, "Result ($)": 0.0}
+        if m_k not in monthly_map:
+            monthly_map[m_k] = {"Month": m_k, "start_eq": run_e, "Trades": 0, "Wins": 0, "Result ($)": 0.0}
+        daily_map[d_k]["Trades"] += 1
+        daily_map[d_k]["Result ($)"] = round(daily_map[d_k]["Result ($)"] + pv, 2)
+        if pv > 0:
+            daily_map[d_k]["Wins"] += 1
+        monthly_map[m_k]["Trades"] += 1
+        monthly_map[m_k]["Result ($)"] = round(monthly_map[m_k]["Result ($)"] + pv, 2)
+        if pv > 0:
+            monthly_map[m_k]["Wins"] += 1
+        run_e += pv
+
+    ds1, ds2 = st.columns(2)
+    with ds1:
+        st.markdown("**📅 Daily Summary (% Κέρδος / Ζημιά ανά Μέρα):**")
+        if daily_map:
+            d_rows = []
+            for dk in sorted(daily_map.keys(), reverse=True):
+                dv = daily_map[dk]
+                dpct = round((dv["Result ($)"] / max(1.0, dv["start_eq"])) * 100.0, 2)
+                d_rows.append({
+                    "Date": dv["Date"],
+                    "Trades": dv["Trades"],
+                    "Win %": f"{round(dv['Wins']/max(1,dv['Trades'])*100.0, 0):.0f}%",
+                    "Result %": f"{dpct:+.2f}%",
+                    "Result ($)": f"{dv['Result ($)']:+,.2f}$",
+                })
+            st.dataframe(pd.DataFrame(d_rows), use_container_width=True, hide_index=True, key=f"{key_prefix}_daily_{account_key}_{n_tot}")
+        else:
+            st.info(f"📅 **{today_s} (Today):** 0 trades • **0.00%** • **$0.00**")
+
+    with ds2:
+        st.markdown("**🗓️ Monthly Summary (% Κέρδος / Ζημιά ανά Μήνα):**")
+        if monthly_map:
+            m_rows = []
+            for mk in sorted(monthly_map.keys(), reverse=True):
+                mv = monthly_map[mk]
+                mpct = round((mv["Result ($)"] / max(1.0, mv["start_eq"])) * 100.0, 2)
+                m_rows.append({
+                    "Month": mv["Month"],
+                    "Trades": mv["Trades"],
+                    "Win %": f"{round(mv['Wins']/max(1,mv['Trades'])*100.0, 0):.0f}%",
+                    "Result %": f"{mpct:+.2f}%",
+                    "Result ($)": f"{mv['Result ($)']:+,.2f}$",
+                })
+            st.dataframe(pd.DataFrame(m_rows), use_container_width=True, hide_index=True, key=f"{key_prefix}_monthly_{account_key}_{n_tot}")
+        else:
+            st.info("🗓️ Μόλις κλείσει το πρώτο trade, θα εμφανίζεται αυτόματα το % κέρδους/ζημιάς ανά μήνα.")
+
+
 def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
     """Renders the luxury Meir Barak + Michael Malatesta + Inspector Pre-Market & AI Brain verdict box (Live & Backtest)."""
     pm_html = ""
@@ -17136,7 +17336,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.5</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.6</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17302,7 +17502,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.5 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.6 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -19162,6 +19362,18 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
             st.caption("Δεν υπάρχουν ακόμα κλειστά trades στο Trade The Pool Journal.")
 
         # SETTINGS / EDIT RULES / RESET TTP EVALUATION
+        render_unified_account_stats_dashboard(
+            account_key="ttp",
+            title_lbl=f"TRADE THE POOL ({ttp.get('account_id', 'TTP-25K')})",
+            starting_eq=m["start_eq"],
+            current_eq=m["closed_balance"],
+            closed_balance=m["closed_balance"],
+            hwm_eq=m["hwm"],
+            closed_trades=ttp.get("closed_trades") or [],
+            ref_date_str=date.today().strftime("%Y-%m-%d"),
+            rules_cfg=ttp,
+            key_prefix="dash_ttp",
+        )
         with st.expander("⚙️ Ρυθμίσεις Κανόνων Trade The Pool (ή αλλαγή σε Real Funded Account) / Reset", expanded=False):
             ts1, ts2, ts3, ts4 = st.columns(4)
             with ts1:
@@ -19185,7 +19397,8 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
                         "daily_pause_pct": float(n_dp), "max_loss_pct": float(n_ml),
                         "profit_goal_pct": float(n_pg), "risk_per_trade_pct": float(n_rk),
                     })
-                    ttp["hwm_equity"] = max(float(n_eq), compute_ttp_metrics(ttp)["hwm"])
+                    ttp["hwm_equity"] = float(n_eq)
+                    ttp["hwm_equity"] = compute_ttp_metrics(ttp)["hwm"]
                     save_ttp_demo(ttp)
                     st.toast("✅ Οι κανόνες του Trade The Pool ενημερώθηκαν!")
                     st.rerun()
@@ -19372,6 +19585,18 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
         ac4.metric("UNREALIZED P&L", f"{'+' if unrl_pnl_a >= 0 else ''}{fmt_big_usd(unrl_pnl_a)}")
         ac5.metric("ΚΛΕΙΣΤΑ TRADES", f"{len(tm_acc.get('closed_trades') or [])} / 30+")
 
+        render_unified_account_stats_dashboard(
+            account_key="tm",
+            title_lbl=f"TIME MACHINE ACCOUNT (@ {tm_acc.get('cur_date', '')})",
+            starting_eq=float(tm_acc.get("starting_balance", 10000.0)),
+            current_eq=equity_now_a,
+            closed_balance=float(tm_acc.get("starting_balance", 10000.0)) + float(tm_acc.get("realized_pnl", 0.0)),
+            hwm_eq=max(float(tm_acc.get("starting_balance", 10000.0)), equity_now_a),
+            closed_trades=tm_acc.get("closed_trades") or [],
+            ref_date_str=tm_acc.get("cur_date"),
+            rules_cfg={"profit_goal_pct": 10.0, "daily_pause_pct": 3.0, "max_loss_pct": 12.0},
+            key_prefix="dash_tm",
+        )
         with st.expander("⚙️ Ρύθμιση Ποσού Λογαριασμού ή 🗑️ DELETE"):
             rc1, rc2, rc3 = st.columns([1.5, 1.2, 1.3])
             with rc1:
@@ -19397,6 +19622,18 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
                     save_tm_account(fresh)
                     st.rerun()
 
+        render_unified_account_stats_dashboard(
+            account_key="swing",
+            title_lbl="SWING PORTFOLIO ACCOUNT",
+            starting_eq=float(sw.get("starting_balance", 25000.0)),
+            current_eq=sw_eq,
+            closed_balance=float(sw.get("starting_balance", 25000.0)) + float(sw.get("realized_pnl", 0.0)),
+            hwm_eq=float(sw.get("hwm_equity", sw.get("starting_balance", 25000.0))),
+            closed_trades=sw.get("closed_trades") or [],
+            ref_date_str=date.today().strftime("%Y-%m-%d"),
+            rules_cfg={"profit_goal_pct": 10.0, "daily_pause_pct": 3.0, "max_loss_pct": 12.0},
+            key_prefix="dash_swing",
+        )
         st.divider()
         st.markdown("<div class='sec-hdr'>⚡ ΝΕΑ ΕΝΤΟΛΗ TIME MACHINE (BUY FULL 100% • BUY ΣΤΑΔΙΑΚΟ 40% • SHORT)</div>", unsafe_allow_html=True)
         ord_tk = st.text_input("🎯 Ticker Εντολής:", value=t_tk_a, key="acc_ord_tk_in").upper().strip() or "RKLB"
