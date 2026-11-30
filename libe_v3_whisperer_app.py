@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.4",
+    page_title="LIBE FUND · Private Terminal v15.5",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -17136,7 +17136,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.4</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.5</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17302,7 +17302,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.4 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.5 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -20533,6 +20533,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             render_meir_barak_ai_brain_card(ai_bt, pm_brief=_pm_brief_bt)
 
             r_res = None
+            _day_ohlc_summary = ""
             if intra_bt.get("ok"):
                 # Evaluate Day-only R-outcome strictly on Regular Session (`df_rth`), while plotting full Pre-Market + Open!
                 r_res = evaluate_intraday_r_outcome(intra_bt.get("df_rth", intra_bt["df"]), gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
@@ -20541,8 +20542,41 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
                     use_container_width=True, key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{idx_gb}_{_bt_nonce}",
                 )
+            else:
+                # DAILY FALLBACK FOR HISTORICAL DATES (> 60 DAYS BACK): ALWAYS SHOW CHART + COMPLETE TRADE OUTCOME!
+                st.caption(f"📅 Ιστορική ημερομηνία (`{gbi['date']}` — >60 μέρες πίσω, η Yahoo δεν κρατάει 5m/1m): Εμφάνιση **Ημερήσιου Διαγράμματος (Daily)** + **Πλήρους Αποτελέσματος Trade** από τα πραγματικά ημερήσια κεριά!")
+                try:
+                    _dt_fb = datetime.strptime(gbi["date"], "%Y-%m-%d")
+                    _df_fb = yf.Ticker(gbi["ticker"]).history(
+                        start=(_dt_fb - timedelta(days=45)).strftime("%Y-%m-%d"),
+                        end=(_dt_fb + timedelta(days=12)).strftime("%Y-%m-%d"),
+                        interval="1d", auto_adjust=False,
+                    )
+                    if _df_fb is not None and not _df_fb.empty:
+                        _df_fb = _df_fb.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+                        _ix_fb = pd.to_datetime(_df_fb.index)
+                        _df_fb.index = (_ix_fb.tz_convert(None) if getattr(_ix_fb, "tz", None) is not None else _ix_fb).normalize()
+                        _day_slice = _df_fb[_df_fb.index >= pd.Timestamp(gbi["date"])].head(1)
+                        if not _day_slice.empty:
+                            r_res = evaluate_intraday_r_outcome(_day_slice, gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
+                            _dr0 = _day_slice.iloc[0]
+                            _day_ohlc_summary = (
+                                f"<br><b>🕯️ Πραγματικό Κερί Ημέρας ({gbi['date']}):</b> "
+                                f"Open <code>${float(_dr0['Open']):.2f}</code> • High <code>${float(_dr0['High']):.2f}</code> • "
+                                f"Low <code>${float(_dr0['Low']):.2f}</code> • Close <code>${float(_dr0['Close']):.2f}</code>"
+                            )
+                        _m_fb = fetch_market_snapshot(gbi["ticker"], as_of_date=gbi["date"])
+                        if _m_fb.get("ok"):
+                            st.plotly_chart(
+                                plot_spy_daily_chart(_m_fb, interval_label=f"DAILY ({gbi['date']})", entry_price=gbi["entry"], custom_sl=gbi["sl"], custom_tp1=gbi["tp1"], custom_tp2=gbi["tp2"], key_levels=lv),
+                                use_container_width=True, key=f"gb_daily_fb_{tag_b}_{gbi['ticker']}_{idx_gb}_{_bt_nonce}",
+                            )
+                except Exception:
+                    pass
+
+            if isinstance(r_res, dict):
                 r_col = "#00FF9C" if r_res["r_val"] > 0 else ("#FF3355" if r_res["r_val"] < 0 else "#94A3B8")
-                trig_txt = f"Ενεργοποιήθηκε στις <b>{r_res['trig_time']} ET</b>" if r_res["triggered"] else "Δεν έπιασε το Entry στο 3ωρο"
+                trig_txt = f"Ενεργοποιήθηκε ({r_res.get('trig_time', gbi['date'])})" if r_res["triggered"] else "Δεν έπιασε το Entry"
                 _mm_line = ""
                 if r_res.get("triggered") and r_res.get("mae_r") is not None:
                     _mm_line = (
@@ -20551,7 +20585,15 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                         f"<span style='color:#FACC15;'>{r_res.get('mae_mfe_badge', '')}</span>"
                         f"<br><span style='font-size:0.80rem; color:#E2E8F0;'>{_md_to_html_bold(r_res.get('mae_mfe_coach', ''))}</span>"
                     )
-                st.markdown(f"<div class='r-result-box'><b>📊 ΑΠΟΤΕΛΕΣΜΑ 3ΩΡΟΥ ({gbi['ticker']}):</b> <span style='color:{r_col}; font-weight:700;'>{r_res['r_val']:+.2f}R</span> | {r_res['status']} ({trig_txt}){_mm_line}</div>", unsafe_allow_html=True)
+                _ex_info = ""
+                if r_res.get("triggered") and r_res.get("blended_exit_px"):
+                    _ex_info = f" &nbsp;|&nbsp; <b>Τιμή Εξόδου (75/25):</b> <code>${float(r_res['blended_exit_px']):.2f}</code>"
+                st.markdown(
+                    f"<div class='r-result-box'><b>📊 ΟΛΟΚΛΗΡΟ ΑΠΟΤΕΛΕΣΜΑ TRADE ({gbi['ticker']} @ {gbi['date']}):</b> "
+                    f"<span style='color:{r_col}; font-weight:700;'>{r_res['r_val']:+.2f}R</span> | {r_res['status']} ({trig_txt}){_ex_info}"
+                    f"{_day_ohlc_summary}{_mm_line}</div>",
+                    unsafe_allow_html=True,
+                )
 
             # UNIVERSAL ACCOUNT EXECUTION & RISK TICKET FOR SELECTED BACKTEST ACCOUNT (ON EXACT DATE gbi['date']!)
             _bt_tkt = compute_universal_account_order_ticket(
@@ -20579,14 +20621,16 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             is_sl_100 = bool(has_3h_ex and (r_res.get("hit_sl_100") or (not r_res.get("hit_tp1") and float(r_res.get("r_val", 0.0)) <= -0.99)))
 
             bc1, bc2, bc3, bc4 = st.columns([1.05, 1.35, 1.0, 0.9])
+            _bt_log_sh = max(1, int(_bt_tkt.get("shares") or 1))
+            if not _bt_tkt.get("can_trade"):
+                st.caption("⚠️ Σημείωση Ασπίδας Λογαριασμού: το φίλτρο ρίσκου/Daily Pause έβγαλε προειδοποίηση — στο Backtest τα κουμπιά μένουν **ξεκλείδωτα** ώστε να μπορείς να το δοκιμάσεις κανονικά!")
             with bc1:
                 if st.button(
                     f"📝 Open ({gbi['date']})",
-                    disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
                     use_container_width=True, key=f"bt_log_open_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
                     ok_o, msg_o = log_trade_to_selected_account(
-                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_tkt["shares"],
+                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_log_sh,
                         _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
                         _bt_tkt["actual_risk_usd"], gbi["date"], order_type=_bt_tkt["order_type"],
                         notes=f"Backtest Gap {gbi['gap_pct']:+.1f}% | {ai_bt['setup_type']}"
@@ -20615,11 +20659,10 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
 
                 if st.button(
                     lbl_cl_3h, type="primary",
-                    disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
                     use_container_width=True, key=f"bt_log_cl_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
                     ok_c, msg_c = log_trade_to_selected_account(
-                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_tkt["shares"],
+                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_log_sh,
                         _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
                         _bt_tkt["actual_risk_usd"], gbi["date"], order_type=_bt_tkt["order_type"],
                         close_exit_px=ex_use, close_reason=rsn_use,
@@ -20633,11 +20676,10 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             with bc3:
                 if st.button(
                     f"🛑 100% SL (${_bt_tkt['sl']:.2f})",
-                    disabled=(not _bt_tkt["can_trade"] or _bt_tkt["shares"] <= 0),
                     use_container_width=True, key=f"bt_log_sl100_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
                     ok_s100, msg_s100 = log_trade_to_selected_account(
-                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_tkt["shares"],
+                        bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_log_sh,
                         _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
                         _bt_tkt["actual_risk_usd"], gbi["date"], order_type=_bt_tkt["order_type"],
                         close_exit_px=float(_bt_tkt["sl"]), close_reason="🛑 100% Stop-Loss",
