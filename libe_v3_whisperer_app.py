@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.7",
+    page_title="LIBE FUND · Private Terminal v15.8",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -8740,142 +8740,297 @@ def fetch_intraday_first_3h(
         return {"ok": False, "error": f"Σφάλμα {interval} intraday: {e}"}
 
 
-def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: float, sl_px: float, tp1_px: float, tp2_px: float, tp1_weight: float = 0.75) -> dict:
+def evaluate_intraday_r_outcome(
+    df_3h: pd.DataFrame,
+    side_code: str,
+    entry_px: float,
+    sl_px: float,
+    tp1_px: float,
+    tp2_px: float,
+    tp1_weight: float = 0.75,
+    entry_mode: str = "PENDING_STOP",
+    exit_mode: str = "75_25",
+    realistic_sim: bool = False,
+    slippage_pct: float = 0.08,
+) -> dict:
     """
-    Simulates bar-by-bar over the first 3 hours with:
-      - Pending Order Entry ONLY (NO Market Orders!)
-      - 100% Stop-Loss before TP1 (-1.00R)
-      - 75% TP1 -> SL immediately to Breakeven -> 25% Runner to TP2
-      - EXACT MAE (Maximum Adverse Excursion in R) & MFE (Maximum Favorable Excursion in R) + Meir/Inspector Coaching!
+    v15.8 Strict Realistic Intraday Simulator (Bar-by-Bar 5m/1m/Daily):
+      - Entry Modes:
+          * PENDING_STOP: Pending BUY STOP / SELL SHORT STOP (RTH 09:30+). If realistic_sim=True & bar opens past stop, fills at Open + slippage!
+          * ORB_5M: Waits for 1st 5m candle (09:30-09:35 ET) to close, then enters on break of 1st 5m High/Low with structural opposite SL!
+          * MOO_OPEN: Enters immediately at the 09:30 ET Open print (+ slippage).
+      - Exit Modes:
+          * 75_25: Classic 75% TP1 -> SL to BE -> 25% TP2.
+          * 50_50_TRAIL: +1.10R BE Shield + 50% TP1 -> 50% Stepped/Bar Trailing Stop.
+          * 60_40_TRAIL: +1.10R BE Shield + 60% TP1 -> 40% Stepped/Bar Trailing Stop.
+      - Bad-Tick MFE Guard (filters >35R Yahoo bad ticks) & Daily single-bar fix!
     """
+    _empty = {
+        "triggered": False, "r_val": 0.0, "status": "Δεν υπάρχουν intraday κεριά.",
+        "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False,
+        "mae_r": None, "mfe_r": None, "mae_mfe_coach": "", "mae_mfe_badge": "",
+        "actual_entry_px": entry_px, "actual_sl_px": sl_px, "actual_tp1_px": tp1_px, "actual_tp2_px": tp2_px,
+    }
     if df_3h is None or df_3h.empty:
-        return {"triggered": False, "r_val": 0.0, "status": "Δεν υπάρχουν intraday κεριά.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False, "mae_r": None, "mfe_r": None, "mae_mfe_coach": ""}
+        return _empty
 
-    risk = abs(entry_px - sl_px)
-    if risk <= 0:
-        return {"triggered": False, "r_val": 0.0, "status": "Μη έγκυρο Stop-Loss.", "hit_tp1": False, "hit_tp2": False, "be_stopped": False, "hit_sl_100": False, "mae_r": None, "mfe_r": None, "mae_mfe_coach": ""}
+    df_sim = df_3h.dropna(subset=["High", "Low", "Close"]).copy()
+    if df_sim.empty:
+        return _empty
 
-    w1 = float(np.clip(tp1_weight, 0.50, 0.90))
-    w2 = round(1.0 - w1, 2)
+    slip_dec = (max(0.0, float(slippage_pct)) / 100.0) if realistic_sim else 0.0
+    side_u = str(side_code or "LONG").upper()
+    is_single_daily = (len(df_sim) == 1)
+
+    eff_entry = float(entry_px)
+    eff_sl = float(sl_px)
+    eff_tp1 = float(tp1_px)
+    eff_tp2 = float(tp2_px)
+
+    # Exit mode weights & BE shield
+    if exit_mode == "50_50_TRAIL":
+        w1, w2, use_trail, be_shield_r = 0.50, 0.50, True, 1.10
+    elif exit_mode == "60_40_TRAIL":
+        w1, w2, use_trail, be_shield_r = 0.60, 0.40, True, 1.10
+    else:
+        w1 = float(np.clip(tp1_weight, 0.50, 0.90))
+        w2 = round(1.0 - w1, 2)
+        use_trail, be_shield_r = False, None
+
+    # 5m ORB mode: derive entry/SL/TP directly from the completed 1st 5m candle (bar 0)!
+    start_bar_idx = 0
+    if entry_mode == "ORB_5M" and len(df_sim) >= 2:
+        b0 = df_sim.iloc[0]
+        b0_hi, b0_lo = float(b0["High"]), float(b0["Low"])
+        if side_u == "LONG":
+            eff_entry = round(b0_hi + max(0.02, b0_hi * 0.0005), 2)
+            raw_sl = round(b0_lo - max(0.02, b0_lo * 0.0005), 2)
+            max_rsk = max(0.15, round(eff_entry * 0.025, 2))
+            min_rsk = max(0.06, round(eff_entry * 0.006, 2))
+            rk_orb = max(min_rsk, min(max_rsk, eff_entry - raw_sl))
+            eff_sl = round(eff_entry - rk_orb, 2)
+            eff_tp1 = round(eff_entry + 2.0 * rk_orb, 2)
+            eff_tp2 = round(eff_entry + 3.5 * rk_orb, 2)
+        else:
+            eff_entry = round(b0_lo - max(0.02, b0_lo * 0.0005), 2)
+            raw_sl = round(b0_hi + max(0.02, b0_hi * 0.0005), 2)
+            max_rsk = max(0.15, round(eff_entry * 0.025, 2))
+            min_rsk = max(0.06, round(eff_entry * 0.006, 2))
+            rk_orb = max(min_rsk, min(max_rsk, raw_sl - eff_entry))
+            eff_sl = round(eff_entry + rk_orb, 2)
+            eff_tp1 = round(max(0.10, eff_entry - 2.0 * rk_orb), 2)
+            eff_tp2 = round(max(0.05, eff_entry - 3.5 * rk_orb), 2)
+        start_bar_idx = 1
+
+    risk = abs(eff_entry - eff_sl)
+    if risk <= 0.005:
+        _empty["status"] = "Μη έγκυρο Stop-Loss."
+        return _empty
 
     triggered = False
     trig_time, trig_ts = None, None
     hit_tp1, tp1_time, tp1_ts = False, None, None
     hit_tp2, be_stopped, hit_sl_100 = False, False, False
+    be_shield_active = False
+    trail_sl_px = eff_entry
     exit_time, exit_ts, exit_px = None, None, None
     blended_exit_px = None
     outcome_lbl = "⚪ ΔΕΝ ΕΝΕΡΓΟΠΟΙΗΘΗΚΕ Η PENDING ΕΝΤΟΛΗ (0.00R)"
     r_val = 0.0
 
-    # Track real MAE & MFE while trade is open (and full 3h post-trigger MFE to see money left on table!)
-    mae_r = 0.0
-    mfe_r = 0.0
-    full_3h_mfe_r = 0.0
+    mae_r, mfe_r, full_3h_mfe_r = 0.0, 0.0, 0.0
+    prev_bar_lo, prev_bar_hi = None, None
 
-    r_tp1 = ((tp1_px - entry_px) / risk) if side_code == "LONG" else ((entry_px - tp1_px) / risk)
-    r_tp2 = ((tp2_px - entry_px) / risk) if side_code == "LONG" else ((entry_px - tp2_px) / risk)
+    # Median bar range to filter obvious Yahoo single-bar bad ticks (>35R glitches)
+    _rng_s = (df_sim["High"] - df_sim["Low"]).abs()
+    _med_rng = max(0.05, float(_rng_s.median())) if not _rng_s.empty else risk
 
-    for ts, row in df_3h.iterrows():
+    def _apply_exit_slip(px_raw: float) -> float:
+        if slip_dec <= 0:
+            return round(px_raw, 2)
+        return round(px_raw * (1.0 - slip_dec) if side_u == "LONG" else px_raw * (1.0 + slip_dec), 2)
+
+    rows_list = list(df_sim.iterrows())
+    for i_b in range(start_bar_idx, len(rows_list)):
+        ts, row = rows_list[i_b]
+        op = float(row["Open"]) if ("Open" in row and pd.notna(row["Open"])) else float(row["Close"])
         hi = float(row["High"])
         lo = float(row["Low"])
-        t_str = ts.strftime("%H:%M")
+        t_str = ts.strftime("%H:%M") if not is_single_daily else ts.strftime("%Y-%m-%d")
 
         if not triggered:
-            if side_code == "LONG" and hi >= entry_px:
+            if entry_mode == "MOO_OPEN" and i_b == start_bar_idx:
                 triggered, trig_time, trig_ts = True, t_str, ts
-            elif side_code == "SHORT" and lo <= entry_px:
+                eff_entry = round(op * (1.0 + slip_dec) if side_u == "LONG" else op * (1.0 - slip_dec), 2)
+                # Keep planned dollar risk distance anchored to actual open fill
+                eff_sl = round(eff_entry - risk, 2) if side_u == "LONG" else round(eff_entry + risk, 2)
+                eff_tp1 = round(eff_entry + 2.0 * risk, 2) if side_u == "LONG" else round(max(0.10, eff_entry - 2.0 * risk), 2)
+                eff_tp2 = round(eff_entry + 3.5 * risk, 2) if side_u == "LONG" else round(max(0.05, eff_entry - 3.5 * risk), 2)
+                trail_sl_px = eff_entry
+            elif side_u == "LONG" and hi >= eff_entry:
                 triggered, trig_time, trig_ts = True, t_str, ts
-            continue
+                # Realistic Gap-Through-Entry Fill: if bar opens ABOVE our Buy Stop, we fill at Open (+ slippage)!
+                fill_base = max(eff_entry, op) if realistic_sim else eff_entry
+                eff_entry = round(fill_base * (1.0 + slip_dec), 2)
+                trail_sl_px = eff_entry
+            elif side_u == "SHORT" and lo <= eff_entry:
+                triggered, trig_time, trig_ts = True, t_str, ts
+                # Realistic Gap-Through-Entry Fill: if bar opens BELOW our Short Stop, we fill at Open (- slippage)!
+                fill_base = min(eff_entry, op) if realistic_sim else eff_entry
+                eff_entry = round(fill_base * (1.0 - slip_dec), 2)
+                trail_sl_px = eff_entry
 
-        # Update full 3h favorable excursion after trigger
-        bar_fav_r = ((hi - entry_px) / risk) if side_code == "LONG" else ((entry_px - lo) / risk)
-        bar_adv_r = ((lo - entry_px) / risk) if side_code == "LONG" else ((entry_px - hi) / risk)
-        full_3h_mfe_r = max(full_3h_mfe_r, bar_fav_r)
+            if triggered:
+                # Re-anchor risk to actual fill (floor at 0.25*orig_risk so bad fills don't explode R)
+                risk = max(risk * 0.25, abs(eff_entry - eff_sl))
+                prev_bar_lo, prev_bar_hi = lo, hi
+                if not is_single_daily:
+                    continue
+            else:
+                prev_bar_lo, prev_bar_hi = lo, hi
+                continue
+
+        # Bad-tick filter on MFE/MAE excursions (kills +640R Yahoo data glitches!)
+        bar_fav_r = ((hi - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - lo) / risk)
+        bar_adv_r = ((lo - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - hi) / risk)
+        is_bad_tick = (abs(bar_fav_r) > 35.0) or ((hi - lo) > max(eff_entry * 0.35, _med_rng * 25.0))
+        if not is_bad_tick:
+            full_3h_mfe_r = max(full_3h_mfe_r, bar_fav_r)
 
         if exit_px is not None:
-            # Already exited — keep tracking full_3h_mfe_r only so we know if runner left money on the table!
+            prev_bar_lo, prev_bar_hi = lo, hi
             continue
 
-        # While in trade: update active MAE & MFE
-        mae_r = min(mae_r, max(-1.0, bar_adv_r))
-        mfe_r = max(mfe_r, bar_fav_r)
+        if not is_bad_tick:
+            mae_r = min(mae_r, max(-1.0, bar_adv_r))
+            mfe_r = max(mfe_r, bar_fav_r)
+
+        r_tp1 = ((eff_tp1 - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - eff_tp1) / risk)
+        r_tp2 = ((eff_tp2 - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - eff_tp2) / risk)
 
         if not hit_tp1:
-            if side_code == "LONG":
-                if lo <= sl_px:
-                    hit_sl_100 = True
-                    mae_r = -1.0
-                    exit_ts, exit_px, blended_exit_px, exit_time, r_val = ts, sl_px, sl_px, t_str, -1.0
-                    outcome_lbl = f"🛑 100% STOP-LOSS στις {t_str} ET (-1.00R)"
-                elif hi >= tp1_px:
+            # Conservative order: check Stop-Loss (or BE Shield if already armed) FIRST
+            active_sl = eff_entry if be_shield_active else eff_sl
+            if side_u == "LONG":
+                if lo <= active_sl:
+                    ex_f = _apply_exit_slip(active_sl)
+                    if be_shield_active:
+                        be_stopped = True
+                        r_val = round((ex_f - eff_entry) / risk, 2)
+                        outcome_lbl = f"🛡️ BE SHIELD (+1.1R) στις {t_str} ET ({r_val:+.2f}R)"
+                    else:
+                        hit_sl_100 = True
+                        mae_r = -1.0
+                        r_val = round((ex_f - eff_entry) / risk, 2)
+                        outcome_lbl = f"🛑 100% STOP-LOSS στις {t_str} ET ({r_val:+.2f}R)"
+                    exit_ts, exit_px, blended_exit_px, exit_time = ts, ex_f, ex_f, t_str
+                elif hi >= eff_tp1:
                     hit_tp1, tp1_time, tp1_ts = True, t_str, ts
-                    if hi >= tp2_px:
+                    trail_sl_px = eff_entry
+                    if (not use_trail) and hi >= eff_tp2:
                         hit_tp2 = True
-                        exit_ts, exit_px, exit_time = ts, tp2_px, t_str
+                        exit_ts, exit_px, exit_time = ts, eff_tp2, t_str
                         r_val = round(w1 * r_tp1 + w2 * r_tp2, 2)
-                        blended_exit_px = round(w1 * tp1_px + w2 * tp2_px, 2)
-                        outcome_lbl = f"🏆 75% TP1 + 25% TP2 στις {t_str} ET (+{r_val:.2f}R)"
+                        blended_exit_px = round(w1 * eff_tp1 + w2 * eff_tp2, 2)
+                        outcome_lbl = f"🏆 {int(w1*100)}% TP1 + {int(w2*100)}% TP2 στις {t_str} ET ({r_val:+.2f}R)"
+                elif be_shield_r is not None and (not is_bad_tick) and bar_fav_r >= be_shield_r:
+                    be_shield_active = True
             else:
-                if hi >= sl_px:
-                    hit_sl_100 = True
-                    mae_r = -1.0
-                    exit_ts, exit_px, blended_exit_px, exit_time, r_val = ts, sl_px, sl_px, t_str, -1.0
-                    outcome_lbl = f"🛑 100% SHORT STOP-LOSS στις {t_str} ET (-1.00R)"
-                elif lo <= tp1_px:
+                if hi >= active_sl:
+                    ex_f = _apply_exit_slip(active_sl)
+                    if be_shield_active:
+                        be_stopped = True
+                        r_val = round((eff_entry - ex_f) / risk, 2)
+                        outcome_lbl = f"🛡️ SHORT BE SHIELD (+1.1R) στις {t_str} ET ({r_val:+.2f}R)"
+                    else:
+                        hit_sl_100 = True
+                        mae_r = -1.0
+                        r_val = round((eff_entry - ex_f) / risk, 2)
+                        outcome_lbl = f"🛑 100% SHORT STOP-LOSS στις {t_str} ET ({r_val:+.2f}R)"
+                    exit_ts, exit_px, blended_exit_px, exit_time = ts, ex_f, ex_f, t_str
+                elif lo <= eff_tp1:
                     hit_tp1, tp1_time, tp1_ts = True, t_str, ts
-                    if lo <= tp2_px:
+                    trail_sl_px = eff_entry
+                    if (not use_trail) and lo <= eff_tp2:
                         hit_tp2 = True
-                        exit_ts, exit_px, exit_time = ts, tp2_px, t_str
+                        exit_ts, exit_px, exit_time = ts, eff_tp2, t_str
                         r_val = round(w1 * r_tp1 + w2 * r_tp2, 2)
-                        blended_exit_px = round(w1 * tp1_px + w2 * tp2_px, 2)
-                        outcome_lbl = f"🏆 75% SHORT TP1 + 25% TP2 στις {t_str} ET (+{r_val:.2f}R)"
+                        blended_exit_px = round(w1 * eff_tp1 + w2 * eff_tp2, 2)
+                        outcome_lbl = f"🏆 {int(w1*100)}% SHORT TP1 + {int(w2*100)}% TP2 στις {t_str} ET ({r_val:+.2f}R)"
+                elif be_shield_r is not None and (not is_bad_tick) and bar_fav_r >= be_shield_r:
+                    be_shield_active = True
         else:
-            if side_code == "LONG":
-                if lo <= entry_px:
-                    be_stopped = True
-                    exit_ts, exit_px, exit_time = ts, entry_px, t_str
-                    r_val = round(w1 * r_tp1, 2)
-                    blended_exit_px = round(w1 * tp1_px + w2 * entry_px, 2)
-                    outcome_lbl = f"🛡️ 75% TP1 ({tp1_time}) → SL στο BE → 25% BE ({t_str}): +{r_val:.2f}R"
-                elif hi >= tp2_px:
+            # Runner phase after TP1!
+            if use_trail and prev_bar_lo is not None and prev_bar_hi is not None:
+                # Advance trailing stop strictly in our favor using prior bar structure + stepped R locks!
+                if side_u == "LONG":
+                    step_lock = eff_entry + (1.5 * risk if mfe_r >= 3.0 else (0.5 * risk if mfe_r >= 2.2 else 0.0))
+                    cand_tr = max(eff_entry, step_lock, prev_bar_lo - max(0.02, risk * 0.15))
+                    if cand_tr > trail_sl_px and cand_tr < hi:
+                        trail_sl_px = round(cand_tr, 2)
+                else:
+                    step_lock = eff_entry - (1.5 * risk if mfe_r >= 3.0 else (0.5 * risk if mfe_r >= 2.2 else 0.0))
+                    cand_tr = min(eff_entry, step_lock, prev_bar_hi + max(0.02, risk * 0.15))
+                    if cand_tr < trail_sl_px and cand_tr > lo:
+                        trail_sl_px = round(cand_tr, 2)
+
+            stop_runner_px = trail_sl_px if use_trail else eff_entry
+            if side_u == "LONG":
+                if lo <= stop_runner_px:
+                    be_stopped = (abs(stop_runner_px - eff_entry) < 0.02)
+                    ex_run = _apply_exit_slip(stop_runner_px)
+                    r_run = (ex_run - eff_entry) / risk
+                    exit_ts, exit_px, exit_time = ts, ex_run, t_str
+                    r_val = round(w1 * r_tp1 + w2 * r_run, 2)
+                    blended_exit_px = round(w1 * eff_tp1 + w2 * ex_run, 2)
+                    tag_tr = f"Trail ${ex_run:.2f}" if use_trail else "BE"
+                    outcome_lbl = f"🛡️ {int(w1*100)}% TP1 ({tp1_time}) → {int(w2*100)}% {tag_tr} ({t_str}): {r_val:+.2f}R"
+                elif (not use_trail) and hi >= eff_tp2:
                     hit_tp2 = True
-                    exit_ts, exit_px, exit_time = ts, tp2_px, t_str
+                    exit_ts, exit_px, exit_time = ts, eff_tp2, t_str
                     r_val = round(w1 * r_tp1 + w2 * r_tp2, 2)
-                    blended_exit_px = round(w1 * tp1_px + w2 * tp2_px, 2)
-                    outcome_lbl = f"🏆 75% TP1 ({tp1_time}) → SL στο BE → 25% TP2 ({t_str}): +{r_val:.2f}R"
+                    blended_exit_px = round(w1 * eff_tp1 + w2 * eff_tp2, 2)
+                    outcome_lbl = f"🏆 {int(w1*100)}% TP1 ({tp1_time}) → SL στο BE → {int(w2*100)}% TP2 ({t_str}): {r_val:+.2f}R"
             else:
-                if hi >= entry_px:
-                    be_stopped = True
-                    exit_ts, exit_px, exit_time = ts, entry_px, t_str
-                    r_val = round(w1 * r_tp1, 2)
-                    blended_exit_px = round(w1 * tp1_px + w2 * entry_px, 2)
-                    outcome_lbl = f"🛡️ 75% SHORT TP1 ({tp1_time}) → SL στο BE → 25% BE ({t_str}): +{r_val:.2f}R"
-                elif lo <= tp2_px:
+                if hi >= stop_runner_px:
+                    be_stopped = (abs(stop_runner_px - eff_entry) < 0.02)
+                    ex_run = _apply_exit_slip(stop_runner_px)
+                    r_run = (eff_entry - ex_run) / risk
+                    exit_ts, exit_px, exit_time = ts, ex_run, t_str
+                    r_val = round(w1 * r_tp1 + w2 * r_run, 2)
+                    blended_exit_px = round(w1 * eff_tp1 + w2 * ex_run, 2)
+                    tag_tr = f"Trail ${ex_run:.2f}" if use_trail else "BE"
+                    outcome_lbl = f"🛡️ {int(w1*100)}% SHORT TP1 ({tp1_time}) → {int(w2*100)}% {tag_tr} ({t_str}): {r_val:+.2f}R"
+                elif (not use_trail) and lo <= eff_tp2:
                     hit_tp2 = True
-                    exit_ts, exit_px, exit_time = ts, tp2_px, t_str
+                    exit_ts, exit_px, exit_time = ts, eff_tp2, t_str
                     r_val = round(w1 * r_tp1 + w2 * r_tp2, 2)
-                    blended_exit_px = round(w1 * tp1_px + w2 * tp2_px, 2)
-                    outcome_lbl = f"🏆 75% SHORT TP1 ({tp1_time}) → SL στο BE → 25% TP2 ({t_str}): +{r_val:.2f}R"
+                    blended_exit_px = round(w1 * eff_tp1 + w2 * eff_tp2, 2)
+                    outcome_lbl = f"🏆 {int(w1*100)}% SHORT TP1 ({tp1_time}) → SL στο BE → {int(w2*100)}% TP2 ({t_str}): {r_val:+.2f}R"
+
+        prev_bar_lo, prev_bar_hi = lo, hi
 
     if triggered and exit_px is None:
-        last_c = float(df_3h["Close"].iloc[-1])
-        exit_ts = df_3h.index[-1]
-        exit_time = exit_ts.strftime("%H:%M")
+        last_c = _apply_exit_slip(float(df_sim["Close"].iloc[-1]))
+        exit_ts = df_sim.index[-1]
+        exit_time = exit_ts.strftime("%H:%M") if not is_single_daily else exit_ts.strftime("%Y-%m-%d")
         exit_px = last_c
-        r_close = ((last_c - entry_px) / risk) if side_code == "LONG" else ((entry_px - last_c) / risk)
+        r_close = ((last_c - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - last_c) / risk)
+        r_tp1 = ((eff_tp1 - eff_entry) / risk) if side_u == "LONG" else ((eff_entry - eff_tp1) / risk)
         if hit_tp1:
             r_val = round(w1 * r_tp1 + w2 * r_close, 2)
-            blended_exit_px = round(w1 * tp1_px + w2 * last_c, 2)
-            outcome_lbl = f"🎯 75% TP1 ({tp1_time}) → SL στο BE → 25% Κλείσιμο 3ώρου (${last_c:.2f}): {r_val:+.2f}R"
+            blended_exit_px = round(w1 * eff_tp1 + w2 * last_c, 2)
+            outcome_lbl = f"🎯 {int(w1*100)}% TP1 ({tp1_time}) → {int(w2*100)}% Κλείσιμο 3ώρου (${last_c:.2f}): {r_val:+.2f}R"
         else:
             r_val = round(r_close, 2)
             blended_exit_px = round(last_c, 2)
             outcome_lbl = f"⏱️ 100% ΚΛΕΙΣΙΜΟ 3ΩΡΟΥ ({exit_time} ET @ ${last_c:.2f}): {r_val:+.2f}R"
 
-    # For winning trades, compare against full 3h excursion so user sees if they left money on the table!
-    mfe_report = round(max(mfe_r, full_3h_mfe_r) if r_val > 0 else mfe_r, 2) if triggered else None
+    # Cap MFE report cleanly so bad ticks can never distort Expectancy/Audit stats
+    mfe_clean = min(35.0, max(mfe_r, full_3h_mfe_r) if r_val > 0 else mfe_r)
+    mfe_report = round(mfe_clean, 2) if triggered else None
     mae_report = round(mae_r, 2) if triggered else None
-    mm_info = evaluate_mae_mfe_coaching(r_val, mae_report, mfe_report, side_code, hit_tp1=hit_tp1) if triggered else {"badge": "", "coach": ""}
+    mm_info = evaluate_mae_mfe_coaching(r_val, mae_report, mfe_report, side_u, hit_tp1=hit_tp1) if triggered else {"badge": "", "coach": ""}
 
     return {
         "triggered": triggered,
@@ -8891,6 +9046,13 @@ def evaluate_intraday_r_outcome(df_3h: pd.DataFrame, side_code: str, entry_px: f
         "exit_px": blended_exit_px if blended_exit_px is not None else exit_px,
         "raw_final_px": exit_px,
         "blended_exit_px": blended_exit_px if blended_exit_px is not None else exit_px,
+        "actual_entry_px": round(eff_entry, 2),
+        "actual_sl_px": round(eff_sl, 2),
+        "actual_tp1_px": round(eff_tp1, 2),
+        "actual_tp2_px": round(eff_tp2, 2),
+        "entry_mode": entry_mode,
+        "exit_mode": exit_mode,
+        "realistic_sim": bool(realistic_sim),
         "r_val": r_val,
         "mae_r": mae_report,
         "mfe_r": mfe_report,
@@ -15603,9 +15765,9 @@ def compute_ttp_metrics(ttp: dict, ref_date_str: str = None) -> dict:
     }
 
 
-def compute_ttp_gap_order_ticket(ttp: dict, gap_item: dict, risk_pct_override: float = None, ref_date_str: str = None, ai_risk_mult: float = 1.0) -> dict:
-    """Delegates to the Universal Dynamic Risk Shield & Safe Exponential Compounding ticket for Trade The Pool."""
-    return compute_universal_account_order_ticket("ttp", gap_item, risk_pct_override=risk_pct_override, ref_date_str=ref_date_str, ai_risk_mult=ai_risk_mult)
+def compute_ttp_gap_order_ticket(ttp: dict, gap_item: dict, risk_pct_override: float = None, ref_date_str: str = None, ai_risk_mult: float = 1.0, lock_risk_to_start_of_day: bool = True) -> dict:
+    """Delegates to the Universal Dynamic Risk Shield & Safe Exponential Compounding ticket for Trade The Pool (locked to Start-of-Day by default so all same-day orders share identical risk!)."""
+    return compute_universal_account_order_ticket("ttp", gap_item, risk_pct_override=risk_pct_override, ref_date_str=ref_date_str, ai_risk_mult=ai_risk_mult, lock_risk_to_start_of_day=lock_risk_to_start_of_day)
 
 def load_swing_account() -> dict:
     if "swing_acc" not in st.session_state:
@@ -15856,6 +16018,7 @@ def get_account_snapshot_and_risk(
             "key": "ttp",
             "label": ACCOUNT_LABELS["ttp"],
             "equity": m["closed_balance"],
+            "sod_equity": (sod_eq if lock_risk_to_start_of_day else m["closed_balance"]),
             "cash": m["closed_balance"],
             "starting_equity": m["start_eq"],
             "hwm": m["hwm"],
@@ -15940,7 +16103,7 @@ def compute_universal_account_order_ticket(
         lock_risk_to_start_of_day=lock_risk_to_start_of_day,
     )
     drp = snap["risk_profile"]
-    eq = snap["equity"]
+    eq = float(snap.get("sod_equity", snap["equity"])) if lock_risk_to_start_of_day else float(snap["equity"])
 
     side = str(setup_item.get("side_code", "LONG")).upper()
     cur_px = float(setup_item.get("price", 10.0))
@@ -17118,6 +17281,196 @@ def evaluate_gap_ai_brain_meir_barak(g: dict, api_key: str = "", as_of_date: str
     except Exception:
         return local_res
 
+
+def _greek_to_latin_pdf(s: str) -> str:
+    """Cleanly transliterates Greek characters & strips emojis for crisp standard-font PDF 1.4 rendering (0 external dependencies!)."""
+    _map = {
+        "Α":"A","Β":"B","Γ":"G","Δ":"D","Ε":"E","Ζ":"Z","Η":"I","Θ":"Th","Ι":"I","Κ":"K","Λ":"L","Μ":"M",
+        "Ν":"N","Ξ":"X","Ο":"O","Π":"P","Ρ":"R","Σ":"S","Τ":"T","Υ":"Y","Φ":"F","Χ":"Ch","Ψ":"Ps","Ω":"O",
+        "Ά":"A","Έ":"E","Ή":"I","Ί":"I","Ό":"O","Ύ":"Y","Ώ":"O","Ϊ":"I","Ϋ":"Y",
+        "α":"a","β":"b","γ":"g","δ":"d","ε":"e","ζ":"z","η":"i","θ":"th","ι":"i","κ":"k","λ":"l","μ":"m",
+        "ν":"n","ξ":"x","ο":"o","π":"p","ρ":"r","σ":"s","ς":"s","τ":"t","υ":"y","φ":"f","χ":"ch","ψ":"ps","ω":"o",
+        "ά":"a","έ":"e","ή":"i","ί":"i","ό":"o","ύ":"y","ώ":"o","ϊ":"i","ϋ":"y","ΐ":"i","ΰ":"y",
+        "€":"EUR","—":"-","–":"-","•":"*","→":"->","≥":">=","≤":"<=",
+    }
+    out = []
+    for ch in str(s or ""):
+        if ch in _map:
+            out.append(_map[ch])
+        elif 32 <= ord(ch) <= 126:
+            out.append(ch)
+        else:
+            out.append(" ")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def build_hedge_fund_account_pdf_bytes(
+    title_lbl: str,
+    starting_eq: float,
+    current_eq: float,
+    hwm_eq: float,
+    closed_trades: list,
+    daily_rows: list,
+    monthly_rows: list,
+    rules_cfg: dict = None,
+) -> bytes:
+    """
+    Generates a multi-page institutional Hedge-Fund Audit PDF (valid PDF 1.4 binary, zero external dependencies):
+      - Executive Summary & KPI Scorecard (Net P&L, PF, Expectancy, Win Rate, Consistency, HWM)
+      - MAE / MFE Diagnostic Audit (detects +1R-turned-loss & runner capture efficiency)
+      - Monthly & Daily Performance Tables
+      - Full Closed Trades Ledger
+    """
+    cl = closed_trades or []
+    pnls = [float(t.get("pnl_usd", t.get("P&L ($)", 0.0)) or 0.0) for t in cl]
+    r_vals = [float(t.get("R", 0.0) or 0.0) for t in cl]
+    wins = [p for p in pnls if p > 0]
+    losses = [abs(p) for p in pnls if p < 0]
+    n_tot = len(cl)
+    net_pnl = sum(pnls)
+    gross_p = sum(wins)
+    gross_l = sum(losses)
+    pf = (gross_p / gross_l) if gross_l > 0 else (99.0 if gross_p > 0 else 0.0)
+    wr = (len(wins) / n_tot * 100.0) if n_tot else 0.0
+    avg_w = float(np.mean(wins)) if wins else 0.0
+    avg_l = float(np.mean(losses)) if losses else 0.0
+    payoff = (avg_w / avg_l) if avg_l > 0 else 0.0
+    exp_usd = (net_pnl / n_tot) if n_tot else 0.0
+    exp_r = (sum(r_vals) / n_tot) if n_tot else 0.0
+    best_p = max(wins) if wins else 0.0
+    worst_l = max(losses) if losses else 0.0
+    cons_pct = (best_p / gross_p * 100.0) if gross_p > 0 else 0.0
+
+    # MAE/MFE Diagnostics
+    mfe_list, mae_list, green_to_red = [], [], 0
+    for t in cl:
+        try:
+            rv = float(t.get("R", 0.0) or 0.0)
+            ms = str(t.get("MFE (R)", "")).replace("+", "").replace("R", "").strip()
+            as_ = str(t.get("MAE (R)", "")).replace("+", "").replace("R", "").strip()
+            if ms:
+                mv = min(35.0, float(ms))
+                mfe_list.append(mv)
+                if rv < 0 and mv >= 1.0:
+                    green_to_red += 1
+            if as_:
+                mae_list.append(float(as_))
+        except Exception:
+            pass
+
+    lines_out = []
+    lines_out.append(("H1", f"LIBE FUND - HEDGE FUND PERFORMANCE & FORENSIC AUDIT"))
+    lines_out.append(("H2", f"Account: {_greek_to_latin_pdf(title_lbl)}  |  Generated: {date.today().strftime('%Y-%m-%d')}"))
+    lines_out.append(("SEP", "-" * 92))
+    lines_out.append(("H2", "1. EXECUTIVE SCORECARD & PROP COMPLIANCE"))
+    lines_out.append(("TXT", f"Starting Capital : ${starting_eq:,.2f}   |   Current Equity : ${current_eq:,.2f}   |   Net P&L : {net_pnl:+,.2f}$ ({(net_pnl/max(1.0,starting_eq))*100:+.2f}%)"))
+    lines_out.append(("TXT", f"High Water Mark  : ${hwm_eq:,.2f}   |   PnL From HWM   : {current_eq-hwm_eq:+,.2f}$   |   Consistency : {cons_pct:.1f}% (Max 60%)"))
+    lines_out.append(("TXT", f"Total Trades     : {n_tot} ({len(wins)}W / {len(losses)}L)   |   Win Rate : {wr:.1f}%   |   Profit Factor : {pf:.2f}"))
+    lines_out.append(("TXT", f"Expectancy/Trade : {exp_usd:+,.2f}$ ({exp_r:+.3f}R)   |   Payoff Ratio : {payoff:.2f}x   |   Avg Win : +${avg_w:,.0f} / Avg Loss : -${avg_l:,.0f}"))
+    lines_out.append(("TXT", f"Gross Profit     : +${gross_p:,.2f}   |   Gross Loss : -${gross_l:,.2f}   |   Best Trade : +${best_p:,.2f} / Worst : -${worst_l:,.2f}"))
+    lines_out.append(("SEP", "-" * 92))
+    lines_out.append(("H2", "2. FORENSIC MAE / MFE AUDIT (OPTIMIZATION INSIGHTS)"))
+    if mfe_list:
+        lines_out.append(("TXT", f"Avg MAE (drawdown) : {float(np.mean(mae_list)) if mae_list else 0.0:.2f}R   |   Avg Clean MFE (capped 35R) : +{float(np.mean(mfe_list)):.2f}R"))
+        lines_out.append(("TXT", f"Green-to-Red Leaks : {green_to_red} losing trades reached >= +1.00R before reversing to Stop-Loss!"))
+        lines_out.append(("TXT", f"Actionable Rule    : Arm Breakeven Shield at +1.10R and test 50% TP1 / 50% Trailing Stop for runners."))
+    else:
+        lines_out.append(("TXT", "No MAE/MFE telemetry logged yet."))
+
+    if monthly_rows:
+        lines_out.append(("SEP", "-" * 92))
+        lines_out.append(("H2", "3. MONTHLY PERFORMANCE SUMMARY"))
+        lines_out.append(("TXT", f"{'Month':<12} {'Trades':>8} {'Win %':>10} {'Result %':>12} {'Result ($)':>16}"))
+        for mr in monthly_rows:
+            lines_out.append(("TXT", f"{_greek_to_latin_pdf(mr.get('Month','')):<12} {str(mr.get('Trades','')):>8} {_greek_to_latin_pdf(mr.get('Win %','')):>10} {_greek_to_latin_pdf(mr.get('Result %','')):>12} {_greek_to_latin_pdf(mr.get('Result ($)','')):>16}"))
+
+    if daily_rows:
+        lines_out.append(("SEP", "-" * 92))
+        lines_out.append(("H2", "4. DAILY PERFORMANCE BREAKDOWN"))
+        lines_out.append(("TXT", f"{'Date':<14} {'Trades':>8} {'Win %':>10} {'Result %':>12} {'Result ($)':>16}"))
+        for dr in daily_rows[:45]:
+            lines_out.append(("TXT", f"{_greek_to_latin_pdf(dr.get('Date','')):<14} {str(dr.get('Trades','')):>8} {_greek_to_latin_pdf(dr.get('Win %','')):>10} {_greek_to_latin_pdf(dr.get('Result %','')):>12} {_greek_to_latin_pdf(dr.get('Result ($)','')):>16}"))
+
+    lines_out.append(("SEP", "-" * 92))
+    lines_out.append(("H2", f"5. FULL CLOSED TRADES LEDGER ({n_tot} TRADES)"))
+    lines_out.append(("TXT", f"{'Date':<11} {'Ticker':<7} {'Side':<6} {'Sh':>5} {'Entry':>8} {'Exit':>8} {'P&L ($)':>10} {'R':>6} {'MAE':>7} {'MFE':>7}  Reason"))
+    for t in cl:
+        dt_s = str(t.get("closed_date", t.get("Ημ. Κλεισίματος", t.get("Κλείσιμο", ""))))[:10]
+        tk_s = _greek_to_latin_pdf(t.get("Ticker", t.get("ticker", "")))[:6]
+        sd_s = _greek_to_latin_pdf(t.get("Side", t.get("side", "")))[:5]
+        sh_s = str(int(float(t.get("Shares", t.get("shares", 0)) or 0)))
+        en_s = f"{float(t.get('Entry ($)', t.get('entry_price', 0)) or 0):.2f}"
+        ex_s = f"{float(t.get('Exit ($)', t.get('exit_price', 0)) or 0):.2f}"
+        pn_s = f"{float(t.get('pnl_usd', t.get('P&L ($)', 0)) or 0):+.2f}"
+        r_s = f"{float(t.get('R', 0) or 0):+.2f}"
+        mae_s = _greek_to_latin_pdf(t.get("MAE (R)", "-"))[:6]
+        mfe_s = _greek_to_latin_pdf(t.get("MFE (R)", "-"))[:6]
+        rsn_s = _greek_to_latin_pdf(t.get("Λόγος", t.get("reason", "")))[:36]
+        lines_out.append(("TXT", f"{dt_s:<11} {tk_s:<7} {sd_s:<6} {sh_s:>5} {en_s:>8} {ex_s:>8} {pn_s:>10} {r_s:>6} {mae_s:>7} {mfe_s:>7}  {rsn_s}"))
+
+    # Build pure-Python valid PDF 1.4 binary (Courier monospace for crisp aligned tables!)
+    def _pdf_esc(st_in: str) -> str:
+        return st_in.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    pages_cmds = []
+    cur_cmds = []
+    y = 755
+    for kind, txt in lines_out:
+        if y < 48:
+            pages_cmds.append(cur_cmds)
+            cur_cmds = []
+            y = 755
+        if kind == "H1":
+            cur_cmds.append(f"BT /F2 12 Tf 36 {y} Td ({_pdf_esc(txt[:96])}) Tj ET")
+            y -= 18
+        elif kind == "H2":
+            cur_cmds.append(f"BT /F2 9.5 Tf 36 {y} Td ({_pdf_esc(txt[:104])}) Tj ET")
+            y -= 14
+        elif kind == "SEP":
+            cur_cmds.append(f"BT /F1 7.5 Tf 36 {y} Td ({_pdf_esc(txt[:115])}) Tj ET")
+            y -= 10
+        else:
+            cur_cmds.append(f"BT /F1 7.4 Tf 36 {y} Td ({_pdf_esc(txt[:118])}) Tj ET")
+            y -= 10.5
+    if cur_cmds:
+        pages_cmds.append(cur_cmds)
+
+    # Assemble PDF objects: 1=Catalog, 2=Pages, 3=Courier, 4=Courier-Bold, then (Page, Content) pairs
+    objs = []
+    objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
+    page_ids = []
+    content_objs = []
+    next_id = 5
+    for p_cmds in pages_cmds:
+        pid = next_id
+        cid = next_id + 1
+        next_id += 2
+        page_ids.append(pid)
+        stream_b = ("\n".join(p_cmds)).encode("latin-1", errors="replace")
+        content_objs.append((pid, cid, stream_b))
+
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objs.append(f"2 0 obj << /Type /Pages /Kids [{kids_str}] /Count {len(page_ids)} >> endobj\n".encode("ascii"))
+    objs.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj\n")
+    objs.append(b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >> endobj\n")
+
+    for pid, cid, stream_b in content_objs:
+        objs.append(f"{pid} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {cid} 0 R >> endobj\n".encode("ascii"))
+        objs.append(f"{cid} 0 obj << /Length {len(stream_b)} >> stream\n".encode("ascii") + stream_b + b"\nendstream endobj\n")
+
+    pdf_buf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for ob in objs:
+        offsets.append(len(pdf_buf))
+        pdf_buf.extend(ob)
+    xref_pos = len(pdf_buf)
+    pdf_buf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        pdf_buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    pdf_buf.extend(f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+    return bytes(pdf_buf)
+
+
 def render_unified_account_stats_dashboard(
     account_key: str,
     title_lbl: str,
@@ -17304,6 +17657,30 @@ def render_unified_account_stats_dashboard(
         else:
             st.info("🗓️ Μόλις κλείσει το πρώτο trade, θα εμφανίζεται αυτόματα το % κέρδους/ζημιάς ανά μήνα.")
 
+    # 📄 1-CLICK HEDGE-FUND PDF EXPORT FOR THIS ACCOUNT!
+    _pdf_daily_r = []
+    for dk in sorted(daily_map.keys(), reverse=True):
+        dv = daily_map[dk]
+        dpct = round((dv["Result ($)"] / max(1.0, dv["start_eq"])) * 100.0, 2)
+        _pdf_daily_r.append({"Date": dv["Date"], "Trades": dv["Trades"], "Win %": f"{round(dv['Wins']/max(1,dv['Trades'])*100.0,0):.0f}%", "Result %": f"{dpct:+.2f}%", "Result ($)": f"{dv['Result ($)']:+,.2f}$"})
+    _pdf_monthly_r = []
+    for mk in sorted(monthly_map.keys(), reverse=True):
+        mv = monthly_map[mk]
+        mpct = round((mv["Result ($)"] / max(1.0, mv["start_eq"])) * 100.0, 2)
+        _pdf_monthly_r.append({"Month": mv["Month"], "Trades": mv["Trades"], "Win %": f"{round(mv['Wins']/max(1,mv['Trades'])*100.0,0):.0f}%", "Result %": f"{mpct:+.2f}%", "Result ($)": f"{mv['Result ($)']:+,.2f}$"})
+    _hf_pdf_bytes = build_hedge_fund_account_pdf_bytes(
+        title_lbl=title_lbl, starting_eq=starting_eq, current_eq=current_eq, hwm_eq=hwm_eq,
+        closed_trades=closed_trades, daily_rows=_pdf_daily_r, monthly_rows=_pdf_monthly_r, rules_cfg=rules_cfg,
+    )
+    st.download_button(
+        label=f"📄 ΕΞΑΓΩΓΗ ΥΠΕΡΑΝΑΛΥΤΙΚΟΥ HEDGE-FUND PDF REPORT ({n_tot} Trades)",
+        data=_hf_pdf_bytes,
+        file_name=f"LIBE_FUND_{account_key.upper()}_AUDIT_{date.today().strftime('%Y%m%d')}.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+        key=f"{key_prefix}_pdf_dl_{account_key}_{n_tot}",
+    )
+
 
 def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
     """Renders the luxury Meir Barak + Michael Malatesta + Inspector Pre-Market & AI Brain verdict box (Live & Backtest)."""
@@ -17336,7 +17713,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.7</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.8</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17502,7 +17879,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.7 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.8 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -19279,6 +19656,61 @@ if _active_section in ("acc", "acc_ttp", "acc_swing", "acc_tm"):
                         save_ttp_demo(ttp)
                         st.toast(f"🗑️ Ακυρώθηκε η ανοικτή εντολή {op_t['ticker']}.")
                         st.rerun()
+
+                # 🧭 LIVE OPEN-TRADE TACTICAL CO-PILOT (STEP-BY-STEP INSTRUCTIONS AT ANY PRICE!)
+                with st.expander(f"🧭 Live Tactical Co-Pilot ({op_t['ticker']}) — Βάλε τιμή / χτύπημα για ακριβή επόμενη κίνηση", expanded=False):
+                    _cp_ep = float(op_t["entry"])
+                    _cp_sl = float(op_t["sl"])
+                    _cp_tp1 = float(op_t["tp1"])
+                    _cp_tp2 = float(op_t["tp2"])
+                    _cp_sh = int(op_t["shares"])
+                    _cp_side = str(op_t["side"]).upper()
+                    _cp_rsk_sh = max(0.02, abs(_cp_ep - _cp_sl)) if not is_be_prot else max(0.02, abs(_cp_tp1 - _cp_ep) / 2.0)
+                    _cp_be11 = round(_cp_ep + 1.10 * _cp_rsk_sh, 2) if _cp_side == "LONG" else round(_cp_ep - 1.10 * _cp_rsk_sh, 2)
+
+                    cp1, cp2, cp3 = st.columns([1.2, 1.2, 1.4])
+                    with cp1:
+                        _cp_plan = st.selectbox("Πλάνο Εξόδου:", ["50% TP1 + 50% Trail", "60% TP1 + 40% Trail", "75% TP1 + 25% TP2"], index=0, key=f"cp_pl_{op_t['id']}")
+                        _cp_w1 = 0.50 if _cp_plan.startswith("50%") else (0.60 if _cp_plan.startswith("60%") else 0.75)
+                    with cp2:
+                        _cp_px_k = f"cp_px_{op_t['id']}"
+                        _cp_live_px = st.number_input("Τρέχουσα / Hit Τιμή ($):", min_value=0.01, value=float(st.session_state.get(_cp_px_k, _cp_ep)), step=0.05, key=_cp_px_k)
+                    with cp3:
+                        st.caption("Γρήγορη επιλογή επιπέδου:")
+                        qb_a, qb_b, qb_c = st.columns(3)
+                        if qb_a.button(f"+1.1R (${_cp_be11:.2f})", key=f"cp_b11_{op_t['id']}", use_container_width=True):
+                            st.session_state[_cp_px_k] = _cp_be11; st.rerun()
+                        if qb_b.button(f"TP1 (${_cp_tp1:.2f})", key=f"cp_bt1_{op_t['id']}", use_container_width=True):
+                            st.session_state[_cp_px_k] = _cp_tp1; st.rerun()
+                        if qb_c.button(f"TP2 (${_cp_tp2:.2f})", key=f"cp_bt2_{op_t['id']}", use_container_width=True):
+                            st.session_state[_cp_px_k] = _cp_tp2; st.rerun()
+
+                    _cp_cur_r = ((_cp_live_px - _cp_ep) / _cp_rsk_sh) if _cp_side == "LONG" else ((_cp_ep - _cp_live_px) / _cp_rsk_sh)
+                    _cp_unr_usd = ((_cp_live_px - _cp_ep) * _cp_sh) if _cp_side == "LONG" else ((_cp_ep - _cp_live_px) * _cp_sh)
+                    _cp_sh_close = max(1, int(round(_cp_sh * _cp_w1)))
+                    _cp_sh_rem = max(0, _cp_sh - _cp_sh_close)
+                    _cp_trail_dist = round(max(0.10, _cp_rsk_sh * 0.85), 2)
+
+                    if _cp_cur_r <= -0.95 and not is_be_prot:
+                        _cp_col, _cp_step = "#FF3355", f"🛑 <b>ΧΤΥΠΗΣΕ STOP-LOSS ({_cp_cur_r:+.2f}R | {_cp_unr_usd:+,.0f}$):</b> Κλείσε 100% ({_cp_sh:,} μετοχές) άμεσα — ΜΗΝ μετακινείς το SL πιο μακριά!"
+                    elif _cp_cur_r < 1.10 and not is_be_prot:
+                        _cp_col, _cp_step = "#94A3B8", f"⏳ <b>ΕΝΤΟΣ ΖΩΝΗΣ ({_cp_cur_r:+.2f}R | {_cp_unr_usd:+,.0f}$):</b> ΜΗΝ πειράζεις τίποτα. Άφησε το 100% SL στα <code>${_cp_sl:.2f}</code>. Μόλις ακουμπήσει <code>${_cp_be11:.2f}</code> (+1.1R), τράβα SL στο Breakeven <code>${_cp_ep:.2f}</code>."
+                    elif _cp_cur_r < 1.95 and not is_be_prot:
+                        _cp_col, _cp_step = "#38BDF8", f"🛡️ <b>ΕΝΕΡΓΟΠΟΙΗΣΕ BE SHIELD ({_cp_cur_r:+.2f}R | {_cp_unr_usd:+,.0f}$):</b> Έφτασε ≥ +1.10R! ΜΗΝ κλείσεις ακόμα μετοχές — <b>τράβα αμέσως το Stop-Loss στο Breakeven <code>${_cp_ep:.2f}</code></b> ώστε το trade να γίνει 100% Risk-Free!"
+                    elif not is_be_prot:
+                        _cp_col, _cp_step = "#00FF9C", (
+                            f"🎯 <b>ΧΤΥΠΗΣΕ TP1 ({_cp_cur_r:+.2f}R | {_cp_unr_usd:+,.0f}$):</b><br>"
+                            f"1) Κλείσε <b>{int(_cp_w1*100)}% ({_cp_sh_close:,} μετοχές)</b> @ <code>${_cp_live_px:.2f}</code>.<br>"
+                            f"2) Για τις υπόλοιπες <b>{_cp_sh_rem:,} μετοχές (Runner)</b>: τράβα το SL στο Breakeven <code>${_cp_ep:.2f}</code> "
+                            f"ΚΑΙ βάλε <b>Trailing Stop</b> στο Trade The Pool με απόσταση <code>${_cp_trail_dist:.2f}</code> (~0.85R)!"
+                        )
+                    else:
+                        _lock_px = round(_cp_ep + max(0.0, _cp_cur_r - 1.0) * _cp_rsk_sh, 2) if _cp_side == "LONG" else round(_cp_ep - max(0.0, _cp_cur_r - 1.0) * _cp_rsk_sh, 2)
+                        _cp_col, _cp_step = "#00FF9C", (
+                            f"🚀 <b>RUNNER MODE ({_cp_cur_r:+.2f}R | {_cp_unr_usd:+,.0f}$ για {_cp_sh:,} sh):</b> "
+                            f"Ανέβασε/κλείδωσε το Trailing Stop στα <code>${_lock_px:.2f}</code> (απόσταση <code>${_cp_trail_dist:.2f}</code>) ή κλείσε όλο το runner αν φτάσει TP2 (<code>${_cp_tp2:.2f}</code>) / 12:30 ET!"
+                        )
+                    st.markdown(f"<div class='libe-card mono' style='border-left:5px solid {_cp_col}; font-size:0.82rem; line-height:1.55;'>{_cp_step}</div>", unsafe_allow_html=True)
         else:
             st.info("ℹ️ Δεν έχεις ανοικτά Gap trades στο TTP Journal. Πήγαινε **🎯 ALPHA HUNTERS → 🎯 Gappers & Breakdowns** (ή στο Backtest Gappers) για να καταχωρήσεις εντολή με 1 κλικ!")
 
@@ -20747,6 +21179,27 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     st.session_state["gb_bt_date_str"] = gb_date.strftime("%Y-%m-%d")
 
         render_market_day_alert_banner(gb_date, prefix_title="ΗΜΕΡΟΜΗΝΙΑ BACKTEST GAP")
+
+        # 🔒 STRICT REAL SIM CONTROLS (v15.8: ENTRY MODE • EXIT MODE • SLIPPAGE+SPREAD)
+        rs1, rs2, rs3, rs4 = st.columns([1.05, 1.45, 1.45, 0.85])
+        with rs1:
+            gb_real_sim = st.checkbox("🔒 Strict Real Sim (Gap-Through Fill + Slippage)", value=True, key="gb_bt_real_sim_chk")
+        with rs2:
+            _em_lbl = st.selectbox(
+                "⚡ Τρόπος Εισόδου (Backtest):",
+                ["⚡ Pending Stop (09:30+ RTH)", "🕯️ 5m ORB (Σπάσιμο 1ου 5λέπτου 09:35)", "🚀 MOO / Άνοιγμα (09:30 Open)"],
+                index=0, key="gb_bt_entry_mode",
+            )
+            gb_entry_mode = "ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP")
+        with rs3:
+            _ex_lbl = st.selectbox(
+                "🎯 Πλάνο Εξόδου & Διαχείρισης:",
+                ["🔥 50% TP1 + BE@1.1R + 50% Trail", "⚡ 60% TP1 + BE@1.1R + 40% Trail", "🛡️ 75% TP1 + BE + 25% TP2 (Κλασικό)"],
+                index=0, key="gb_bt_exit_mode",
+            )
+            gb_exit_mode = "50_50_TRAIL" if _ex_lbl.startswith("🔥") else ("60_40_TRAIL" if _ex_lbl.startswith("⚡") else "75_25")
+        with rs4:
+            gb_slip_pct = st.number_input("Slippage %/πλ.:", min_value=0.0, max_value=0.50, value=0.08, step=0.02, format="%.2f", disabled=(not gb_real_sim), key="gb_bt_slip_pct")
         gb_pack = st.session_state.get("gb_bt_results") or {}
         gb_ups = (gb_pack.get("gap_ups") or [])[:5] if isinstance(gb_pack, dict) else []
         gb_dns = (gb_pack.get("gap_downs") or [])[:5] if isinstance(gb_pack, dict) else []
@@ -20830,7 +21283,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             _day_ohlc_summary = ""
             if intra_bt.get("ok"):
                 # Evaluate Day-only R-outcome strictly on Regular Session (`df_rth`), while plotting full Pre-Market + Open!
-                r_res = evaluate_intraday_r_outcome(intra_bt.get("df_rth", intra_bt["df"]), gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
+                r_res = evaluate_intraday_r_outcome(intra_bt.get("df_rth", intra_bt["df"]), gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], entry_mode=gb_entry_mode, exit_mode=gb_exit_mode, realistic_sim=gb_real_sim, slippage_pct=gb_slip_pct)
                 st.caption(f"🕒 Κεριά ({gb_iv.upper()}): έως **{intra_bt.get('last_bar_str', '')}** | Pre-Market + 3Ω Άνοιγμα + VWAP + pVAH/pVAL/PM High-Low")
                 st.plotly_chart(
                     plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
@@ -20852,7 +21305,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                         _df_fb.index = (_ix_fb.tz_convert(None) if getattr(_ix_fb, "tz", None) is not None else _ix_fb).normalize()
                         _day_slice = _df_fb[_df_fb.index >= pd.Timestamp(gbi["date"])].head(1)
                         if not _day_slice.empty:
-                            r_res = evaluate_intraday_r_outcome(_day_slice, gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"])
+                            r_res = evaluate_intraday_r_outcome(_day_slice, gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], entry_mode=gb_entry_mode, exit_mode=gb_exit_mode, realistic_sim=gb_real_sim, slippage_pct=gb_slip_pct)
                             _dr0 = _day_slice.iloc[0]
                             _day_ohlc_summary = (
                                 f"<br><b>🕯️ Πραγματικό Κερί Ημέρας ({gbi['date']}):</b> "
@@ -20955,10 +21408,14 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     lbl_cl_3h, type="primary",
                     use_container_width=True, key=f"bt_log_cl_{bt_acc_key}_{tag_b}_{gbi['ticker']}_{idx_gb}"
                 ):
+                    _sim_ent_use = float(r_res.get("actual_entry_px", _bt_tkt["entry"])) if has_3h_ex else float(_bt_tkt["entry"])
+                    _sim_sl_use = float(r_res.get("actual_sl_px", _bt_tkt["sl"])) if has_3h_ex else float(_bt_tkt["sl"])
+                    _sim_tp1_use = float(r_res.get("actual_tp1_px", _bt_tkt["tp1"])) if has_3h_ex else float(_bt_tkt["tp1"])
+                    _sim_tp2_use = float(r_res.get("actual_tp2_px", _bt_tkt["tp2"])) if has_3h_ex else float(_bt_tkt["tp2"])
                     ok_c, msg_c = log_trade_to_selected_account(
                         bt_acc_key, gbi["ticker"], _bt_tkt["side"], _bt_log_sh,
-                        _bt_tkt["entry"], _bt_tkt["sl"], _bt_tkt["tp1"], _bt_tkt["tp2"],
-                        _bt_tkt["actual_risk_usd"], gbi["date"], order_type=_bt_tkt["order_type"],
+                        _sim_ent_use, _sim_sl_use, _sim_tp1_use, _sim_tp2_use,
+                        _bt_tkt["actual_risk_usd"], gbi["date"], order_type=f"{_bt_tkt['order_type']} [{gb_entry_mode}/{gb_exit_mode}]",
                         close_exit_px=ex_use, close_reason=rsn_use,
                         mae_r=(r_res.get("mae_r") if has_3h_ex else None),
                         mfe_r=(r_res.get("mfe_r") if has_3h_ex else None),
