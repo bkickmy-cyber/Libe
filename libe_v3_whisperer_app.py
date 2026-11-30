@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 # PAGE CONFIG & CLASSIFIED BLOOMBERG-FOR-SPIES TERMINAL STYLING (v4.0)
 # ==============================================================================
 st.set_page_config(
-    page_title="LIBE FUND · Private Terminal v15.8",
+    page_title="LIBE FUND · Private Terminal v15.9",
     page_icon="🕵️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -8797,30 +8797,47 @@ def evaluate_intraday_r_outcome(
         w2 = round(1.0 - w1, 2)
         use_trail, be_shield_r = False, None
 
-    # 5m ORB mode: derive entry/SL/TP directly from the completed 1st 5m candle (bar 0)!
+    # 5m ORB & 09:35 Close modes: derive entry/SL/TP directly from the completed 1st 5-minute window!
     start_bar_idx = 0
-    if entry_mode == "ORB_5M" and len(df_sim) >= 2:
-        b0 = df_sim.iloc[0]
-        b0_hi, b0_lo = float(b0["High"]), float(b0["Low"])
+    _first5_n = 1
+    if len(df_sim) >= 6:
+        try:
+            _dt_step = (df_sim.index[1] - df_sim.index[0]).total_seconds()
+            if 30 <= _dt_step <= 90:
+                _first5_n = 5  # 1m chart -> first 5 bars = exact 09:30-09:35 ET window!
+        except Exception:
+            _first5_n = 1
+
+    if entry_mode in ("ORB_5M", "CLOSE_5M") and len(df_sim) > _first5_n:
+        b5_win = df_sim.iloc[:_first5_n]
+        b0_hi = float(b5_win["High"].max())
+        b0_lo = float(b5_win["Low"].min())
+        b0_cl = float(b5_win["Close"].iloc[-1])
         if side_u == "LONG":
-            eff_entry = round(b0_hi + max(0.02, b0_hi * 0.0005), 2)
+            if entry_mode == "CLOSE_5M":
+                eff_entry = round(b0_cl * (1.0 + slip_dec), 2)
+            else:
+                eff_entry = round(b0_hi + max(0.02, b0_hi * 0.0005), 2)
             raw_sl = round(b0_lo - max(0.02, b0_lo * 0.0005), 2)
             max_rsk = max(0.15, round(eff_entry * 0.025, 2))
             min_rsk = max(0.06, round(eff_entry * 0.006, 2))
-            rk_orb = max(min_rsk, min(max_rsk, eff_entry - raw_sl))
-            eff_sl = round(eff_entry - rk_orb, 2)
-            eff_tp1 = round(eff_entry + 2.0 * rk_orb, 2)
-            eff_tp2 = round(eff_entry + 3.5 * rk_orb, 2)
+            rk_5m = max(min_rsk, min(max_rsk, eff_entry - raw_sl))
+            eff_sl = round(eff_entry - rk_5m, 2)
+            eff_tp1 = round(eff_entry + 2.0 * rk_5m, 2)
+            eff_tp2 = round(eff_entry + 3.5 * rk_5m, 2)
         else:
-            eff_entry = round(b0_lo - max(0.02, b0_lo * 0.0005), 2)
+            if entry_mode == "CLOSE_5M":
+                eff_entry = round(b0_cl * (1.0 - slip_dec), 2)
+            else:
+                eff_entry = round(b0_lo - max(0.02, b0_lo * 0.0005), 2)
             raw_sl = round(b0_hi + max(0.02, b0_hi * 0.0005), 2)
             max_rsk = max(0.15, round(eff_entry * 0.025, 2))
             min_rsk = max(0.06, round(eff_entry * 0.006, 2))
-            rk_orb = max(min_rsk, min(max_rsk, raw_sl - eff_entry))
-            eff_sl = round(eff_entry + rk_orb, 2)
-            eff_tp1 = round(max(0.10, eff_entry - 2.0 * rk_orb), 2)
-            eff_tp2 = round(max(0.05, eff_entry - 3.5 * rk_orb), 2)
-        start_bar_idx = 1
+            rk_5m = max(min_rsk, min(max_rsk, raw_sl - eff_entry))
+            eff_sl = round(eff_entry + rk_5m, 2)
+            eff_tp1 = round(max(0.10, eff_entry - 2.0 * rk_5m), 2)
+            eff_tp2 = round(max(0.05, eff_entry - 3.5 * rk_5m), 2)
+        start_bar_idx = _first5_n
 
     risk = abs(eff_entry - eff_sl)
     if risk <= 0.005:
@@ -8859,7 +8876,12 @@ def evaluate_intraday_r_outcome(
         t_str = ts.strftime("%H:%M") if not is_single_daily else ts.strftime("%Y-%m-%d")
 
         if not triggered:
-            if entry_mode == "MOO_OPEN" and i_b == start_bar_idx:
+            if entry_mode == "CLOSE_5M" and i_b == start_bar_idx:
+                triggered, trig_time, trig_ts = True, t_str, ts
+                trail_sl_px = eff_entry
+                # Entered at 09:35:00 (exact close of 1st 5m bar), so evaluate SL/TP on this 09:35 bar immediately!
+                prev_bar_lo, prev_bar_hi = lo, hi
+            elif entry_mode == "MOO_OPEN" and i_b == start_bar_idx:
                 triggered, trig_time, trig_ts = True, t_str, ts
                 eff_entry = round(op * (1.0 + slip_dec) if side_u == "LONG" else op * (1.0 - slip_dec), 2)
                 # Keep planned dollar risk distance anchored to actual open fill
@@ -8884,7 +8906,7 @@ def evaluate_intraday_r_outcome(
                 # Re-anchor risk to actual fill (floor at 0.25*orig_risk so bad fills don't explode R)
                 risk = max(risk * 0.25, abs(eff_entry - eff_sl))
                 prev_bar_lo, prev_bar_hi = lo, hi
-                if not is_single_daily:
+                if (not is_single_daily) and (entry_mode != "CLOSE_5M"):
                     continue
             else:
                 prev_bar_lo, prev_bar_hi = lo, hi
@@ -17713,7 +17735,7 @@ def render_meir_barak_ai_brain_card(ai_b: dict, pm_brief: dict = None):
 default_secret_key = get_saved_gemini_key()
 
 with st.sidebar:
-    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.8</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='sb-brand'>🛡️ LIBE FUND<br><span>Private Terminal v15.9</span></div>", unsafe_allow_html=True)
 
     with st.expander("🔑 AI (Gemini)", expanded=not bool(default_secret_key)):
         if default_secret_key:
@@ -17879,7 +17901,7 @@ st.markdown(f"""
 <div class="lx-top">
     <div class="lx-brand">
         <div>{_LOGO_SVG_INLINE}</div>
-        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.8 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
+        <div><div class="lx-name">LIBE FUND</div><div class="lx-sub">Private Terminal v15.9 · Full-Market 4,500+ · Washout Landing · Backlog &gt; 8</div></div>
     </div>
     <div>
         <span class="lx-pill {'ok' if gemini_key else 'warn'}">{'● AI ενεργό' if gemini_key else '○ Χωρίς AI κλειδί'}</span>
@@ -21187,10 +21209,18 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         with rs2:
             _em_lbl = st.selectbox(
                 "⚡ Τρόπος Εισόδου (Backtest):",
-                ["⚡ Pending Stop (09:30+ RTH)", "🕯️ 5m ORB (Σπάσιμο 1ου 5λέπτου 09:35)", "🚀 MOO / Άνοιγμα (09:30 Open)"],
+                [
+                    "⚡ Pending Stop (09:30+ RTH)",
+                    "⏱️ 09:35 Close (Άμεση Είσοδος Κλεισίματος 1ου 5λέπτου)",
+                    "🕯️ 5m ORB (Σπάσιμο High/Low 1ου 5λέπτου 09:35)",
+                    "🚀 MOO / Άνοιγμα (09:30 Open)",
+                ],
                 index=0, key="gb_bt_entry_mode",
             )
-            gb_entry_mode = "ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP")
+            gb_entry_mode = (
+                "CLOSE_5M" if "09:35 Close" in _em_lbl
+                else ("ORB_5M" if "5m ORB" in _em_lbl else ("MOO_OPEN" if "MOO" in _em_lbl else "PENDING_STOP"))
+            )
         with rs3:
             _ex_lbl = st.selectbox(
                 "🎯 Πλάνο Εξόδου & Διαχείρισης:",
@@ -21285,9 +21315,13 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                 # Evaluate Day-only R-outcome strictly on Regular Session (`df_rth`), while plotting full Pre-Market + Open!
                 r_res = evaluate_intraday_r_outcome(intra_bt.get("df_rth", intra_bt["df"]), gbi.get("side_code", "LONG"), gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], entry_mode=gb_entry_mode, exit_mode=gb_exit_mode, realistic_sim=gb_real_sim, slippage_pct=gb_slip_pct)
                 st.caption(f"🕒 Κεριά ({gb_iv.upper()}): έως **{intra_bt.get('last_bar_str', '')}** | Pre-Market + 3Ω Άνοιγμα + VWAP + pVAH/pVAL/PM High-Low")
+                _pl_en = float(r_res.get("actual_entry_px", gbi["entry"])) if isinstance(r_res, dict) else gbi["entry"]
+                _pl_sl = float(r_res.get("actual_sl_px", gbi["sl"])) if isinstance(r_res, dict) else gbi["sl"]
+                _pl_t1 = float(r_res.get("actual_tp1_px", gbi["tp1"])) if isinstance(r_res, dict) else gbi["tp1"]
+                _pl_t2 = float(r_res.get("actual_tp2_px", gbi["tp2"])) if isinstance(r_res, dict) else gbi["tp2"]
                 st.plotly_chart(
-                    plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"], key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
-                    use_container_width=True, key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{idx_gb}_{_bt_nonce}",
+                    plot_intraday_3h_chart(gbi["ticker"], intra_bt["df"], gb_iv, intra_bt["session_date"], _pl_en, _pl_sl, _pl_t1, _pl_t2, key_levels=lv, trade_res=r_res, side_code=gbi.get("side_code", "LONG")),
+                    use_container_width=True, key=f"gb_intra_{tag_b}_{gbi['ticker']}_{gb_iv}_{gb_entry_mode}_{gb_exit_mode}_{idx_gb}_{_bt_nonce}",
                 )
             else:
                 # DAILY FALLBACK FOR HISTORICAL DATES (> 60 DAYS BACK): ALWAYS SHOW CHART + COMPLETE TRADE OUTCOME!
@@ -21341,6 +21375,37 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
                     f"{_day_ohlc_summary}{_mm_line}</div>",
                     unsafe_allow_html=True,
                 )
+
+                # ⚖️ SIDE-BY-SIDE 4-MODE ENTRY COMPARISON (PENDING STOP vs 09:35 CLOSE vs 5m ORB vs MOO OPEN!)
+                if intra_bt.get("ok"):
+                    _df_cmp_src = intra_bt.get("df_rth", intra_bt["df"])
+                    _cmp_modes = [
+                        ("PENDING_STOP", "⚡ Pending Stop (09:30+)"),
+                        ("CLOSE_5M", "⏱️ 09:35 Close (Άμεση 5m)"),
+                        ("ORB_5M", "🕯️ 5m ORB (Σπάσιμο 1ου 5m)"),
+                        ("MOO_OPEN", "🚀 MOO / Open (09:30)"),
+                    ]
+                    _cmp_rows = []
+                    for _mc, _ml in _cmp_modes:
+                        _cr = evaluate_intraday_r_outcome(
+                            _df_cmp_src, gbi.get("side_code", "LONG"),
+                            gbi["entry"], gbi["sl"], gbi["tp1"], gbi["tp2"],
+                            entry_mode=_mc, exit_mode=gb_exit_mode,
+                            realistic_sim=gb_real_sim, slippage_pct=gb_slip_pct,
+                        )
+                        _mark = "👈 ΕΠΙΛΕΓΜΕΝΟ" if _mc == gb_entry_mode else ""
+                        _cmp_rows.append({
+                            "Τρόπος Εισόδου": f"{_ml} {_mark}".strip(),
+                            "Entry ($)": round(float(_cr.get("actual_entry_px") or gbi["entry"]), 2),
+                            "SL ($)": round(float(_cr.get("actual_sl_px") or gbi["sl"]), 2),
+                            "Ενεργ.": "✅" if _cr.get("triggered") else "🛡️ 0R",
+                            "Έκβαση (R)": f"{float(_cr.get('r_val', 0.0)):+.2f}R",
+                            "MAE": f"{_cr['mae_r']:.2f}R" if _cr.get("mae_r") is not None else "—",
+                            "MFE": f"+{_cr['mfe_r']:.2f}R" if _cr.get("mfe_r") is not None else "—",
+                            "Αποτέλεσμα": str(_cr.get("status", ""))[:58],
+                        })
+                    with st.expander(f"⚖️ Σύγκριση 4 Τρόπων Εισόδου Δίπλα-Δίπλα ({gbi['ticker']} • {gb_exit_mode} • Real Sim {'ON' if gb_real_sim else 'OFF'})", expanded=True):
+                        st.dataframe(pd.DataFrame(_cmp_rows), use_container_width=True, hide_index=True, key=f"gb_cmp4_{tag_b}_{gbi['ticker']}_{idx_gb}_{gb_entry_mode}_{gb_exit_mode}_{gb_real_sim}")
 
             # UNIVERSAL ACCOUNT EXECUTION & RISK TICKET FOR SELECTED BACKTEST ACCOUNT (ON EXACT DATE gbi['date']!)
             _bt_tkt = compute_universal_account_order_ticket(
