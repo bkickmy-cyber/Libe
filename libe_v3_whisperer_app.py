@@ -12167,16 +12167,16 @@ def get_us_market_session_phase_now() -> dict:
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_live_premarket_gappers_tv(
     min_px: float = 10.0,
-    min_pm_vol: int = 700_000,
-    min_avg_vol: int = 1_000_000,
-    gap_min: float = 3.0,
-    gap_max: float = 20.0,
-    limit: int = 40,
+    min_pm_vol: int = 100_000,
+    min_avg_vol: int = 750_000,
+    gap_min: float = 2.5,
+    gap_max: float = 35.0,
+    limit: int = 60,
 ) -> dict:
     """
     🌅 REAL-TIME FULL-MARKET US PRE-MARKET SCANNER (TradingView Public America Scanner):
-    Pulls LIVE `premarket_close`, `premarket_change`, `premarket_volume`, `premarket_high`, `premarket_low`,
-    and previous regular `close` across ALL 4,500+ NYSE/NASDAQ/AMEX stocks in ~1 second!
+    Scans ALL 4,500+ NYSE/NASDAQ/AMEX stocks in ~1 second for Meir Barak Pre-Market Gappers
+    (Price >= $10, Avg Daily Vol >= 750K, Gap 2.5%-35%, realistic PM Vol >= 100K).
     """
     out = {}
     try:
@@ -12197,7 +12197,7 @@ def fetch_live_premarket_gappers_tv(
                 "name", "close", "premarket_close", "premarket_change",
                 "premarket_volume", "premarket_high", "premarket_low", "average_volume_30d_calc",
             ],
-            "sort": {"sortBy": "premarket_volume", "sortOrder": "desc"},
+            "sort": {"sortBy": "premarket_change_abs", "sortOrder": "desc"},
             "range": [0, int(limit)],
         }
         r = requests.post(
@@ -12230,8 +12230,81 @@ def fetch_live_premarket_gappers_tv(
                         "pm_high": round(pm_hi, 2) if pm_hi > 0 else round(pm_c, 2),
                         "pm_low": round(pm_lo, 2) if pm_lo > 0 else round(pm_c, 2),
                         "avg_vol_30": int(av30),
-                        "source": "TradingView Live Pre-Market",
+                        "source": "TradingView Live Pre-Market (4,500+ US Stocks)",
                     }
+    except Exception:
+        pass
+    return out
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def fetch_live_session_gappers_tv(
+    min_px: float = 10.0,
+    min_avg_vol: int = 750_000,
+    gap_min: float = 2.5,
+    gap_max: float = 35.0,
+    limit: int = 50,
+) -> dict:
+    """
+    🌐 FULL-MARKET US REGULAR / LAST-SESSION GAPPER SCANNER (ALL 4,500+ NYSE/NASDAQ/AMEX STOCKS IN 1 SEC!):
+    Used during Regular Session, After-Hours, and Weekends so you ALWAYS get Meir Barak's FULL Top 20 Gappers Board
+    across the entire US stock market (instead of only 1-2 from a tiny 75-stock list!).
+    """
+    out = {}
+    try:
+        tv_url = "https://scanner.tradingview.com/america/scan"
+        for op_type, gap_rng, sort_ord in [
+            ("in_range", [-float(gap_max), -float(gap_min)], "asc"),
+            ("in_range", [float(gap_min), float(gap_max)], "desc"),
+        ]:
+            payload = {
+                "filter": [
+                    {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]},
+                    {"left": "type", "operation": "equal", "right": "stock"},
+                    {"left": "open", "operation": "egreater", "right": float(min_px)},
+                    {"left": "average_volume_30d_calc", "operation": "egreater", "right": float(min_avg_vol)},
+                    {"left": "gap", "operation": op_type, "right": gap_rng},
+                ],
+                "options": {"lang": "en"},
+                "markets": ["america"],
+                "symbols": {"query": {"types": []}, "tickers": []},
+                "columns": [
+                    "name", "open", "close", "gap", "volume", "high", "low", "average_volume_30d_calc",
+                ],
+                "sort": {"sortBy": "gap", "sortOrder": sort_ord},
+                "range": [0, int(limit // 2)],
+            }
+            r = requests.post(
+                tv_url, json=payload,
+                headers={"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"},
+                timeout=10,
+            )
+            if r.status_code == 200:
+                rows = (r.json() or {}).get("data") or []
+                for item in rows:
+                    d = item.get("d") or []
+                    if len(d) < 8:
+                        continue
+                    tk = str(d[0] or "").upper().strip()
+                    if not tk or not tk.isalpha() or len(tk) > 5:
+                        continue
+                    op_px = float(d[1] or 0.0)
+                    cl_px = float(d[2] or 0.0)
+                    gap_p = float(d[3] or 0.0)
+                    vol_d = float(d[4] or 0.0)
+                    av30 = float(d[7] or 0.0)
+                    if op_px >= float(min_px) and av30 >= float(min_avg_vol):
+                        prev_c = op_px / (1.0 + gap_p / 100.0) if (1.0 + gap_p / 100.0) > 0 else cl_px
+                        out[tk] = {
+                            "prev_close": round(prev_c, 2),
+                            "pm_price": round(op_px, 2),
+                            "pm_gap_pct": round(gap_p, 2),
+                            "pm_vol": int(max(vol_d, av30)),
+                            "pm_high": round(op_px * 1.006, 2),
+                            "pm_low": round(op_px * 0.994, 2),
+                            "avg_vol_30": int(av30),
+                            "source": "TradingView Full-Market Session Gappers (4,500+ US Stocks)",
+                        }
     except Exception:
         pass
     return out
@@ -12316,21 +12389,36 @@ def run_premarket_news_gapper_scan(
     phase = sess_info["phase"]
     today_ny = sess_info["today_ny"]
 
-    # 1. Pull real-time US-wide Pre-Market movers from TradingView during Pre-Market (or Regular open)!
+    # 1. Pull FULL-MARKET US Gappers across ALL 4,500+ NYSE/NASDAQ/AMEX stocks via TradingView (1 sec!):
     tv_pm_map = {}
-    if force_live_premarket and phase in ("PRE_MARKET", "REGULAR"):
+    if force_live_premarket and phase == "PRE_MARKET":
         tv_pm_map = fetch_live_premarket_gappers_tv(
             min_px=min_px,
             min_pm_vol=int(min_pm_vol),
             min_avg_vol=int(min_avg_vol),
             gap_min=gap_min,
             gap_max=gap_max,
-            limit=40,
+            limit=50,
         )
+    else:
+        tv_pm_map = fetch_live_session_gappers_tv(
+            min_px=min_px,
+            min_avg_vol=int(min_avg_vol),
+            gap_min=gap_min,
+            gap_max=gap_max,
+            limit=50,
+        )
+        if phase == "REGULAR":
+            _pm_extra = fetch_live_premarket_gappers_tv(
+                min_px=min_px, min_pm_vol=min(100_000, int(min_pm_vol)),
+                min_avg_vol=int(min_avg_vol), gap_min=gap_min, gap_max=gap_max, limit=30,
+            )
+            for _k, _v in _pm_extra.items():
+                tv_pm_map.setdefault(_k, _v)
 
     tv_tks = list(tv_pm_map.keys())
     fallback_pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))
-    pool = list(dict.fromkeys(tv_tks + fallback_pool))[:75]
+    pool = list(dict.fromkeys(tv_tks + fallback_pool[:30]))[:65]
 
     gap_ups, gap_downs = [], []
     eff_pm_vol = max(10_000, int(min_pm_vol))
@@ -12425,8 +12513,8 @@ def run_premarket_news_gapper_scan(
             has_cat, _ = _has_news_catalyst(news_items)
             if not has_cat:
                 rvol_live = pm_vol / max(1.0, avg_vol_20)
-                if data_mode_tag.startswith("🌅") or rvol_live >= 1.2:
-                    news_items = [{"title": f"📊 Κίνηση Pre-Market/Gap (Gap {gap_pct:+.1f}%, PM Vol {int(pm_vol):,})", "date": today_ny}]
+                if data_mode_tag.startswith("🌅") or tk in tv_pm_map or abs(gap_pct) >= 2.5 or rvol_live >= 1.1:
+                    news_items = [{"title": f"📊 Meir Barak Gap Mover (Gap {gap_pct:+.1f}%, Vol {int(pm_vol):,}, Avg20d {int(avg_vol_20):,})", "date": today_ny}]
                 else:
                     continue
 
@@ -12655,48 +12743,46 @@ def run_best_breakdowns_scan(min_px: float = 10.0, min_vol: int = 1_000_000, ism
 
 @st.cache_data(ttl=1800, show_spinner=False)
 
-def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 500_000, min_avg_vol: int = 750_000, gap_min: float = 3.5, gap_max: float = 35.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, max_primary: int = 5) -> dict:
+def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, min_pm_vol: int = 100_000, min_avg_vol: int = 750_000, gap_min: float = 2.5, gap_max: float = 35.0, ism_mfg: float = 55.5, ism_srv: float = 54.5, max_primary: int = 5) -> dict:
     """
-    Scans historical gappers ($10+, Vol >= 1M, 20d Avg Vol >= 2M, Gap 3%-20% with news) STRICTLY AS OF as_of_str.
-    If `as_of_str` matches the latest completed trading session (e.g. Friday when today is Saturday),
-    it synchronizes 100% with `run_premarket_news_gapper_scan` so Live & Backtest ALWAYS show the EXACT same stocks!
+    ⚡ FAST BATCHED HISTORICAL MEIR BARAK GAPPER SCANNER (v17.1 — ~450 US STOCKS IN SECONDS, ZERO LOOK-AHEAD!):
+    Scans ~450 liquid US stocks in fast batches (cached per month in SQLite!) so every Backtest day
+    surfaces Meir Barak's FULL Top Gap Downs & Gap Ups instead of only 1-2 from a 70-stock pool!
     """
-    # Sync check: if as_of_str is the latest completed session (within 3 calendar days of today), use identical Live pipeline!
     try:
         dt_req = datetime.strptime(as_of_str, "%Y-%m-%d").date()
         if 0 <= (date.today() - dt_req).days <= 3:
             live_sync = run_premarket_news_gapper_scan(
                 min_px=min_px, min_pm_vol=min_pm_vol, min_avg_vol=min_avg_vol,
                 gap_min=gap_min, gap_max=gap_max, ism_mfg=ism_mfg, ism_srv=ism_srv,
-                sniper_mode=True, max_primary=max_primary
+                sniper_mode=True, max_primary=max_primary, force_live_premarket=False,
             )
             for grp_k in ("gap_ups", "gap_downs"):
                 for item in live_sync.get(grp_k) or []:
                     item["date"] = as_of_str
                     item.setdefault("ret_5d", None)
                     item.setdefault("ret_20d", None)
-            return live_sync
+            if (live_sync.get("gap_ups") or []) or (live_sync.get("gap_downs") or []):
+                return live_sync
     except Exception:
         pass
 
-    pool = list(dict.fromkeys(fetch_live_movers() + SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL))[:70]
+    exp_tks, _ = build_expanded_under_radar_universe(as_of_date=as_of_str)
+    pool = list(dict.fromkeys(SCREENER_UNIVERSE + BACKTEST_SHOWCASE_POOL + exp_tks))[:450]
+
     ref_ts = pd.Timestamp(as_of_str)
-    end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
-    start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=320)).strftime("%Y-%m-%d")
-    eff_pm_vol = max(50_000, int(min_pm_vol))
+    end_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") + timedelta(days=40)).strftime("%Y-%m-%d")
+    start_fetch = (datetime.strptime(as_of_str, "%Y-%m-%d") - timedelta(days=310)).strftime("%Y-%m-%d")
+    eff_day_vol = max(100_000, int(min_pm_vol))
     eff_avg_vol = max(300_000, int(min_avg_vol))
 
-    # Historical SPY context strictly <= as_of_str
     spy_ctx = {"label": "SPY N/A", "bullish": True}
     try:
         sh = yf.Ticker("SPY").history(start=start_fetch, end=end_fetch, interval="1d", auto_adjust=False)
         if sh is not None and not sh.empty:
             sh = sh.dropna(subset=["Close"])
             s_idx = pd.to_datetime(sh.index)
-            if getattr(s_idx, "tz", None) is not None:
-                s_idx = s_idx.tz_convert(None)
-            sh.index = s_idx.normalize()
-            # STRICT ZERO LOOK-AHEAD: SPY status BEFORE the opening bell of as_of_str!
+            sh.index = (s_idx.tz_convert(None) if getattr(s_idx, "tz", None) is not None else s_idx).normalize()
             sh_prev = sh[sh.index < ref_ts]
             if len(sh_prev) >= 20:
                 sp_px = float(sh_prev.iloc[-1]["Close"])
@@ -12707,47 +12793,79 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
     except Exception:
         pass
 
-    ups_list, dns_list = [], []
-    for tk in pool:
-        try:
-            full_h = yf.Ticker(tk).history(start=start_fetch, end=end_fetch, interval="1d", auto_adjust=False)
-            if full_h is None or full_h.empty:
+    # Month-aligned permanent SQLite cache so Multi-Day Exporter scans 20 days in seconds!
+    bt_ck = f"gap_bt_450|{as_of_str[:7]}|{len(pool)}"
+    m_start = (datetime.strptime(as_of_str[:7] + "-01", "%Y-%m-%d") - timedelta(days=310)).strftime("%Y-%m-%d")
+    m_end = (datetime.strptime(as_of_str[:7] + "-01", "%Y-%m-%d") + timedelta(days=75)).strftime("%Y-%m-%d")
+    is_old_month = datetime.strptime(as_of_str, "%Y-%m-%d").date() < (date.today() - timedelta(days=35))
+    ohlcv_map = perm_cache_get("gapper_bt_month", bt_ck, max_age_sec=(None if is_old_month else 21600.0))
+    if not isinstance(ohlcv_map, dict) or not ohlcv_map:
+        ohlcv_map = {}
+        chunk_sz = 90
+        for ci in range(0, len(pool), chunk_sz):
+            ch = pool[ci:ci + chunk_sz]
+            try:
+                raw = yf.download(ch, start=m_start, end=m_end, interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+            except Exception:
                 continue
-            full_h = full_h.dropna(subset=["Close", "Volume"]).copy()
-            f_idx = pd.to_datetime(full_h.index)
-            if getattr(f_idx, "tz", None) is not None:
-                f_idx = f_idx.tz_convert(None)
-            full_h.index = f_idx.normalize()
+            if raw is None or raw.empty:
+                continue
+            is_multi = isinstance(raw.columns, pd.MultiIndex)
+            for tk in ch:
+                try:
+                    sub = raw[tk] if (is_multi and tk in raw.columns.get_level_values(0)) else (raw if not is_multi else None)
+                    if sub is None or sub.empty or "Close" not in sub.columns:
+                        continue
+                    sub = sub.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                    f_idx = pd.to_datetime(sub.index)
+                    sub.index = (f_idx.tz_convert(None) if getattr(f_idx, "tz", None) is not None else f_idx).normalize()
+                    sub = sub[~sub.index.duplicated(keep="last")]
+                    if len(sub) >= 25:
+                        ohlcv_map[tk] = sub[["Open", "High", "Low", "Close", "Volume"]]
+                except Exception:
+                    continue
+        if ohlcv_map:
+            perm_cache_set("gapper_bt_month", bt_ck, ohlcv_map)
 
+    raw_hits = []
+    for tk, full_h in ohlcv_map.items():
+        try:
             past_h = full_h[full_h.index <= ref_ts]
             if len(past_h) < 22:
                 continue
-            # Meir Barak Rule: Skip Dual-Traded / ADR stocks that gap artificially every day!
+            if (ref_ts - past_h.index[-1]).days > 2:
+                continue
             if _is_dual_traded_adr_gaps(past_h.iloc[:-1]):
                 continue
-
             avg_vol_20 = float(past_h["Volume"].iloc[-21:-1].mean())
             if avg_vol_20 < eff_avg_vol:
                 continue
-
             last = past_h.iloc[-1]
             prev = past_h.iloc[-2]
-            # TRUE 09:30 ET OPEN PRICE (never 16:00 Close!) so Entry & PM levels match the actual opening bell!
             px = float(last["Open"]) if pd.notna(last.get("Open")) and float(last["Open"]) > 0 else float(last["Close"])
             prev_close = float(prev["Close"])
             vol = float(last["Volume"])
-            if px < min_px or vol < eff_pm_vol or prev_close <= 0:
+            if px < min_px or vol < eff_day_vol or prev_close <= 0:
                 continue
-
             gap_pct = (px / prev_close - 1.0) * 100.0
             if not (gap_min <= abs(gap_pct) <= gap_max):
                 continue
+            raw_hits.append((abs(gap_pct), tk, full_h, past_h, px, prev_close, vol, avg_vol_20, gap_pct))
+        except Exception:
+            continue
 
+    raw_downs = sorted([x for x in raw_hits if x[8] < 0], key=lambda x: x[0], reverse=True)[:max(8, int(max_primary) + 3)]
+    raw_ups = sorted([x for x in raw_hits if x[8] > 0], key=lambda x: x[0], reverse=True)[:max(8, int(max_primary) + 3)]
+    top_hits = raw_downs + raw_ups
+
+    ups_list, dns_list = [], []
+    for _, tk, full_h, past_h, px, prev_close, vol, avg_vol_20, gap_pct in top_hits:
+        try:
             h_news = fetch_historical_news_rss(tk, as_of_str, lookback_days=25)
             has_cat, _ = _has_news_catalyst(h_news)
             rvol_day = vol / max(1.0, avg_vol_20)
             if not has_cat:
-                h_news = [{"title": f"📊 Καταλύτης Όγκου/Αγοράς (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x — χωρίς RSS headline)", "date": as_of_str}]
+                h_news = [{"title": f"📊 Meir Barak Gap Mover (Gap {gap_pct:+.1f}%, RVOL {rvol_day:.1f}x, Avg20d {int(avg_vol_20):,})", "date": as_of_str}]
 
             _real_pm_hi_bt, _real_pm_lo_bt = None, None
             try:
@@ -12797,10 +12915,10 @@ def run_historical_gapper_backtest_scan(as_of_str: str, min_px: float = 10.0, mi
                 "sl": plan["sl"],
                 "tp1": plan["tp1"],
                 "tp1_lbl": plan.get("tp1_lbl", "TP1"),
-                "tp1_r": plan.get("tp1_r", 2.0),
+                "tp1_r": plan.get("tp1_r", 1.0),
                 "tp2": plan["tp2"],
                 "tp2_lbl": plan.get("tp2_lbl", "TP2"),
-                "tp2_r": plan.get("tp2_r", 3.0),
+                "tp2_r": plan.get("tp2_r", 2.2),
                 "ret_5d": ret_5d,
                 "ret_20d": ret_20d,
             }
@@ -19940,17 +20058,18 @@ if _active_section == "scr":
     )
 
     _pm_vol_presets = {
-        "🔥 1,000,000 (1M — Αυστηρό)": 1_000_000,
-        "⚡ 700,000 (700K — Δυνατό PM)": 700_000,
-        "🟡 500,000 (500K)": 500_000,
+        "🎯 100,000 (100K — Meir Barak PM)": 100_000,
         "🕒 300,000 (300K)": 300_000,
+        "🟡 500,000 (500K)": 500_000,
+        "⚡ 700,000 (700K — Δυνατό PM)": 700_000,
+        "🔥 1,000,000 (1M — Αυστηρό)": 1_000_000,
         "⚙️ Άλλο (Χειροκίνητο)": -1,
     }
     sc1, sc2, sc3, sc4, sc5 = st.columns([0.95, 1.35, 1.15, 0.95, 0.95])
     with sc1:
         scr_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="scr_min_px_in")
     with sc2:
-        _pm_preset_lbl = st.selectbox("Min PM Όγκος:", list(_pm_vol_presets.keys()), index=2, key="scr_min_vol_preset")
+        _pm_preset_lbl = st.selectbox("Min PM Όγκος:", list(_pm_vol_presets.keys()), index=0, key="scr_min_vol_preset")
         if _pm_vol_presets[_pm_preset_lbl] == -1:
             scr_min_vol = st.number_input("Προσαρμοσμένος PM Όγκος:", min_value=50_000, value=500_000, step=50_000, key="scr_min_vol_custom")
         else:
@@ -19958,7 +20077,7 @@ if _active_section == "scr":
     with sc3:
         scr_avg_vol = st.number_input("Μ.Ο. Όγκου 20ημ (Barak ≥750K):", min_value=300_000, value=750_000, step=250_000, key="scr_avg_vol_in")
     with sc4:
-        scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.5, step=0.5, key="scr_gap_min_in")
+        scr_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=2.5, step=0.5, key="scr_gap_min_in")
     with sc5:
         scr_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=35.0, step=1.0, key="scr_gap_max_in")
 
@@ -19968,7 +20087,7 @@ if _active_section == "scr":
     with sn2:
         live_pm_only = st.checkbox("🌅 Αυστηρά Live Pre-Market (Όχι χθεσινά)", value=(_sess_now["phase"] == "PRE_MARKET"), key="scr_live_pm_only_chk")
     with sn3:
-        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι:", [3, 5], index=1, key="scr_max_cand_sel")
+        max_cand_n = st.selectbox("Μέγιστοι Υποψήφιοι / Πλευρά:", [5, 10], index=0, key="scr_max_cand_sel")
 
     b_s1, b_s2 = st.columns([2.2, 1.0])
     with b_s1:
@@ -19995,8 +20114,8 @@ if _active_section == "scr":
             st.session_state["scr_bds_res"] = run_best_breakdowns_scan(scr_min_px, int(scr_avg_vol), ism_mfg=ism_mfg, ism_srv=ism_srv)
 
     g_pack = st.session_state.get("scr_gappers_res") or {}
-    g_ups = (g_pack.get("gap_ups") or [])[:5] if isinstance(g_pack, dict) else []
-    g_dns = (g_pack.get("gap_downs") or [])[:5] if isinstance(g_pack, dict) else []
+    g_ups = (g_pack.get("gap_ups") or [])[:10] if isinstance(g_pack, dict) else []
+    g_dns = (g_pack.get("gap_downs") or [])[:10] if isinstance(g_pack, dict) else []
 
     # 🤖 1-CLICK EXPORT FOR MT5 EXPERT ADVISOR (LibeFund_GapExecutor_v1.mq5 -> libe_signals.csv)
     if g_ups or g_dns:
@@ -22201,12 +22320,13 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
             gb_min_px = st.number_input("Min Τιμή ($):", min_value=1.0, value=10.0, step=1.0, key="gb_bt_min_px")
         with gb3:
             _bt_pm_presets = {
-                "🔥 1,000,000 (1M)": 1_000_000,
-                "⚡ 700,000 (700K)": 700_000,
+                "🎯 100,000 (100K — Meir Barak)": 100_000,
                 "🟡 500,000 (500K)": 500_000,
+                "⚡ 700,000 (700K)": 700_000,
+                "🔥 1,000,000 (1M)": 1_000_000,
                 "⚙️ Άλλο": -1,
             }
-            _bt_pm_lbl = st.selectbox("Min PM/Ημ. Όγκος:", list(_bt_pm_presets.keys()), index=2, key="gb_bt_min_vol_preset")
+            _bt_pm_lbl = st.selectbox("Min PM/Ημ. Όγκος:", list(_bt_pm_presets.keys()), index=0, key="gb_bt_min_vol_preset")
             if _bt_pm_presets[_bt_pm_lbl] == -1:
                 gb_min_vol = st.number_input("Custom Όγκος:", min_value=50_000, value=500_000, step=50_000, key="gb_bt_min_vol_custom")
             else:
@@ -22214,7 +22334,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         with gb4:
             gb_avg_vol = st.number_input("Μ.Ο. 20ημ (Barak ≥750K):", min_value=300_000, value=750_000, step=250_000, key="gb_bt_avg_vol")
         with gb5:
-            gb_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=3.5, step=0.5, key="gb_bt_gap_min")
+            gb_gap_min = st.number_input("Min Gap %:", min_value=1.0, value=2.5, step=0.5, key="gb_bt_gap_min")
         with gb6:
             gb_gap_max = st.number_input("Max Gap %:", min_value=5.0, value=35.0, step=1.0, key="gb_bt_gap_max")
 
@@ -22222,7 +22342,7 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         with gbs1:
             gb_sniper_on = st.checkbox("🎯 Sniper Mode (Tier-1 Ειδήσεις + SPY) & PM Vol ≥ 1M", value=True, key="gb_bt_sniper_chk")
         with gbs2:
-            gb_max_cand = st.selectbox("Μέγιστοι Υποψήφιοι:", [3, 5], index=1, key="gb_bt_max_cand")
+            gb_max_cand = st.selectbox("Μέγιστοι Υποψήφιοι / Πλευρά:", [5, 10], index=0, key="gb_bt_max_cand")
         with gbs3:
             if st.button("🔎 ΨΑΞΕ GAPPERS ΓΙΑ BACKTEST", type="primary", use_container_width=True, key="run_gb_bt_btn"):
                 with st.spinner("⏳ Αναζήτηση ιστορικών Gap Up & Gap Down (PM/Vol ≥ 1M, Avg ≥ 2M, Inspector, SPY & Meir Barak AI Brain)..."):
@@ -22276,8 +22396,8 @@ if _active_section in ("tm", "bt_dossier", "bt_ov", "bt_hunters", "bt_gappers", 
         with rs4:
             gb_slip_pct = st.number_input("Slippage %/πλ.:", min_value=0.0, max_value=0.50, value=0.08, step=0.02, format="%.2f", disabled=(not gb_real_sim), key="gb_bt_slip_pct")
         gb_pack = st.session_state.get("gb_bt_results") or {}
-        gb_ups = (gb_pack.get("gap_ups") or [])[:5] if isinstance(gb_pack, dict) else []
-        gb_dns = (gb_pack.get("gap_downs") or [])[:5] if isinstance(gb_pack, dict) else []
+        gb_ups = (gb_pack.get("gap_ups") or [])[:10] if isinstance(gb_pack, dict) else []
+        gb_dns = (gb_pack.get("gap_downs") or [])[:10] if isinstance(gb_pack, dict) else []
         if gb_ups or gb_dns:
             _bt_mt5_csv = build_mt5_signals_csv_bytes(
                 gb_ups + gb_dns, risk_pct=float(bt_risk_pct),
